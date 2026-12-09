@@ -6,6 +6,7 @@ import {
   getActionBattleCoaching,
   isOpeningActionEncounter,
 } from '../action-battle-coaching.mjs';
+import { ENCOUNTERS } from '../content/encounters.mjs';
 
 test('opening encounters publish concise controls and encounter-specific counterplay', () => {
   const bailiff = getActionBattleCoaching('prologue-ashen-bailiff');
@@ -68,4 +69,26 @@ test('the first-clear ready gate covers exactly the seven opening action encount
   assert.equal(OPENING_ACTION_ENCOUNTER_IDS.every(isOpeningActionEncounter), true);
   assert.equal(isOpeningActionEncounter('c3-dock-patrol'), false);
   assert.equal(Object.isFrozen(OPENING_ACTION_ENCOUNTER_IDS), true);
+});
+
+test('all 23 authored encounters provide tailored non-generic counterplay coaching', () => {
+  const fallback = getActionBattleCoaching('unknown-encounter-id');
+  assert.equal(fallback.title, 'Fight, read, recover');
+  assert.equal(ENCOUNTERS.length, 23);
+  for (const encounter of ENCOUNTERS) {
+    const coaching = getActionBattleCoaching(encounter.id);
+    assert.notEqual(coaching.title, fallback.title, `${encounter.id} should not fall back to generic BASE coaching`);
+    assert.ok(coaching.summary.length > 20, `${encounter.id} needs an authored summary`);
+    assert.equal(coaching.steps.length, 3, `${encounter.id} should list 3 concise steps`);
+    assert.equal(Object.isFrozen(coaching), true);
+  }
+});
+
+test('late boss coaching adapts to live boss phases and victory beats', () => {
+  assert.match(getActionBattleCoaching('c5-furnace-abbot', { bossPhase: { phaseId: 'sigil-break' } }).title, /prison locks/u);
+  assert.match(getActionBattleCoaching('c8-lady-enma', { bossPhase: { phaseId: 'cinder-wing' } }).title, /Cinder Parasol Wing/u);
+  assert.match(getActionBattleCoaching('c8-lady-enma', { outcome: 'victory' }).title, /Three Terms/u);
+  assert.match(getActionBattleCoaching('c9-kurozane', { bossPhase: { phaseId: 'bell' } }).title, /bell-phase ring/u);
+  assert.match(getActionBattleCoaching('c9-kurozane', { bossPhase: { phaseId: 'dawn' } }).title, /dawn recovery/u);
+  assert.match(getActionBattleCoaching('c9-kurozane', { outcome: 'victory' }).title, /Evacuate/u);
 });

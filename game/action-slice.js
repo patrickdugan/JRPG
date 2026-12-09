@@ -14,6 +14,10 @@ import {
   useActionSliceSanctuary,
 } from './action-slice-model.mjs';
 
+import { mountAudioControls } from './audio-controls.mjs';
+
+mountAudioControls({ desiredLoop: 'exploration' });
+
 const elements = {
   app: document.querySelector('#actionSliceApp'),
   form: document.querySelector('#fighterSelectionForm'),
@@ -53,21 +57,40 @@ function setSelectedFighters(fighterIds) {
 }
 
 function saveRun(nextRun) {
-  sessionStorage.setItem(ACTION_SLICE_STORAGE_KEY, serializeActionSliceRun(nextRun));
-  persistedRun = nextRun;
+  try {
+    sessionStorage.setItem(ACTION_SLICE_STORAGE_KEY, serializeActionSliceRun(nextRun));
+    persistedRun = nextRun;
+  } catch {
+    persistedRun = nextRun;
+    storageMessage = 'Session storage is unavailable in this browser; slice checkpoints will not persist across reloads.';
+  }
 }
 
 function clearSavedRun() {
-  sessionStorage.removeItem(ACTION_SLICE_STORAGE_KEY);
+  try {
+    sessionStorage.removeItem(ACTION_SLICE_STORAGE_KEY);
+  } catch {
+    storageMessage = 'Session storage is unavailable in this browser.';
+  }
   persistedRun = null;
 }
 
 function readSavedRun() {
-  const serialized = sessionStorage.getItem(ACTION_SLICE_STORAGE_KEY);
+  let serialized = null;
+  try {
+    serialized = sessionStorage.getItem(ACTION_SLICE_STORAGE_KEY);
+  } catch {
+    storageMessage = 'Session storage is unavailable in this browser; slice checkpoints cannot be saved.';
+    return null;
+  }
   if (serialized == null) return null;
   const hydrated = hydrateActionSliceRun(serialized);
   if (hydrated.ok) return hydrated.value;
-  sessionStorage.removeItem(ACTION_SLICE_STORAGE_KEY);
+  try {
+    sessionStorage.removeItem(ACTION_SLICE_STORAGE_KEY);
+  } catch {
+    // Ignore storage denial while discarding an invalid checkpoint.
+  }
   storageMessage = 'An invalid slice checkpoint was discarded without touching campaign data.';
   return null;
 }

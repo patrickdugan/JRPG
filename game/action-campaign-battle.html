@@ -7,6 +7,7 @@
   <title>Action Lab · Bells of the Black Chrysanthemum</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="action-campaign-battle.css">
+  <link rel="stylesheet" href="audio-controls.css">
 </head>
 <body>
   <a class="skip-link" href="#battleReadout">Skip the battle canvas</a>
@@ -17,7 +18,14 @@
         <h1 id="encounterTitle">Loading encounter…</h1>
         <p id="encounterSubtitle" class="subtitle">Side-view combat with fixed-step movement, cancels, and committed attacks.</p>
       </div>
-      <a id="campaignLink" class="quiet-link" href="campaign.html">Leave battle</a>
+      <div class="masthead-actions">
+        <div class="audio-controls" role="group" aria-label="Sound controls">
+          <button id="audioToggle" type="button" aria-pressed="false">Sound: Off</button>
+          <label class="audio-volume" for="audioVolume">Volume <input id="audioVolume" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+          <span id="audioStatus" class="audio-status" role="status" aria-live="polite">Sound off.</span>
+        </div>
+        <a id="campaignLink" class="quiet-link" href="campaign.html">Leave battle</a>
+      </div>
     </header>
 
     <section id="storyworldCard" class="context-card" aria-labelledby="storyworldTitle" hidden>
@@ -62,6 +70,15 @@
           <p>The encounter is paused. Move with <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd>; use <kbd>Z</kbd>/<kbd>J</kbd> for the weapon and <kbd>X</kbd>/<kbd>K</kbd> for the art.</p>
           <button id="beginBattle" type="button">Begin encounter <kbd>Enter</kbd></button>
         </div>
+        <div id="battlePauseOverlay" class="battle-pause-overlay" role="dialog" aria-modal="false" aria-labelledby="battlePauseTitle" hidden>
+          <p class="eyebrow">BATTLE PAUSED</p>
+          <h2 id="battlePauseTitle">Encounter paused</h2>
+          <p>Simulation and battle timer are paused. Review controls or resume when ready.</p>
+          <div class="pause-actions">
+            <button id="resumeBattle" type="button">Resume battle <kbd>Esc</kbd></button>
+            <button id="pauseRestartBattle" type="button">Restart encounter</button>
+          </div>
+        </div>
         <div id="pauseCurtain" class="pause-curtain" hidden>PAUSED WHILE TAB IS HIDDEN</div>
       </div>
 
@@ -88,6 +105,7 @@
           <span id="comboGuide"><kbd>L</kbd> Hunter–Priest combo</span>
           <span><kbd>E</kbd> Hold objective action</span>
           <span><kbd>Tab</kbd> Swap with AI support</span>
+          <span><kbd>Esc</kbd><kbd>P</kbd> Pause</span>
           <span><kbd>R</kbd> Restart</span>
         </div>
         <div class="key-guide controller-key-guide" aria-label="Controller controls">
@@ -96,10 +114,13 @@
           <span>A Jump · B Objective</span>
           <span>X Weapon · Y Art</span>
           <span>LB Combo · RB Tag</span>
-          <span>LT Slide · RT Dash</span>
+          <span>LT Slide · RT Dash · Start Pause</span>
         </div>
         <div id="movementReadout" class="movement-readout" aria-label="Movement readiness"></div>
-        <button id="restartBattle" type="button">Restart encounter</button>
+        <div class="ribbon-actions">
+          <button id="pauseBattle" type="button" aria-pressed="false">Pause <kbd>Esc</kbd></button>
+          <button id="restartBattle" type="button">Restart encounter</button>
+        </div>
       </div>
     </section>
 

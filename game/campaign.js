@@ -40,6 +40,7 @@ import {
   getFieldInteractionCopy,
 } from './content/field-interaction-copy.mjs';
 import { createBrowserRunUuid } from './browser-runtime.mjs';
+import { getDefaultBrowserStorage } from './browser-storage.mjs';
 import { commitPersistenceTransaction, stateSaveStep } from './persistence-transaction.mjs';
 import { getRequiredRouteActivity } from './required-route-contract.mjs';
 import { deriveRequiredRouteProgress } from './required-route-progress.mjs';
@@ -3929,7 +3930,7 @@ exportRecovery.addEventListener('click', () => {
     recoveryStatus.textContent = persisted.reason;
     return;
   }
-  const created = createRecoveryCheckpoint(globalThis.localStorage);
+  const created = createRecoveryCheckpoint(getDefaultBrowserStorage());
   if (!created.ok) {
     recoveryStatus.dataset.state = 'error';
     recoveryStatus.textContent = `Recovery export refused: ${created.errors.join(' ')}`;
@@ -3970,7 +3971,7 @@ recoveryFile.addEventListener('change', async () => {
   );
   if (!confirmed) return;
   recoveryReloadPending = true;
-  const restored = restoreRecoveryCheckpoint(globalThis.localStorage, validation.checkpoint);
+  const restored = restoreRecoveryCheckpoint(getDefaultBrowserStorage(), validation.checkpoint);
   if (!restored.ok) {
     recoveryReloadPending = false;
     recoveryStatus.dataset.state = 'error';

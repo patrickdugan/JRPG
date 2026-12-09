@@ -10,13 +10,15 @@ Review the generated animation candidates in [the browser motion studio](game/hd
 
 ## Play
 
-Double-click **`PLAY.cmd`** (Windows; needs Python 3 on PATH) or run `python game/tools/launch-game.py`. It serves the game at `http://127.0.0.1:8642/index.html` and opens the title screen. Progress saves automatically in your browser at that address, so always launch the same way. Choose **New Game** for a fresh run or **Continue** to resume.
+For Alpha testers, start with the **[Alpha Testing Guide](ALPHA_TESTING.md)** (quick-start, controls, known Alpha scope, save export, and feedback prompts).
+
+Double-click **`PLAY.cmd`** (Windows; needs Python 3 on PATH or `py -3`) or run `python game/tools/launch-game.py`. It serves the game at `http://127.0.0.1:8642/index.html` and opens the title screen. Progress saves automatically in your browser at that address, so always launch the same way. Choose **New Game** for a fresh run, **Continue** to resume, or **Combat Slice** for a 15-minute standalone playtest. For the blind opening test, double-click **`PLAYTEST_OPENING.cmd`**.
 
 | Where | Keys |
 | --- | --- |
-| Story | `N` or *Continue dialogue* advances lines; click a choice button to choose |
+| Story | `N` or *Continue dialogue* advances lines; `1`–`9` or click a choice button to choose |
 | Field | `W` `A` `S` `D` move · `Q` `E` `Z` `C` diagonals · `X` or `Enter` interact; follow the gold objective marker |
-| Battle | `A`/`D` move · `W` or `Space` jump · `J` weapon · `K` art · `C` Holy Water · `V` Throwing Cross · `Q` dash · `S` slide · `U`/`I` rising and diving maneuvers · `L` duo combo · `E` hold an objective action · `Tab` swap fighters · `R` restart. Hits during an enemy's wind-up stagger it. A standard gamepad also works. |
+| Battle | `←`/`→` or `A`/`D` move · `Space` or `W` jump · `Z`/`J` weapon · `X`/`K` art · `C` Holy Water · `V` Throwing Cross · `Q`/`Shift` dash · `S` slide · `U`/`I` rising and diving maneuvers · `L` duo combo · `E` hold an objective action · `Tab` swap fighters · `Esc`/`P` pause · `R` restart. Hits during an enemy's wind-up drain poise and stagger it. A standard gamepad (`Start` pauses) and touch controls also work. |
 
 A complete story run takes a few hours. Finishing the story unlocks **Finish the journey** on the Credits page; the five-hour clean-run proof receipt is a separate developer measurement (`?dev=1`) and never blocks the ending.
 

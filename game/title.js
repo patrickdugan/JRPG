@@ -11,6 +11,7 @@ const cancelNewGame = document.querySelector('#cancelNewGame');
 const newGameStatus = document.querySelector('#newGameStatus');
 const toggleOptions = document.querySelector('#toggleOptions');
 const optionsPanel = document.querySelector('#optionsPanel');
+const closeOptions = document.querySelector('#closeOptions');
 
 function setDrawer(button, drawer, open) {
   drawer.hidden = !open;
@@ -41,5 +42,21 @@ toggleOptions.addEventListener('click', () => {
   if (opening) {
     setDrawer(newGame, newGameConfirm, false);
     optionsPanel.querySelector('button, input')?.focus({ preventScroll: true });
+  }
+});
+
+closeOptions?.addEventListener('click', () => {
+  setDrawer(toggleOptions, optionsPanel, false);
+  toggleOptions.focus({ preventScroll: true });
+});
+
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (!optionsPanel.hidden) {
+    setDrawer(toggleOptions, optionsPanel, false);
+    toggleOptions.focus({ preventScroll: true });
+  } else if (!newGameConfirm.hidden) {
+    setDrawer(newGame, newGameConfirm, false);
+    newGame.focus({ preventScroll: true });
   }
 });

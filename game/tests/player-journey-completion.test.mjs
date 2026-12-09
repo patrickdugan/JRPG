@@ -47,6 +47,21 @@ test('journey records round-trip through storage and bind to their run', () => {
   assert.equal(validatePlayerJourneyRecord({ ...record, activeMs: -1 }).ok, false);
 });
 
+test('journey storage adapter survives denied or missing localStorage without throwing', () => {
+  const nullAdapter = createPlayerJourneyStorageAdapter(null);
+  assert.deepEqual(nullAdapter.load(), { ok: false, found: false, record: null });
+  const record = createPlayerJourneyRecord('run-denied', 120_000, new Date('2026-12-09T12:00:00Z'));
+  assert.equal(nullAdapter.save(record).ok, false);
+
+  const throwingStorage = {
+    getItem() { throw new Error('SecurityError'); },
+    setItem() { throw new Error('SecurityError'); },
+  };
+  const throwingAdapter = createPlayerJourneyStorageAdapter(throwingStorage);
+  assert.deepEqual(throwingAdapter.load(), { ok: false, found: false, record: null });
+  assert.equal(throwingAdapter.save(record).ok, false);
+});
+
 test('the credits page offers the journey finish without sealing the proof receipt', async () => {
   const source = await readFile(new URL('../credits.js', import.meta.url), 'utf8');
   const finish = source.slice(source.indexOf('canFinishJourney({\n      developerMode,\n      narrativeRun: true'));

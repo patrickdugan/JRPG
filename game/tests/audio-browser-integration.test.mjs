@@ -7,6 +7,8 @@ import { ENCOUNTERS, isBossEncounter } from '../content/encounters.mjs';
 const surfaces = [
   ['campaign.html', 'campaign.js', 'exploration'],
   ['battle.html', 'battle.js', null],
+  ['action-campaign-battle.html', 'action-campaign-battle.js', null],
+  ['action-slice.html', 'action-slice.js', 'exploration'],
   ['camp.html', 'camp.js', 'exploration'],
   ['index.html', 'title.js', 'exploration'],
   ['training.html', 'game.js', 'battle'],
@@ -91,6 +93,19 @@ test('audio hooks consume score metadata and fire transition cues outside animat
   assert.doesNotMatch(manualItem, /combatHit|startCombatAnimation/);
   const battleRender = battle.slice(battle.indexOf('function render()'), battle.indexOf('function executeRepeatPolicyCommand'));
   assert.doesNotMatch(battleRender, /pageAudio\.playCue/);
+
+  const actionBattle = source('action-campaign-battle.js');
+  assert.match(actionBattle, /desiredLoop: isBossEncounter\(session\.encounter\) \? 'boss' : 'battle'/);
+  const actionConsume = actionBattle.slice(
+    actionBattle.indexOf('function consumeSnapshotEvents'),
+    actionBattle.indexOf('function formatComboReason'),
+  );
+  assert.match(actionConsume, /pageAudio\.playCue\(/);
+  const actionRender = actionBattle.slice(
+    actionBattle.indexOf('function renderDom('),
+    actionBattle.indexOf('function restart('),
+  );
+  assert.doesNotMatch(actionRender, /pageAudio\.playCue/);
 });
 
 test('device audio preference is not part of recovery or run-proof authority', () => {

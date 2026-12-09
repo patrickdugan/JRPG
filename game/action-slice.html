@@ -8,6 +8,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="action-campaign-battle.css">
   <link rel="stylesheet" href="action-slice.css">
+  <link rel="stylesheet" href="audio-controls.css">
 </head>
 <body>
   <a class="skip-link" href="#fighterSelection">Skip to fighter selection</a>
@@ -20,7 +21,15 @@
         <h1>The Widow's Bell</h1>
         <p class="subtitle">Choose a tag duo, cross the flooded cedars, rest with Aya, and face the Tithe Hound.</p>
       </div>
-      <a id="leaveSliceLink" class="quiet-link" href="campaign.html" data-slice-action="leave">Leave slice</a>
+      <div class="masthead-actions">
+        <div class="audio-controls" role="group" aria-label="Sound controls">
+          <button id="audioToggle" type="button" aria-pressed="false">Sound: Off</button>
+          <label class="audio-volume" for="audioVolume">Volume <input id="audioVolume" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+          <span id="audioStatus" class="audio-status" role="status" aria-live="polite">Sound off.</span>
+        </div>
+        <a id="titleSliceLink" class="quiet-link" href="index.html">Title screen</a>
+        <a id="leaveSliceLink" class="quiet-link" href="campaign.html" data-slice-action="leave">Leave slice</a>
+      </div>
     </header>
 
     <section class="slice-intro panel" aria-labelledby="sliceBriefTitle">

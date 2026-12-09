@@ -207,3 +207,15 @@ test('combat feel stays presentation-only: telegraphs, poise reads, and paced hi
   assert.match(frameLoop, /advanceActionCampaignBattle\(session, paced\.simulatedMs, \{/u);
   assert.doesNotMatch(browser, /dataset\.paused = String\([^)]*hitStop/u);
 });
+
+test('player-triggered battle pause freezes simulation, stops playtime, and exposes accessible controls', () => {
+  assert.match(html, /id="battlePauseOverlay"[^>]*role="dialog"[^>]*hidden/u);
+  assert.match(html, /id="resumeBattle"/u);
+  assert.match(html, /id="pauseRestartBattle"/u);
+  assert.match(html, /id="pauseBattle"[^>]*aria-pressed="false"/u);
+  assert.match(css, /\.battle-pause-overlay\[hidden\] \{ display: none; \}/u);
+  assert.match(browser, /function setUserPaused\(nextPaused\)/u);
+  assert.match(browser, /key === 'escape'/u);
+  assert.match(browser, /session\.outcome != null \|\| userPaused/u);
+  assert.match(browser, /if \(userPaused && !hidden && encounterStarted && !session\.outcome\)/u);
+});

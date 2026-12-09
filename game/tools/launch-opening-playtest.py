@@ -18,6 +18,16 @@ PLAYER_INSTRUCTION = "Play until the game tells you the opening is complete."
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".mjs": "text/javascript",
+        ".js": "text/javascript",
+        ".json": "application/json",
+        ".ogg": "audio/ogg",
+        ".svg": "image/svg+xml",
+        ".webp": "image/webp",
+    }
+
     def log_message(self, _format: str, *_args: object) -> None:
         return
 

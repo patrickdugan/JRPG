@@ -26,7 +26,10 @@ class QuietHandler(SimpleHTTPRequestHandler):
         **SimpleHTTPRequestHandler.extensions_map,
         ".mjs": "text/javascript",
         ".js": "text/javascript",
+        ".json": "application/json",
         ".ogg": "audio/ogg",
+        ".svg": "image/svg+xml",
+        ".webp": "image/webp",
     }
 
     def log_message(self, _format: str, *_args: object) -> None:

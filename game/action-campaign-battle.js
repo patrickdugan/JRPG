@@ -45,6 +45,8 @@ import {
   resolveCompactActionKeyUp,
 } from './action-input-grammar.mjs';
 import { getDefaultBrowserStorage } from './browser-storage.mjs';
+import { mountAudioControls } from './audio-controls.mjs';
+import { isBossEncounter } from './content/encounters.mjs';
 import { getBattleStageArt } from './battle-stage-art.mjs';
 import {
   ACTION_STAGE_BACKDROP_SUITE,
@@ -155,7 +157,13 @@ const laboratoryQuery = new URLSearchParams(window.location.search);
 const sliceRequested = laboratoryQuery.get('slice') === '1';
 let sliceRun = null;
 if (sliceRequested) {
-  const hydrated = hydrateActionSliceRun(sessionStorage.getItem(ACTION_SLICE_STORAGE_KEY));
+  let rawSlice = null;
+  try {
+    rawSlice = sessionStorage.getItem(ACTION_SLICE_STORAGE_KEY);
+  } catch {
+    rawSlice = null;
+  }
+  const hydrated = hydrateActionSliceRun(rawSlice);
   const expected = hydrated.ok ? getActionSliceExpectedEncounter(hydrated.value) : null;
   if (hydrated.ok && expected?.encounterId === query.encounterId) sliceRun = hydrated.value;
   else window.location.replace('action-slice.html?checkpoint=invalid');
@@ -234,12 +242,19 @@ let session = createActionCampaignBattleSession({
   fighterActorIds: BATTLE_FIGHTER_ACTOR_IDS,
   partyVitals: sliceBattleVitals,
 });
+const pageAudio = mountAudioControls({
+  desiredLoop: isBossEncounter(session.encounter) ? 'boss' : 'battle',
+});
 
 const elements = {
   canvas: document.querySelector('#actionCampaignCanvas'),
   battleIntro: document.querySelector('#battleIntro'),
   battleIntroTitle: document.querySelector('#battleIntroTitle'),
   beginBattle: document.querySelector('#beginBattle'),
+  battlePauseOverlay: document.querySelector('#battlePauseOverlay'),
+  resumeBattle: document.querySelector('#resumeBattle'),
+  pauseRestartBattle: document.querySelector('#pauseRestartBattle'),
+  pauseBattle: document.querySelector('#pauseBattle'),
   pauseCurtain: document.querySelector('#pauseCurtain'),
   battleModeLabel: document.querySelector('#battleModeLabel'),
   encounterTitle: document.querySelector('#encounterTitle'),
@@ -302,6 +317,7 @@ const pressed = { jump: false, attackIndex: null, subweaponId: null, combo: fals
 const lastDirectionTapAt = { left: -Infinity, right: -Infinity };
 let lastTimestamp = performance.now();
 let hidden = document.hidden;
+let userPaused = false;
 let laboratoryComplete = false;
 let laboratoryResult = null;
 let settlementRetryAt = 0;
@@ -587,9 +603,12 @@ function announce(message) {
 function beginEncounter() {
   if (encounterStarted) return false;
   encounterStarted = true;
+  userPaused = false;
   clearHeld();
   elements.battleIntro.hidden = true;
+  if (elements.battlePauseOverlay) elements.battlePauseOverlay.hidden = true;
   elements.restartBattle.disabled = false;
+  if (elements.pauseBattle) elements.pauseBattle.disabled = false;
   elements.canvas.dataset.introReady = 'true';
   document.body.classList.remove('intro-waiting');
   const now = performance.now();
@@ -601,6 +620,35 @@ function beginEncounter() {
   renderDom(snapshot);
   draw(snapshot, 0);
   elements.canvas.focus();
+  return true;
+}
+
+function setUserPaused(nextPaused) {
+  const target = Boolean(nextPaused);
+  if (target && (!encounterStarted || hidden || session.outcome != null)) return false;
+  if (userPaused === target) return false;
+  userPaused = target;
+  clearHeld();
+  if (elements.battlePauseOverlay) elements.battlePauseOverlay.hidden = !userPaused;
+  if (elements.pauseBattle) {
+    elements.pauseBattle.setAttribute('aria-pressed', String(userPaused));
+    elements.pauseBattle.innerHTML = userPaused ? 'Resume <kbd>Esc</kbd>' : 'Pause <kbd>Esc</kbd>';
+  }
+  elements.canvas.dataset.paused = String(hidden || userPaused || !encounterStarted);
+  elements.canvas.dataset.userPaused = String(userPaused);
+  const now = performance.now();
+  playtimeLastSample = now;
+  if (userPaused) {
+    flushCanonicalPlaytime();
+    announce('Battle paused. Press Esc or Resume to continue.');
+    elements.resumeBattle?.focus();
+  } else {
+    lastTimestamp = now;
+    playtimeLastActivity = now;
+    announce('Battle resumed.');
+    elements.canvas.focus();
+  }
+  renderDom(snapshotActionCampaignBattle(session));
   return true;
 }
 
@@ -618,7 +666,7 @@ function maneuverName(maneuverId, actorId = null) {
 }
 
 function queueManeuver(maneuverId) {
-  if (!encounterStarted || hidden || session.outcome) return;
+  if (!encounterStarted || hidden || userPaused || session.outcome) return;
   const inputRequest = { id: maneuverId, requestedAt: performance.now() };
   const snapshot = advanceActionCampaignBattle(session, 0, {
     left: held.left,
@@ -631,7 +679,7 @@ function queueManeuver(maneuverId) {
 }
 
 function queueTagSwitch(direction = 1) {
-  if (!encounterStarted || hidden || session.outcome) return;
+  if (!encounterStarted || hidden || userPaused || session.outcome) return;
   const result = switchActionCampaignActor(session, direction);
   if (!result.ok) {
     const wait = result.remainingMs > 0 ? ` (${result.remainingMs} ms)` : '';
@@ -743,12 +791,29 @@ function describeEvent(event, snapshot) {
 }
 
 function consumeSnapshotEvents(snapshot, inputRequest = null) {
+  let cueToPlay = null;
+  const pickCue = (candidate, priority) => {
+    if (!cueToPlay || priority > cueToPlay.priority) cueToPlay = { name: candidate, priority };
+  };
   for (const event of snapshot.recentEvents) {
     announce(describeEvent(event, snapshot));
     if (event.type === 'hit') {
       elements.canvas.dataset.lastHitTargetId = event.targetId;
       elements.canvas.dataset.lastHitDamage = String(event.damage);
       elements.canvas.dataset.lastHitAtMs = String(event.nowMs);
+      if (event.absorbed || event.damage <= 0) pickCue('combatGuard', 2);
+      else if (event.poiseBroken || event.comboId || (event.multiplier ?? 1) > 1) pickCue('combatCritical', 4);
+      else pickCue('combatHit', 3);
+    } else if (event.type === 'hit-ignored') {
+      pickCue('combatGuard', 2);
+    } else if (event.type === 'poise-broken') {
+      pickCue('combatCritical', 5);
+    } else if (event.type === 'status-heal') {
+      pickCue('combatHeal', 3);
+    } else if (event.type === 'boss-phase-entered') {
+      pickCue('combatGuard', 4);
+    } else if (event.type === 'combat-end') {
+      pickCue(event.outcome === 'victory' ? 'uiConfirm' : 'combatDefeat', 6);
     }
     if (event.type !== 'maneuver-start') continue;
     elements.canvas.dataset.lastManeuverId = event.maneuverId;
@@ -760,6 +825,7 @@ function consumeSnapshotEvents(snapshot, inputRequest = null) {
       ));
     }
   }
+  if (cueToPlay) pageAudio.playCue(cueToPlay.name);
 }
 
 function formatComboReason(reason) {
@@ -813,7 +879,7 @@ function queueRunReceiptPlaytime(category, elapsedMs) {
 }
 
 function sampleCanonicalPlaytime(now, elapsedMs) {
-  if (!canonicalMode || laboratoryComplete || session.outcome != null) return;
+  if (!canonicalMode || laboratoryComplete || session.outcome != null || userPaused) return;
   const sample = Math.max(0, Math.min(1000, Math.floor(elapsedMs)));
   if (sample === 0 || isPlaytimeInactive({
     nowMs: now,
@@ -2454,9 +2520,13 @@ function renderDom(snapshot) {
   }));
 
   const presentationState = snapshot.outcome
-    ?? (hidden ? 'paused' : !encounterStarted ? 'ready' : snapshot.objective.status);
+    ?? (hidden || userPaused ? 'paused' : !encounterStarted ? 'ready' : snapshot.objective.status);
   elements.stateBadge.dataset.state = presentationState;
   elements.stateBadge.textContent = presentationState.toUpperCase();
+  if (elements.pauseBattle) {
+    elements.pauseBattle.disabled = !encounterStarted || Boolean(snapshot.outcome);
+    elements.pauseBattle.setAttribute('aria-pressed', String(userPaused));
+  }
   elements.eventLog.replaceChildren(...recentMessages.map((message) => {
     const item = document.createElement('li');
     item.textContent = message;
@@ -2494,7 +2564,8 @@ function renderDom(snapshot) {
   elements.canvas.dataset.comboAvailable = String(snapshot.combo.available);
   elements.canvas.dataset.comboActive = String(snapshot.combo.active);
   elements.canvas.dataset.comboSeparationPx = snapshot.combo.separationPx == null ? '' : String(Math.round(snapshot.combo.separationPx));
-  elements.canvas.dataset.paused = String(hidden || !encounterStarted);
+  elements.canvas.dataset.paused = String(hidden || userPaused || !encounterStarted);
+  elements.canvas.dataset.userPaused = String(userPaused);
   elements.canvas.dataset.introReady = String(encounterStarted);
   elements.canvas.dataset.kernelNowMs = String(snapshot.kernel.nowMs);
   elements.canvas.dataset.interruptCount = String(interruptCount);
@@ -2525,6 +2596,12 @@ function restart() {
   laboratoryComplete = false;
   laboratoryResult = null;
   settlementRetryAt = 0;
+  userPaused = false;
+  if (elements.battlePauseOverlay) elements.battlePauseOverlay.hidden = true;
+  if (elements.pauseBattle) {
+    elements.pauseBattle.setAttribute('aria-pressed', 'false');
+    elements.pauseBattle.innerHTML = 'Pause <kbd>Esc</kbd>';
+  }
   battlePlaytimeCategory = getBattlePlaytimeCategory(getEncounterWinCount(advancementState, query.encounterId));
   playtimeLastSample = performance.now();
   playtimeLastActivity = playtimeLastSample;
@@ -2573,6 +2650,15 @@ function pollBattleGamepad() {
     for (let index = 0; index < pad.buttons.length; index += 1) previousGamepadButtons[index] = down(index);
     return;
   }
+  if (edge(9) && !session.outcome) {
+    setUserPaused(!userPaused);
+    for (let index = 0; index < pad.buttons.length; index += 1) previousGamepadButtons[index] = down(index);
+    return;
+  }
+  if (userPaused) {
+    for (let index = 0; index < pad.buttons.length; index += 1) previousGamepadButtons[index] = down(index);
+    return;
+  }
   const axisX = Math.abs(pad.axes[0] ?? 0) >= .28 ? pad.axes[0] : 0;
   const axisY = Math.abs(pad.axes[1] ?? 0) >= .4 ? pad.axes[1] : 0;
   gamepadHeld.left = down(14) || axisX < 0;
@@ -2613,6 +2699,14 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
+  if (!event.repeat && !session.outcome && (key === 'escape' || (key === 'p' && !isTypingTarget(event.target)))) {
+    if (!(event.target instanceof HTMLInputElement)) {
+      setUserPaused(!userPaused);
+      event.preventDefault();
+      return;
+    }
+  }
+  if (userPaused) return;
   if (isTypingTarget(event.target)) return;
   const compactInput = resolveCompactActionKeyDown({
     key,
@@ -2672,14 +2766,17 @@ document.addEventListener('visibilitychange', () => {
   hidden = document.hidden;
   clearHeld();
   elements.pauseCurtain.hidden = !hidden;
-  elements.canvas.dataset.paused = String(hidden || !encounterStarted);
+  elements.canvas.dataset.paused = String(hidden || userPaused || !encounterStarted);
+  elements.canvas.dataset.userPaused = String(userPaused);
   playtimeLastSample = performance.now();
   if (hidden) flushCanonicalPlaytime();
   if (!hidden) {
     lastTimestamp = performance.now();
-    announce(encounterStarted
-      ? 'Battle resumed. Hidden-tab time was not simulated.'
-      : 'Encounter ready. Read the fight card, then begin when ready.');
+    announce(!encounterStarted
+      ? 'Encounter ready. Read the fight card, then begin when ready.'
+      : userPaused
+        ? 'Battle remains paused. Press Esc or Resume to continue.'
+        : 'Battle resumed. Hidden-tab time was not simulated.');
   }
 });
 
@@ -2695,7 +2792,7 @@ for (const button of document.querySelectorAll('[data-held-control]')) {
   const control = button.dataset.heldControl;
   const release = () => { held[control] = false; };
   button.addEventListener('pointerdown', (event) => {
-    if (!encounterStarted) return;
+    if (!encounterStarted || userPaused) return;
     held[control] = true;
     button.setPointerCapture?.(event.pointerId);
   });
@@ -2710,6 +2807,7 @@ for (const button of document.querySelectorAll('[data-action-control]')) {
       elements.beginBattle.focus();
       return;
     }
+    if (userPaused) return;
     const action = button.dataset.actionControl;
     if (action === 'jump') {
       held.jump = false;
@@ -2729,6 +2827,9 @@ for (const button of document.querySelectorAll('[data-action-control]')) {
 elements.beginBattle.addEventListener('click', beginEncounter);
 elements.canvas.addEventListener('pointerdown', () => elements.canvas.focus());
 elements.restartBattle.addEventListener('click', restart);
+elements.pauseBattle?.addEventListener('click', () => setUserPaused(!userPaused));
+elements.resumeBattle?.addEventListener('click', () => setUserPaused(false));
+elements.pauseRestartBattle?.addEventListener('click', restart);
 
 function frame(timestamp) {
   const elapsedMs = Math.max(0, Math.min(100, timestamp - lastTimestamp));
@@ -2739,10 +2840,12 @@ function frame(timestamp) {
   let snapshot;
   // Hit-stop and phase slow motion hand fewer wall-clock milliseconds to the
   // kernel; a fully frozen frame runs no fixed steps and keeps queued presses.
-  const paced = !hidden && encounterStarted && !session.outcome
+  const paced = !hidden && !userPaused && encounterStarted && !session.outcome
     ? paceSimulation(simulationPacer, elapsedMs)
     : null;
-  if (!hidden && encounterStarted && !session.outcome && paced?.frozen) {
+  if (userPaused && !hidden && encounterStarted && !session.outcome) {
+    snapshot = snapshotActionCampaignBattle(session);
+  } else if (!hidden && encounterStarted && !session.outcome && paced?.frozen) {
     snapshot = snapshotActionCampaignBattle(session);
   } else if (!hidden && encounterStarted && !session.outcome) {
     snapshot = advanceActionCampaignBattle(session, paced.simulatedMs, {
