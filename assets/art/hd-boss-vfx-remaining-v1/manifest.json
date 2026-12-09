@@ -1,0 +1,266 @@
+{
+  "schema": "bbc-hd-boss-vfx-remaining/1",
+  "provenance": "deterministic source-authored RGBA presentation VFX",
+  "gameplayAuthority": "none",
+  "frameSize": [
+    256,
+    256
+  ],
+  "framesPerStage": 12,
+  "stageCount": 8,
+  "totalCells": 96,
+  "bosses": {
+    "tithe-hound": {
+      "label": "Tithe Hound",
+      "strike": "Ledger Maul",
+      "signature": "Consume Ink",
+      "stages": {
+        "windup": {
+          "file": "tithe-hound-windup.png",
+          "svgSource": "vector-sources/tithe-hound-windup.svg",
+          "sha256": "e9311f39034b0062d6956305899e7f791c0c747cc927446c64b6d593bf303a7a",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "a1a9e8aaa0ccb9e5074e545349a2d69d6a6e5050a67e410bd131961ccc24f69a",
+            "23ccca85f0f8aebc51b466c11163c609206384abbccf8e9a5422eb353db33354",
+            "6f849e0743930a8c43c95950a8775fef0a390d0a55598276d30031e54568cd84",
+            "3bd9a565c6d3ab1fc764d4ce9111f30dc9d5699c699b7b8467a7937774f6d7d5",
+            "51595bcfd2b340283db7b40280db9976538b7c4c90060a37b8b17c6a674a7f15",
+            "bccb94e75f350405b42fb12a2a8855172989277259750d62ef86cae588f638df",
+            "4261972d12575bb803eba818f2d98b70497aadd2897540770ed9bb37b72a25da",
+            "113e1ef54717f10276774d1a35153712719b1c11ff21a5ebd65956f01686068e",
+            "8b62de7fe2a3a67dee4aaceeea55fd43ffea88303e87a8856964d00085e8dd7d",
+            "3e1318c6521c9836760eb1f1bea224aacb529f9ea5f55631a44359d02e096dcf",
+            "968d27905e90e104e8e4751b0d27b70cc8dfa03599df22aa5e5cf4ee68cf8932",
+            "cf0420309a6cc5f3d41c67c445a777aa20f3092896e03d8679a821596eafd4a9"
+          ]
+        },
+        "active": {
+          "file": "tithe-hound-active.png",
+          "svgSource": "vector-sources/tithe-hound-active.svg",
+          "sha256": "b9bf019718c601328c4979804b48e5c9bb7414dcc8567ed9de0eb42897ef07d4",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "35ffa0f478d9b5a208ce6f96eba1507bc7469a167c2300e4b17e9be9aa9a605d",
+            "becea4c59218eaba1f9093020174c2a87c724f896c83ddfd82b8c50e649e477a",
+            "c4d37dfde0cf6e6d47eeb73b9f3085d20f52462d6ce4350ce28c15a86e802bec",
+            "999c3dcd61c1dbf8cb2766b2abe3265d9c8376a03781d8b464a20b0d8f915124",
+            "d8c519af4ccb5a2829504e34510bbbd0d3e305e0317d4203672544ef85973210",
+            "9331710586e87416b25234d7cb962145505201a4b4f0663de3f86be4e833e7a3",
+            "c37e6bd6c54cf117ac86221450e9f25dcd4630f0c2d40c6e61893cd4fd6deefb",
+            "5872cd267644dbbf1a7cf4cb8e9fce10ae6b2a81379866f4df97eaf4ad4bdf65",
+            "b08e6416a734a7e6a1b5d8866dcceb49612048d54a26dba112c93a1b9a92fdd3",
+            "e44be8edb3eb1c60112bfcb9be3256453c09aa49ce9dd466367ba25cc3651e2a",
+            "176bfe8119065751a39bda31c31483eb3434de3d7b8534f8ae99263bd36dda11",
+            "bb7928dc66707060ac334b1cc4cba0dca9a2437e7d5f693b57f026c4d3b3513f"
+          ]
+        }
+      }
+    },
+    "mateus": {
+      "label": "Father Mateus Avelar",
+      "strike": "Blood Ward",
+      "signature": "Crimson Litany",
+      "stages": {
+        "windup": {
+          "file": "mateus-windup.png",
+          "svgSource": "vector-sources/mateus-windup.svg",
+          "sha256": "b8a922021ec3fefd2b9ae108d2908dda5c2330c370cc4ca9862828a435d402b8",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "e72655de14be640bdbfd1ff48ec68cbc56c948baced1a4e3e2b553f8a9f39f75",
+            "3ed327eeb190fd1cb62045d60548d7cd5c7894175c74d77ae9192dbb745e11c1",
+            "260438fda000c9a86b69d86b097e5141ba9fb70988ba8804d97290be4a181bac",
+            "3a9ac9ec74e2fa15a27be58b2cc397f31921e3837115399ae3309f0d7d153c96",
+            "3901babe11e327dd37dd73e6c891d3ed83baface57b3ef1b6e4b9ef0e5ced577",
+            "e4596abd7103da0fda9518c668bc69725341e5628d6903f74cd6c03353753764",
+            "f88bfe7a1434a5208b9bd0353fe8e5a1d797785b3761d6af924c3484d701cc73",
+            "90dcfc51745906ee55e33c3d82e625fff0e5b518f43e5b0117d5f3f63da97ca6",
+            "dbd6fff4efb5a077cf63fe9ee035a6ef8418c13e9555fea25873873b881ca799",
+            "640954fbc703ae9b6036721f9da514b0cd8ce5884ed89ef7be1d0d5f891e1d24",
+            "3959d0f6b00dccf3412f91e7891181ff76b945f1bf7213521925eb78f60d6767",
+            "5247903afe84d946a67461508b978069216fce9d77cbcb3b3f3d53d4efaf4595"
+          ]
+        },
+        "active": {
+          "file": "mateus-active.png",
+          "svgSource": "vector-sources/mateus-active.svg",
+          "sha256": "86fed4fac53cd09dcc18a3348c8ff97163f40b0af84fac85c000e4df9cdbe941",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "e80a202cf07628759f7520ac94005c12c91f837ee892e92b91bf328d18888f13",
+            "45eade4e184e8daf49c2a6e3ebbfc0c0d35aa3a19a58d2c291d7ad5b3b1a2da1",
+            "d2e1eca426a95d2450142c2d32b3c701901834e9b5d4c34d38f1fdf2d42844b4",
+            "c5d2e74562f68994e8d6532e321a5ccd37c78d0bd5e8c3f73752292f98002aa1",
+            "5dfe47004b1627b1fb4b36082f1b1b9241f1b555cedb456050e767126e3dc574",
+            "2193a5e795679a131d9c19feb8168bc21c1029fb99b499c5ae290c652a185fda",
+            "f1404bbcdfe5cdfdaacf37fcca23970d3a55cbb3844e14669cd362dcc36fdc70",
+            "b1ed98a5dcd1e7314f15aee3732f860df77d456dd5fe0ca21c38350a5bc63aa8",
+            "284d442c63d8bec00f608d7207fffef65bac29111d8b7cac3e449be197562b8b",
+            "d71ea31a94cb84365e0e7ad9762e196745e86532813c34d7d314fc91a8fb607a",
+            "860063c49c048503e1364fb702aa6ffc6f9e8a8e1601b0074e30fe82142c8d63",
+            "b9dada047aeadf7c33f16de3c16a6d6f814f3e2c6a5135d10c06674544eb5aa5"
+          ]
+        }
+      }
+    },
+    "captain-kaji": {
+      "label": "Captain Kaji",
+      "strike": "Chain Haul",
+      "signature": "Crane Surge",
+      "stages": {
+        "windup": {
+          "file": "captain-kaji-windup.png",
+          "svgSource": "vector-sources/captain-kaji-windup.svg",
+          "sha256": "a47b797f8a2ec38979f35aa24aa1c4b9a03309a93155c1b6f24609cf926b4394",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "af79ec8489db141e7d28e547da0b1d5cd8ea9c703e17c8dc725afb591c6c1a89",
+            "d2ab847cf8b2569c07e0c9ad552ab86640d7d5ed91ecf81ebe691f290c3cefbd",
+            "cb4c91a1812415a459c65ffc1940021a9844e8f5bcf3728060052e3bea5ddd33",
+            "79e8066a52a1c97ea7765b435e22cf6032e4b428afecb6d876e15025c2e55141",
+            "ba218436e3c58b8fb19418483d00b3546707ad643b4aa641038a5ffcc52d8918",
+            "b25484d1f08f062dfda7b81d8e7fc8376d2bbe0a7180186d5f3022c4ce8ebd2b",
+            "a0ba5a113a6cceda33a22a75e0b6d7676bdb76a276667791f291a954a01d5880",
+            "ab98ee13790cb2df48e1b2559f5f7253b90b3bf9ca1c658277254e740f5fc008",
+            "e61edf712a142ab6e62a7d3aa46cf8894cf628c97dc2916eddca673e6ede7e68",
+            "95cfe01f107d1859891dae2d2d28ef6ae7e9e77835f88db389943e136502c8b2",
+            "e12227dab856b4093539cd6ab3db92feb9b9d9ed0caa6a53bae54b035250a5d9",
+            "8080dd6e1fae943fd3c8696382d0460787f71c13520c915d2ac03c6e771a6b84"
+          ]
+        },
+        "active": {
+          "file": "captain-kaji-active.png",
+          "svgSource": "vector-sources/captain-kaji-active.svg",
+          "sha256": "73bd5ff847e9bb1e95a5b015b6f1814f8ee9478bf5bc1692b43f59523d62eb7d",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "e249c8b45fa9b15ad5eb69d3bef308b8954390d9715dba773324c812bbe3e13a",
+            "b9054f6b99887c8d0203f982648f8dc63f0c28f7c224a0fa8f1e4b3237989938",
+            "651efc4cb4a4336425e47a7f4a706dfb29307224c4e45accb86b99011ac061ce",
+            "9c05f08449d8179d1418887045a3b4a9a140230fe1995eb5a95ab9aa33db2597",
+            "3c2c1172508fee11c0d5f8e10cc41c44d5282eb32f87998d27ca8b7237f7457e",
+            "af2e674bbd03de88b4df3b5f480a656699d6fa8f32f4c5f0eadc229fbde6645d",
+            "d9933b60783887bf6f3b679fe303753bc400e19d116e4fe9f91b81e7503721b0",
+            "a18d82943cd36002d32590e93df419e9db0336543b809cf43cb2fa08d6e58e06",
+            "09d59bb4e725f98f4b10e46779fce2fc72c85369c6d024c8d3b4bf933db4857b",
+            "6a76903696398e785facfd13fa40f0f3274096bc14435ad1c70a066142f635e2",
+            "494e070f46cea9d6204d4df35d698c410a87c28aba0a766d88f2e7c95cbd05bf",
+            "f6c960f20c2d702ee557f2dc37028b11fb3304a1f73c99493ff62ada730d7d77"
+          ]
+        }
+      }
+    },
+    "kurozane": {
+      "label": "Shogun Kurozane",
+      "strike": "Blood Eclipse",
+      "signature": "Black Chrysanthemum",
+      "stages": {
+        "windup": {
+          "file": "kurozane-windup.png",
+          "svgSource": "vector-sources/kurozane-windup.svg",
+          "sha256": "06d5c049eb1509308569fc9e7f544a98d2869e5f91137a8daf5fac1018ea27e1",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "6afb0c338a05570489554b0281a7255ce80e07974c0655ccf2000cdafce4335c",
+            "580370a4f2d02cefa6dce0c50ac59590e4e31856e78c9089e7a067da7a24717f",
+            "3a3d561b165212691c913399ecfffdaaa7e2c7b260dd750cd66598900115d651",
+            "ce0112857c71de06476ba26fa7d7a70a8063e3a3f461959992ba0eca7a01397a",
+            "ba2005db4c81b24651811165ed8d3856b2244924efacf9bbe4616121c78d076d",
+            "fb40e1a5e2c8b5879ff9aa152efa2744ee4bc01c1965ee10907359b622958527",
+            "b7ff59180b3f91197c72eb87b9289e02f4d6d97b371fc060cdede485f94df4ed",
+            "2bc0a10ec4f087e4f36fe9d656ef651a023c85e63051f108c53f33513b92d2d5",
+            "40c373ed756f2dd0b5f5dcee2610f23d930a4f398fe25373b7e9deb4231ae2e7",
+            "5000ba29d5f5ac24769aadc7df545472100920b2a8bb983e74e00240c7efd8f9",
+            "5f491a5aa7fd5b2f8c2b38b852626c81629dcebe947cb5047c3349a41433d7d7",
+            "24a1f9f4c60ca14b1347612c013500d5bca285ba6267aa0474e418e306b2c5b3"
+          ]
+        },
+        "active": {
+          "file": "kurozane-active.png",
+          "svgSource": "vector-sources/kurozane-active.svg",
+          "sha256": "23cc7cdcd88a872699298f36450195c99e9673867e1230b66f9d3b8b3310301d",
+          "frames": 12,
+          "dimensions": [
+            3072,
+            256
+          ],
+          "cell": [
+            256,
+            256
+          ],
+          "decodedFrameSHA256": [
+            "710961da704a29f28d34237178d8d0ecf46d50d9bdc0bd28be9f968a7a2e8135",
+            "336cb9927b3daece9fbfc2d1a3ea95d893efacb4e4851e83586166ce28adee83",
+            "0e91ea1995d053e471ea0736d235d049fdf20bf512221a82ab3ceaca623ba2fb",
+            "b38fd6d7be5b91c55ea42b17b731518a2fa44177840ce69f2bdd31c12a863730",
+            "a472ff8053a6543aeecb76d532103012c4db7816cf0ec2290cd1445ad2679c0a",
+            "e99d599f6672385573f0c8e859fbe24310a87c6b52838178cd935ec8d7f5887a",
+            "93a37c684007bd4aa576e4eb6bc0c465cf543057a3b2b4e26bcfb57835b1966b",
+            "0107ce10221d591bc871d07bafc9d9b5e959d08f060a8a6db7ad4651fdc90f9a",
+            "fd527720b9de00df529dd3edc936d3053bf14cf4ecbd74b5529d08573b4092fd",
+            "a3533f36b872141b523c13261eb95697ebb13dac43e945c0822615d1f29bd8a4",
+            "1920cd2d43046794f7fdc4dd56c114fd7d8d74835a125795208e73d7b1070515",
+            "840216f8adefb28ae6316734d411e6e7cc8fb389e6d27c417f1556027737127a"
+          ]
+        }
+      }
+    }
+  }
+}

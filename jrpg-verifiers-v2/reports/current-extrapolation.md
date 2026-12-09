@@ -1,6 +1,6 @@
 # Extrapolation queue: Bells of the Black Chrysanthemum
 
-Generated from the template DAG on 2026-07-28T19:13:19.495Z. Work in listed order; blocked tasks consume only verified upstream evidence.
+Generated from the template DAG on 2026-12-09T13:36:52.950Z. Work in listed order; blocked tasks consume only verified upstream evidence.
 
 ## 1. Staffing and contractor plan (production.staffing)
 
@@ -28,42 +28,11 @@ Acceptance contract:
 
 Verified inputs:
 
-- design.vision: docs/01-vision-doc.md (846b8f7db4e2)
+- design.vision: docs/01-vision-doc.md (e3323c8af355)
 - design.technical-gdd: docs/02-technical-gdd.md (08857e0484e6)
-- production.asset-list: docs/06-master-asset-list.md (c4676b67501e)
+- production.asset-list: docs/06-master-asset-list.md (def209bfb142)
 
-## 2. Internal video teaser (presentation.video-teaser)
-
-- Status: optional-missing / optional
-- Target: assets/production/jrpg-internal-teaser.mp4
-- Objective: Animate the battle and world vision for animation, VFX, and battle-scripting alignment.
-
-Suggested sections:
-
-- Shot list
-- Timing
-- Combat beat
-- World beat
-- Audio intent
-
-Acceptance contract:
-
-- At least 1 declared artifact(s) exist and are non-empty.
-
-Current evidence problems:
-
-- presentation.video-teaser needs at least 1 artifact(s).
-
-Verified inputs:
-
-- presentation.battle-shot: assets/production/bells-party-roster-v1.png (f6b28f192a35)
-- presentation.battle-shot: docs/05-art-direction.md (c35ddf67203c)
-- presentation.world-shot: assets/production/bells-takamine-keyframe-v1.png (17aea41ebe15)
-- presentation.world-shot: docs/05-art-direction.md (c35ddf67203c)
-- presentation.menu-shot: game/index.html (5797d7bf4f89)
-- presentation.menu-shot: docs/05-art-direction.md (c35ddf67203c)
-
-## 3. Final playtests (qa.final-playtests)
+## 2. Final playtests (qa.final-playtests)
 
 - Status: partial / required
 - Target: docs/19-human-playtest-protocol.md
@@ -95,7 +64,7 @@ Verified inputs:
 - chapter.content: docs/rendered-route-playtest-evidence.json (bdf021e41dc7)
 - chapter.content: game/tests/campaign-content.test.mjs (80bec21ea9eb)
 
-## 4. Release-readiness synthesis (qa.release-readiness)
+## 3. Release-readiness synthesis (qa.release-readiness)
 
 - Status: partial / required
 - Target: docs/11-build-qa-report.md
@@ -126,4 +95,4 @@ Verified inputs:
 
 - qa.final-playtests: docs/19-human-playtest-protocol.md (6e4ed6eef3db)
 - qa.final-playtests: docs/rendered-route-playtest-evidence.json (bdf021e41dc7)
-- production.staffing: docs/00-production-roadmap.md (d53cd7d016eb)
+- production.staffing: docs/00-production-roadmap.md (11c2b07bc4f8)

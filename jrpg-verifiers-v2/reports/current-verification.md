@@ -2,14 +2,13 @@
 
 - Result: **INCOMPLETE**
 - DAG structure: **valid**
-- Generated: 2026-07-28T19:13:19.202Z
+- Generated: 2026-12-09T13:36:52.763Z
 - Nodes: 32
 
 | Status | Count |
 | --- | ---: |
-| optional-missing | 1 |
 | partial | 3 |
-| verified | 28 |
+| verified | 29 |
 
 ## Node results
 
@@ -24,7 +23,7 @@
 | presentation.battle-shot | verified | 2 | - |
 | presentation.world-shot | verified | 2 | - |
 | presentation.menu-shot | verified | 2 | - |
-| presentation.video-teaser | optional-missing | 0 | - |
+| presentation.video-teaser | verified | 2 | - |
 | production.staffing | partial | 1 | - |
 | engine.asset-management | verified | 2 | - |
 | engine.field | verified | 2 | - |
@@ -47,9 +46,3 @@
 | chapter.content | verified | 4 | - |
 | qa.final-playtests | partial | 2 | - |
 | qa.release-readiness | partial | 8 | qa.final-playtests, production.staffing |
-
-## Direct evidence problems
-
-### presentation.video-teaser
-
-- presentation.video-teaser needs at least 1 artifact(s).

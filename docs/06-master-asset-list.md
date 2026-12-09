@@ -202,3 +202,13 @@ This cut is the first staffing and outsourcing package. It is intentionally comp
 ## 12. Asset-list maintenance cadence
 
 The producer updates this file weekly during pre-production and after each chapter outline lock. Any new P0/P1 item needs: story/map owner, technical requirement, art reference, rough effort, reuse decision, and approval date. A late item that creates a new tileset, party silhouette, UI system, or boss family is a scope change and must be reviewed before assignment.
+
+## 14. December 2026 art inventory & gap-closure receipt
+
+See the machine-verified [Complete Art Asset Inventory (`docs/59-art-asset-inventory.md`)](59-art-asset-inventory.md) and [`assets/art/art-inventory.json`](../assets/art/art-inventory.json) for live per-suite counts across all 50 `assets/` suites and 35 `game/assets/` suites. Newly produced gap deliverables:
+
+- **`ART-001`–`ART-004` (`assets/art/art-direction-sheets-v1/`):** deterministic P0 palette/WCAG/CVD, material/rain, UI/VFX/icon grammar, and 7-party/8-family/10-boss silhouette approval boards (`--check` byte-identical).
+- **`ILL-001`–`ILL-012` (`assets/art/journal-illustrations-v1/`):** all 12 journal/ledger spot illustration candidates (`768×512` PNGs) plus a 4×3 review contact sheet and SHA-256 manifest (pending manual visual and cultural review).
+- **Remaining 4 Boss HD VFX (`assets/art/hd-boss-vfx-remaining-v1/`):** deterministic 12-frame windup/active RGBA strips and SVG sources for `tithe-hound`, `mateus`, `captain-kaji`, and `kurozane`, completing 10/10 canonical boss HD VFX alongside `game/assets/art/hd-boss-vfx-v1`.
+- **Chapter 1 Boss HD review candidate (`assets/art/hd-painted-boss-review-v1/tithe-hound/`):** `1536×1024` six-pose painted review candidate and SHA-256 receipt for `tithe-hound`.
+- **Internal visual teaser (`assets/production/jrpg-internal-teaser.mp4`):** 18-second 1280×720 H.264/AAC alignment reel paired with [`docs/60-internal-teaser-shot-list.md`](60-internal-teaser-shot-list.md), advancing `jrpg-verifiers-v2` node `presentation.video-teaser` to `verified`.

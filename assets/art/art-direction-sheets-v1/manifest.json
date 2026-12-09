@@ -1,0 +1,39 @@
+{
+  "schema": "bbc-art-direction-sheets/1",
+  "purpose": "Deterministic P0 art-direction reference plates (ART-001 through ART-004) derived from shipped pixel-art suites.",
+  "gameplayAuthority": "none",
+  "sheets": [
+    {
+      "assetId": "ART-001",
+      "file": "ART-001-palette-contrast-sheet.png",
+      "width": 1280,
+      "height": 760,
+      "pngSha256": "915fa7b08ff57f13e839b562fb08b4c696caffa9df381636f0702dd41d7c5c8f",
+      "rawRgbaSha256": "34b57508fd0573ec150d5cedd666e8f05fc64370825465b91f4963518d538c12"
+    },
+    {
+      "assetId": "ART-002",
+      "file": "ART-002-material-rain-style-sheet.png",
+      "width": 1280,
+      "height": 760,
+      "pngSha256": "9da974d1c21e4f91caac8797b939a2255daf55818652f4c5b4f377692e7f97a6",
+      "rawRgbaSha256": "b9f26e274a0c90fd79f7b0f68ce1d2b097d11f843e7395274badf61ee6c55f9b"
+    },
+    {
+      "assetId": "ART-003",
+      "file": "ART-003-ui-icon-grammar-sheet.png",
+      "width": 1280,
+      "height": 760,
+      "pngSha256": "084f2bcb90a14b1b98cacefd216eeed2fab8466292a7931c3598e09aa7fd4e7a",
+      "rawRgbaSha256": "75ff993b78f5131fbe5d8f6a7dac51a4469ed288a20d1956f181d24b39c841c6"
+    },
+    {
+      "assetId": "ART-004",
+      "file": "ART-004-character-silhouette-board.png",
+      "width": 1280,
+      "height": 900,
+      "pngSha256": "ffd273e8c5348da7452a899dad25bfcda45ea8823b921e63e1af8a5f5e0b0666",
+      "rawRgbaSha256": "715278c6e123ed857867d4bd8ec18efc1bc378de1493d013863611debd5a5576"
+    }
+  ]
+}

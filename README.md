@@ -56,6 +56,8 @@ The prior 154-second isolated Chrome gate on narrative run prefix `0e7e0b72` cov
 - [Detailed outline](docs/04-detailed-outline.md)
 - [Art direction](docs/05-art-direction.md)
 - [Master asset list](docs/06-master-asset-list.md)
+- [Complete art asset inventory & gap ledger](docs/59-art-asset-inventory.md)
+- [Internal visual teaser shot list](docs/60-internal-teaser-shot-list.md)
 - [Campaign content pipeline](docs/08-campaign-content-pipeline.md)
 - [Level and encounter bible](docs/09-level-and-encounter-bible.md)
 - [Animation bible](docs/10-animation-bible.md)

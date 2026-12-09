@@ -73,9 +73,12 @@
       ]
     },
     "presentation.video-teaser": {
-      "declaredStatus": "planned",
+      "declaredStatus": "ready",
       "sources": "dependencies",
-      "artifacts": []
+      "artifacts": [
+        { "path": "assets/production/jrpg-internal-teaser.mp4", "role": "18-second internal visual and audio alignment reel" },
+        { "path": "docs/60-internal-teaser-shot-list.md", "role": "shot list, timing, combat/world beats, and audio intent" }
+      ]
     },
     "production.staffing": {
       "declaredStatus": "partial",

@@ -1,0 +1,25 @@
+{
+  "schema": "bbc-hd-boss-review-candidate/1",
+  "bossId": "tithe-hound",
+  "displayName": "Tithe Hound",
+  "chapter": "Chapter 1 Boss",
+  "sourceFile": "assets/art/hd-painted-boss-review-v1/tithe-hound/tithe-hound-six-poses-original.png",
+  "resolution": [
+    1536,
+    1024
+  ],
+  "bytes": 1549293,
+  "sha256": "e38f2b2ed3f1457b7f1115f1a1a742b474f6e65582fac266ef2bb9d19d99e07e",
+  "poses": [
+    "idle",
+    "charge",
+    "consume-ink-windup",
+    "ledger-maul-active",
+    "stagger-seal-exposed",
+    "defeat"
+  ],
+  "provenance": "ai-generated-six-pose-painted-review-candidate",
+  "runtimeIntegrated": false,
+  "visualApproval": "pending",
+  "notes": "Closes the Chapter 1 boss painted source gap alongside the seven later named bosses in hd-painted-boss-review-v1. Existing pixel boss-animation-suite-v2 remains runtime default; alpha matting and 24-frame motion extraction remain separate review steps."
+}

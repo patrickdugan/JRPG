@@ -1,0 +1,1430 @@
+{
+  "schema": "bbc-art-inventory/1",
+  "generatedDate": "2026-12-09",
+  "totals": {
+    "assetsSuites": 50,
+    "assetsFiles": 966,
+    "assetsMediaFiles": 648,
+    "assetsMb": 436.27,
+    "gameSuites": 35,
+    "gameFiles": 535,
+    "gameMediaFiles": 460,
+    "gameMb": 134.49
+  },
+  "rosterKeystone": {
+    "party": {
+      "total": 7,
+      "pixelComplete": 7,
+      "hdInGit": 0,
+      "hdInZip": 7,
+      "sourceDerivedInGit": 0,
+      "npcMotionInGit": 0,
+      "visualPending": 7
+    },
+    "regular-enemy": {
+      "total": 28,
+      "pixelComplete": 28,
+      "hdInGit": 0,
+      "hdInZip": 12,
+      "sourceDerivedInGit": 16,
+      "npcMotionInGit": 0,
+      "visualPending": 28
+    },
+    "kurozane-form": {
+      "total": 4,
+      "pixelComplete": 4,
+      "hdInGit": 0,
+      "hdInZip": 4,
+      "sourceDerivedInGit": 0,
+      "npcMotionInGit": 0,
+      "visualPending": 4
+    },
+    "named-boss": {
+      "total": 7,
+      "pixelComplete": 7,
+      "hdInGit": 7,
+      "hdInZip": 0,
+      "sourceDerivedInGit": 0,
+      "npcMotionInGit": 0,
+      "visualPending": 7
+    },
+    "npc": {
+      "total": 16,
+      "pixelComplete": 16,
+      "hdInGit": 0,
+      "hdInZip": 0,
+      "sourceDerivedInGit": 0,
+      "npcMotionInGit": 16,
+      "visualPending": 16
+    }
+  },
+  "gameSuites": [
+    {
+      "suite": "game/assets/art/action-objective-suite-v1",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 30493,
+      "mb": 0.03,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "action-objective-atlas-v1.png (320x2240)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/action-stage-backdrop-suite-v1",
+      "fileCount": 21,
+      "mediaCount": 21,
+      "bytes": 121206,
+      "mb": 0.12,
+      "extensions": {
+        ".png": 21
+      },
+      "sampleAssets": [
+        "action-stage-surface-tiles.png (96x320)",
+        "c1-flooded-cedars.png (480x270)",
+        "c1-tax-storehouse.png (480x270)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/battle-vfx-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 4539,
+      "mb": 0.0,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "battle-vfx-suite-atlas.png (384x576)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/boss-animation-suite-v2",
+      "fileCount": 20,
+      "mediaCount": 10,
+      "bytes": 3256693,
+      "mb": 3.11,
+      "extensions": {
+        ".json": 10,
+        ".png": 10
+      },
+      "sampleAssets": [
+        "bell-warden-chiyo.png (4091x607)",
+        "captain-kaji.png (4091x479)",
+        "furnace-abbot.png (4081x730)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/boss-combat-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 53787,
+      "mb": 0.05,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "boss-combat-atlas.png (784x1280)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/combat-character-field-animation-v1",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 380940,
+      "mb": 0.36,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "combat-character-field-animation-atlas-v1.png (960x1536)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/edo-route-map-v1",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 6063,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "edo-route-icon-atlas-v1.png (128x16)",
+        "edo-route-map-base-v1.png (320x180)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/enemy-combat-animation-runtime-v1",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 13828102,
+      "mb": 13.19,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "enemy-combat-animation-atlas-v1.png (3840x5280)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/enemy-combat-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 24112,
+      "mb": 0.02,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "enemy-combat-atlas.png (448x640)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/enemy-field-suite-v3",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 1792532,
+      "mb": 1.71,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "enemy-encounter-trigger-atlas-v3.png (960x2560)",
+        "enemy-field-atlas-v3.png (3040x2560)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/field-prop-suite-v1",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 38808,
+      "mb": 0.04,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "field-prop-atlas.png (256x416)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/field-terrain-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 1588,
+      "mb": 0.0,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "field-terrain-atlas.png (80x64)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/hd-boss-vfx-v1",
+      "fileCount": 26,
+      "mediaCount": 24,
+      "bytes": 5613947,
+      "mb": 5.35,
+      "extensions": {
+        ".json": 2,
+        ".png": 12,
+        ".svg": 12
+      },
+      "sampleAssets": [
+        "bell-warden-chiyo-active.png (3072x256)",
+        "bell-warden-chiyo-windup.png (3072x256)",
+        "furnace-abbot-active.png (3072x256)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/hd-painted-v1",
+      "fileCount": 262,
+      "mediaCount": 255,
+      "bytes": 97194043,
+      "mb": 92.69,
+      "extensions": {
+        ".json": 5,
+        ".md": 2,
+        ".png": 23,
+        ".webp": 232
+      },
+      "sampleAssets": [
+        "active.webp (2304x384)",
+        "defeat.webp (2304x384)",
+        "guard.webp (2304x384)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/item-icon-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 2866,
+      "mb": 0.0,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "item-icon-atlas.png (80x96)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/kyoto-route-junction-v1",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 5584,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "kyoto-route-junction-base-v1.png (320x180)",
+        "kyoto-route-junction-party-atlas-v1.png (128x24)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/npc-field-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 9315,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "npc-field-atlas.png (512x96)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/npc-motion-v1",
+      "fileCount": 97,
+      "mediaCount": 96,
+      "bytes": 7835279,
+      "mb": 7.47,
+      "extensions": {
+        ".json": 1,
+        ".webp": 96
+      },
+      "sampleAssets": [
+        "idle.webp (1536x384)",
+        "leave.webp (1536x384)",
+        "react.webp (1536x384)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-animation-suite-v2",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 287000,
+      "mb": 0.27,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-animation-atlas-v2.png (1440x4480)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-combat-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 20505,
+      "mb": 0.02,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-combat-actions.png (480x448)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-field-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 11992,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-field-foundation.png (448x336)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-field-suite-v2",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 26925,
+      "mb": 0.03,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-field-atlas-v2.png (880x392)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-field-suite-v3",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 183480,
+      "mb": 0.17,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-field-atlas-v3.png (2432x560)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-portrait-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 14198,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-portrait-expressions.png (512x448)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-portrait-suite-v2",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 451548,
+      "mb": 0.43,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-portrait-expressions-v2.png (768x672)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/party-roster-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 27500,
+      "mb": 0.03,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "party-roster-key-art.png (1440x900)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/regional-battle-stages",
+      "fileCount": 18,
+      "mediaCount": 18,
+      "bytes": 75621,
+      "mb": 0.07,
+      "extensions": {
+        ".png": 18
+      },
+      "sampleAssets": [
+        "c1-flooded-cedars-board-v01.png (384x224)",
+        "c1-tax-storehouse-board-v01.png (384x224)",
+        "c8-black-gate-board-v01.png (384x224)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/roster-animation-runtime-v1",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 221675,
+      "mb": 0.21,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "enemy-encounter-trigger-atlas-v1.png (576x1536)",
+        "party-combat-animation-atlas-v1.png (1920x448)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/scene-backdrop-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 24365,
+      "mb": 0.02,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "scene-backdrop-atlas.png (1600x720)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/southern-japan-route-map-v2",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 23951,
+      "mb": 0.02,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "southern-japan-route-icon-atlas-v2.png (240x24)",
+        "southern-japan-route-map-base-v2.png (480x270)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/status-vfx-suite",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 2993,
+      "mb": 0.0,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "status-vfx-atlas.png (96x192)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/takamine-bell-chamber",
+      "fileCount": 1,
+      "mediaCount": 1,
+      "bytes": 5452,
+      "mb": 0.01,
+      "extensions": {
+        ".png": 1
+      },
+      "sampleAssets": [
+        "takamine-bell-chamber-board.png (384x224)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/world-tileset-suite-v1",
+      "fileCount": 2,
+      "mediaCount": 2,
+      "bytes": 19757,
+      "mb": 0.02,
+      "extensions": {
+        ".png": 2
+      },
+      "sampleAssets": [
+        "side-view-regional-tiles-v1.png (512x256)",
+        "top-down-regional-tiles-v1.png (256x128)"
+      ]
+    },
+    {
+      "suite": "game/assets/audio",
+      "fileCount": 55,
+      "mediaCount": 0,
+      "bytes": 2191857,
+      "mb": 2.09,
+      "extensions": {
+        ".json": 1,
+        ".ogg": 54
+      },
+      "sampleAssets": []
+    },
+    {
+      "suite": "game/assets/production",
+      "fileCount": 3,
+      "mediaCount": 3,
+      "bytes": 7232729,
+      "mb": 6.9,
+      "extensions": {
+        ".png": 3
+      },
+      "sampleAssets": [
+        "bells-enemy-bosses-v1.png (1448x1086)",
+        "bells-party-roster-v1.png (1448x1086)",
+        "bells-takamine-keyframe-v1.png (1448x1086)"
+      ]
+    }
+  ],
+  "assetsSuites": [
+    {
+      "suite": "assets/art/action-objective-suite-v1",
+      "fileCount": 7,
+      "mediaCount": 2,
+      "bytes": 284602,
+      "mb": 0.27,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "action-objective-atlas-v1.png (320x2240)",
+        "action-objective-review-sheet-v1.png (1380x2638)"
+      ]
+    },
+    {
+      "suite": "assets/art/action-stage-backdrop-suite-v1",
+      "fileCount": 26,
+      "mediaCount": 22,
+      "bytes": 424556,
+      "mb": 0.4,
+      "extensions": {
+        ".json": 1,
+        ".md": 1,
+        ".png": 22,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "action-stage-backdrop-review-sheet.png (1960x1478)",
+        "action-stage-surface-tiles.png (96x320)",
+        "c1-flooded-cedars.png (480x270)"
+      ]
+    },
+    {
+      "suite": "assets/art/art-direction-sheets-v1",
+      "fileCount": 6,
+      "mediaCount": 4,
+      "bytes": 258445,
+      "mb": 0.25,
+      "extensions": {
+        ".json": 1,
+        ".png": 4,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "ART-001-palette-contrast-sheet.png (1280x760)",
+        "ART-002-material-rain-style-sheet.png (1280x760)",
+        "ART-003-ui-icon-grammar-sheet.png (1280x760)"
+      ]
+    },
+    {
+      "suite": "assets/art/battle-vfx-suite",
+      "fileCount": 5,
+      "mediaCount": 2,
+      "bytes": 132310,
+      "mb": 0.13,
+      "extensions": {
+        ".json": 2,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "battle-vfx-suite-atlas.png (384x576)",
+        "battle-vfx-suite-contact-sheet.png (822x864)"
+      ]
+    },
+    {
+      "suite": "assets/art/boss-animation-suite-v2",
+      "fileCount": 52,
+      "mediaCount": 27,
+      "bytes": 6231895,
+      "mb": 5.94,
+      "extensions": {
+        ".gif": 9,
+        ".json": 11,
+        ".md": 1,
+        ".png": 18,
+        ".py": 7,
+        ".pyc": 6
+      },
+      "sampleAssets": [
+        "bell-warden-chiyo.png (4091x607)",
+        "captain-kaji.png (4091x479)",
+        "furnace-abbot.png (4081x730)"
+      ]
+    },
+    {
+      "suite": "assets/art/boss-combat-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 261010,
+      "mb": 0.25,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "boss-combat-atlas.png (784x1280)",
+        "boss-combat-contact-sheet.png (838x1528)"
+      ]
+    },
+    {
+      "suite": "assets/art/combat-character-coverage-v1",
+      "fileCount": 120,
+      "mediaCount": 113,
+      "bytes": 28400631,
+      "mb": 27.08,
+      "extensions": {
+        ".json": 3,
+        ".md": 1,
+        ".png": 113,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "combat-character-coverage-contact-sheet-v1.png (2000x1104)",
+        "ash-wisp-field-four-view-v1.png (192x48)",
+        "ashen-banner-guard-field-four-view-v1.png (192x48)"
+      ]
+    },
+    {
+      "suite": "assets/art/combat-character-field-animation-v1",
+      "fileCount": 41,
+      "mediaCount": 35,
+      "bytes": 2549744,
+      "mb": 2.43,
+      "extensions": {
+        ".gif": 1,
+        ".json": 2,
+        ".md": 1,
+        ".png": 34,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "ash-wisp-field-animation-v1.png (960x48)",
+        "ashen-banner-guard-field-animation-v1.png (960x48)",
+        "ashen-spearman-field-animation-v1.png (960x48)"
+      ]
+    },
+    {
+      "suite": "assets/art/concepts",
+      "fileCount": 45,
+      "mediaCount": 39,
+      "bytes": 48883898,
+      "mb": 46.62,
+      "extensions": {
+        ".gif": 15,
+        ".json": 5,
+        ".png": 24,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "ash-furnace-all-actions-v1.gif (256x256)",
+        "ash-furnace-animation-sheet-v1.png (1536x1024)",
+        "ash-wisp-all-actions-v1.gif (256x256)"
+      ]
+    },
+    {
+      "suite": "assets/art/edo-route-map-v1",
+      "fileCount": 11,
+      "mediaCount": 4,
+      "bytes": 64916,
+      "mb": 0.06,
+      "extensions": {
+        ".json": 3,
+        ".md": 1,
+        ".png": 4,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "edo-route-icon-atlas-v1.png (128x16)",
+        "edo-route-map-all-routes-v1.png (320x180)",
+        "edo-route-map-base-v1.png (320x180)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-animation-suite-v2",
+      "fileCount": 55,
+      "mediaCount": 49,
+      "bytes": 49603938,
+      "mb": 47.31,
+      "extensions": {
+        ".gif": 12,
+        ".json": 2,
+        ".md": 1,
+        ".png": 37,
+        ".py": 1,
+        ".txt": 1,
+        "<none>": 1
+      },
+      "sampleAssets": [
+        "ash-wisp-all-actions-v2.gif (320x320)",
+        "ash-wisp-atlas-v2.png (960x640)",
+        "ashen-banner-guard-all-actions-v2.gif (320x320)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-animation-suite-v3",
+      "fileCount": 70,
+      "mediaCount": 65,
+      "bytes": 66052050,
+      "mb": 62.99,
+      "extensions": {
+        ".gif": 16,
+        ".json": 2,
+        ".md": 1,
+        ".png": 49,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "black-chrysanthemum-nest-woman-all-actions-v3.gif (320x320)",
+        "black-chrysanthemum-nest-woman-atlas-v3.png (960x640)",
+        "court-arquebusier-all-actions-v3.gif (320x320)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-animation-suite-v4",
+      "fileCount": 16,
+      "mediaCount": 11,
+      "bytes": 1086338,
+      "mb": 1.04,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 11,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "blood-ward-east-atlas-v4.png (960x640)",
+        "blood-ward-east-review-3x-v4.png (2880x2022)",
+        "blood-ward-west-atlas-v4.png (960x640)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-combat-animation-runtime-v1",
+      "fileCount": 5,
+      "mediaCount": 1,
+      "bytes": 13861500,
+      "mb": 13.22,
+      "extensions": {
+        ".json": 1,
+        ".md": 1,
+        ".png": 1,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "enemy-combat-animation-atlas-v1.png (3840x5280)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-combat-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 219719,
+      "mb": 0.21,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "enemy-combat-atlas.png (448x640)",
+        "enemy-combat-contact-sheet.png (968x1500)"
+      ]
+    },
+    {
+      "suite": "assets/art/enemy-field-suite-v3",
+      "fileCount": 10,
+      "mediaCount": 5,
+      "bytes": 9241170,
+      "mb": 8.81,
+      "extensions": {
+        ".gif": 2,
+        ".json": 2,
+        ".md": 1,
+        ".png": 3,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "enemy-encounter-trigger-atlas-v3.png (960x2560)",
+        "enemy-encounter-trigger-preview-v3.gif (1280x640)",
+        "enemy-field-atlas-v3.png (3040x2560)"
+      ]
+    },
+    {
+      "suite": "assets/art/field-prop-suite-v1",
+      "fileCount": 8,
+      "mediaCount": 2,
+      "bytes": 430152,
+      "mb": 0.41,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "field-prop-atlas.png (256x416)",
+        "field-prop-contact-sheet.png (1180x3252)"
+      ]
+    },
+    {
+      "suite": "assets/art/field-terrain-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 35228,
+      "mb": 0.03,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "field-terrain-atlas.png (80x64)",
+        "field-terrain-contact-sheet.png (552x518)"
+      ]
+    },
+    {
+      "suite": "assets/art/hd-boss-binary-import-v1",
+      "fileCount": 28,
+      "mediaCount": 0,
+      "bytes": 36631073,
+      "mb": 34.93,
+      "extensions": {
+        ".bin": 26,
+        ".json": 1,
+        ".md": 1
+      },
+      "sampleAssets": []
+    },
+    {
+      "suite": "assets/art/hd-boss-binary-import-v2",
+      "fileCount": 32,
+      "mediaCount": 0,
+      "bytes": 43940480,
+      "mb": 41.9,
+      "extensions": {
+        ".bin": 31,
+        ".json": 1
+      },
+      "sampleAssets": []
+    },
+    {
+      "suite": "assets/art/hd-boss-vfx-remaining-v1",
+      "fileCount": 19,
+      "mediaCount": 17,
+      "bytes": 4863519,
+      "mb": 4.64,
+      "extensions": {
+        ".json": 1,
+        ".png": 9,
+        ".py": 1,
+        ".svg": 8
+      },
+      "sampleAssets": [
+        "captain-kaji-active.png (3072x256)",
+        "captain-kaji-windup.png (3072x256)",
+        "contact-sheet.png (1024x412)"
+      ]
+    },
+    {
+      "suite": "assets/art/hd-missing-enemies-v1",
+      "fileCount": 5,
+      "mediaCount": 1,
+      "bytes": 498624,
+      "mb": 0.48,
+      "extensions": {
+        ".jpg": 1,
+        ".md": 1,
+        ".py": 3
+      },
+      "sampleAssets": [
+        "source-derived-roster.jpg (1860x1920)"
+      ]
+    },
+    {
+      "suite": "assets/art/hd-painted-boss-review-v1",
+      "fileCount": 15,
+      "mediaCount": 8,
+      "bytes": 20849828,
+      "mb": 19.88,
+      "extensions": {
+        ".json": 7,
+        ".png": 8
+      },
+      "sampleAssets": [
+        "bell-warden-chiyo-six-poses-original.png (1536x1024)",
+        "captain-kaji-six-poses-original.png (1536x1024)",
+        "furnace-abbot-six-poses-original.png (1536x1024)"
+      ]
+    },
+    {
+      "suite": "assets/art/item-icon-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 58526,
+      "mb": 0.06,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "item-icon-atlas.png (80x96)",
+        "item-icon-contact-sheet.png (644x900)"
+      ]
+    },
+    {
+      "suite": "assets/art/journal-illustrations-v1",
+      "fileCount": 14,
+      "mediaCount": 13,
+      "bytes": 10951474,
+      "mb": 10.44,
+      "extensions": {
+        ".json": 1,
+        ".png": 13
+      },
+      "sampleAssets": [
+        "contact-sheet.png (1320x760)",
+        "ILL-001-night-census-ledger.png (768x512)",
+        "ILL-002-lantern-network-mark.png (768x512)"
+      ]
+    },
+    {
+      "suite": "assets/art/kurozane-boss-clips-v2",
+      "fileCount": 8,
+      "mediaCount": 3,
+      "bytes": 4174126,
+      "mb": 3.98,
+      "extensions": {
+        ".gif": 1,
+        ".json": 3,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "kurozane.png (4095x1149)",
+        "kurozane-contact.png (2558x4942)",
+        "kurozane-tells.gif (166x161)"
+      ]
+    },
+    {
+      "suite": "assets/art/kurozane-final-battle-v1",
+      "fileCount": 19,
+      "mediaCount": 14,
+      "bytes": 11539685,
+      "mb": 11.01,
+      "extensions": {
+        ".gif": 6,
+        ".json": 2,
+        ".md": 1,
+        ".png": 8,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "kurozane-black-chrysanthemum-defeat-v1.gif (480x480)",
+        "kurozane-blood-eclipse-transform-v1.gif (480x480)",
+        "kurozane-court-command-v1.gif (480x480)"
+      ]
+    },
+    {
+      "suite": "assets/art/kurozane-oni-attack-suite-v1",
+      "fileCount": 19,
+      "mediaCount": 14,
+      "bytes": 12978838,
+      "mb": 12.38,
+      "extensions": {
+        ".gif": 6,
+        ".json": 2,
+        ".md": 1,
+        ".png": 8,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "kurozane-oni-all-attacks-v1.gif (480x480)",
+        "kurozane-oni-attack-atlas-v1.png (960x960)",
+        "kurozane-oni-attack-contact-sheet-v1.png (1920x2154)"
+      ]
+    },
+    {
+      "suite": "assets/art/kyoto-route-junction-v1",
+      "fileCount": 10,
+      "mediaCount": 4,
+      "bytes": 55622,
+      "mb": 0.05,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 4,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "kyoto-route-junction-all-exits-v1.png (320x180)",
+        "kyoto-route-junction-base-v1.png (320x180)",
+        "kyoto-route-junction-party-atlas-v1.png (128x24)"
+      ]
+    },
+    {
+      "suite": "assets/art/late-snes-roster-suite-v1",
+      "fileCount": 95,
+      "mediaCount": 89,
+      "bytes": 20407141,
+      "mb": 19.46,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 89,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "late-snes-roster-contact-sheet-v1.png (1608x2262)",
+        "ash-wisp-four-pose-preview-v1.png (1024x256)",
+        "ashen-banner-guard-four-pose-preview-v1.png (1024x256)"
+      ]
+    },
+    {
+      "suite": "assets/art/npc-field-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 85181,
+      "mb": 0.08,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "npc-field-atlas.png (512x96)",
+        "npc-field-contact-sheet.png (1072x928)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-animation-suite-v2",
+      "fileCount": 7,
+      "mediaCount": 2,
+      "bytes": 799104,
+      "mb": 0.76,
+      "extensions": {
+        ".json": 1,
+        ".md": 1,
+        ".png": 2,
+        ".py": 3
+      },
+      "sampleAssets": [
+        "party-animation-atlas-v2.png (1440x4480)",
+        "party-animation-tired-contact-sheet-v2.png (2880x896)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-combat-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 171484,
+      "mb": 0.16,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "party-combat-actions-contact-sheet.png (1556x1414)",
+        "party-combat-actions.png (480x448)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-field-suite",
+      "fileCount": 7,
+      "mediaCount": 2,
+      "bytes": 145385,
+      "mb": 0.14,
+      "extensions": {
+        ".json": 3,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "party-field-foundation-contact-sheet.png (1888x1402)",
+        "party-field-foundation.png (448x336)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-field-suite-v2",
+      "fileCount": 8,
+      "mediaCount": 3,
+      "bytes": 735111,
+      "mb": 0.7,
+      "extensions": {
+        ".gif": 1,
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "party-field-atlas-v2.png (880x392)",
+        "party-field-contact-sheet-v2.png (2032x1218)",
+        "party-field-motion-preview-v2.gif (736x524)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-field-suite-v3",
+      "fileCount": 17,
+      "mediaCount": 11,
+      "bytes": 15922596,
+      "mb": 15.18,
+      "extensions": {
+        ".gif": 1,
+        ".json": 2,
+        ".md": 2,
+        ".png": 10,
+        ".py": 1,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "party-field-atlas-v3.png (2432x560)",
+        "party-field-contact-sheet-v3.png (2144x1158)",
+        "party-field-motion-preview-v3.gif (848x544)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-portrait-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 133044,
+      "mb": 0.13,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "party-portrait-expressions-contact-sheet.png (1648x1412)",
+        "party-portrait-expressions.png (512x448)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-portrait-suite-v2",
+      "fileCount": 13,
+      "mediaCount": 9,
+      "bytes": 12480190,
+      "mb": 11.9,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 9,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "party-portrait-expressions-v2-contact-sheet.png (1648x1412)",
+        "party-portrait-expressions-v2.png (768x672)",
+        "aya-portrait-expressions-source-v2.png (1536x1024)"
+      ]
+    },
+    {
+      "suite": "assets/art/party-roster-suite",
+      "fileCount": 5,
+      "mediaCount": 1,
+      "bytes": 42646,
+      "mb": 0.04,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 1,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "party-roster-key-art.png (1440x900)"
+      ]
+    },
+    {
+      "suite": "assets/art/regional-battle-stages",
+      "fileCount": 25,
+      "mediaCount": 20,
+      "bytes": 272655,
+      "mb": 0.26,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 20,
+        ".py": 1,
+        ".pyc": 1
+      },
+      "sampleAssets": [
+        "c1-flooded-cedars-board-v01.png (384x224)",
+        "c1-tax-storehouse-board-v01.png (384x224)",
+        "c8-black-gate-board-v01.png (384x224)"
+      ]
+    },
+    {
+      "suite": "assets/art/roster-animation-runtime-v1",
+      "fileCount": 21,
+      "mediaCount": 14,
+      "bytes": 2655251,
+      "mb": 2.53,
+      "extensions": {
+        ".gif": 8,
+        ".json": 3,
+        ".md": 1,
+        ".png": 6,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "enemy-encounter-trigger-atlas-v1.png (576x1536)",
+        "enemy-encounter-trigger-contact-sheet-v1.png (960x736)",
+        "enemy-encounter-trigger-motion-preview-v1.gif (768x384)"
+      ]
+    },
+    {
+      "suite": "assets/art/roster-keystone",
+      "fileCount": 9,
+      "mediaCount": 0,
+      "bytes": 102990,
+      "mb": 0.1,
+      "extensions": {
+        ".json": 8,
+        ".md": 1
+      },
+      "sampleAssets": []
+    },
+    {
+      "suite": "assets/art/scene-backdrop-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 98569,
+      "mb": 0.09,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "scene-backdrop-atlas.png (1600x720)",
+        "scene-backdrop-contact-sheet.png (800x440)"
+      ]
+    },
+    {
+      "suite": "assets/art/southern-japan-route-map-v2",
+      "fileCount": 11,
+      "mediaCount": 4,
+      "bytes": 142321,
+      "mb": 0.14,
+      "extensions": {
+        ".json": 3,
+        ".md": 1,
+        ".png": 4,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "southern-japan-route-icon-atlas-v2.png (240x24)",
+        "southern-japan-route-map-all-routes-v2.png (480x270)",
+        "southern-japan-route-map-base-v2.png (480x270)"
+      ]
+    },
+    {
+      "suite": "assets/art/status-vfx-suite",
+      "fileCount": 6,
+      "mediaCount": 2,
+      "bytes": 64118,
+      "mb": 0.06,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 2,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "status-vfx-atlas.png (96x192)",
+        "status-vfx-contact-sheet.png (424x964)"
+      ]
+    },
+    {
+      "suite": "assets/art/takamine-bell-chamber",
+      "fileCount": 10,
+      "mediaCount": 6,
+      "bytes": 90474,
+      "mb": 0.09,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".png": 3,
+        ".py": 1,
+        ".svg": 3
+      },
+      "sampleAssets": [
+        "occupancy-reference.png (192x112)",
+        "palette-modules.png (384x128)"
+      ]
+    },
+    {
+      "suite": "assets/art/world-tileset-suite-v1",
+      "fileCount": 11,
+      "mediaCount": 4,
+      "bytes": 238686,
+      "mb": 0.23,
+      "extensions": {
+        ".json": 3,
+        ".md": 1,
+        ".png": 4,
+        ".py": 2,
+        ".txt": 1
+      },
+      "sampleAssets": [
+        "side-view-regional-tiles-contact-sheet-v1.png (1048x818)",
+        "side-view-regional-tiles-v1.png (512x256)",
+        "top-down-regional-tiles-contact-sheet-v1.png (1048x818)"
+      ]
+    },
+    {
+      "suite": "assets/audio",
+      "fileCount": 14,
+      "mediaCount": 0,
+      "bytes": 5292038,
+      "mb": 5.05,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".py": 1,
+        ".wav": 10
+      },
+      "sampleAssets": []
+    },
+    {
+      "suite": "assets/concepts",
+      "fileCount": 4,
+      "mediaCount": 3,
+      "bytes": 8066535,
+      "mb": 7.69,
+      "extensions": {
+        ".md": 1,
+        ".png": 3
+      },
+      "sampleAssets": [
+        "bells-battle-target-v1.png (1448x1086)",
+        "bells-takamine-registry-court-target-v1.png (1672x941)",
+        "bells-world-story-target-v1.png (1448x1086)"
+      ]
+    },
+    {
+      "suite": "assets/production",
+      "fileCount": 9,
+      "mediaCount": 7,
+      "bytes": 14948335,
+      "mb": 14.26,
+      "extensions": {
+        ".md": 1,
+        ".mp4": 1,
+        ".png": 6,
+        ".py": 1
+      },
+      "sampleAssets": [
+        "bells-community-npc-roster-v1.png (1448x1086)",
+        "bells-enemy-bosses-v1.png (1448x1086)",
+        "bells-enemy-combat-atlas-v1.png (896x1792)"
+      ]
+    }
+  ]
+}

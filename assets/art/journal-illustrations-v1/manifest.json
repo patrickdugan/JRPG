@@ -1,0 +1,147 @@
+{
+  "schema": "bbc-journal-illustrations/1",
+  "masterAssetRange": "ILL-001-012",
+  "count": 12,
+  "gameplayAuthority": "none",
+  "provenanceNote": "Original gothic early-Edo ink-and-wash spot illustration candidates. No real historical crests, heraldry, or likenesses. Pending manual visual and cultural acceptance before runtime wiring.",
+  "contactSheet": {
+    "file": "contact-sheet.png",
+    "width": 1320,
+    "height": 760,
+    "sha256": "16a3ef2b20d17a8a1a5fd85231e9a7e6c2ca5319cfdb9dd4e98d1e9dac1337ea"
+  },
+  "illustrations": [
+    {
+      "assetId": "ILL-001",
+      "title": "Night Census Ledger (Hoshigawa)",
+      "file": "ILL-001-night-census-ledger.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 789042,
+      "sha256": "3d89b4cae9ece87ed092826603d17a75712d21ff8c7f98dcb6ec7233b55cd2ad",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-002",
+      "title": "Lantern Network Refuge Signal",
+      "file": "ILL-002-lantern-network-mark.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 760423,
+      "sha256": "9fa4931c208648ab1ef2b38cba34ecc8d74d96d9c498e014ae62a1b61de3d3da",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-003",
+      "title": "Takamine Bell Gate & Flooded Crypt",
+      "file": "ILL-003-takamine-bell-gate.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 791467,
+      "sha256": "2647ea73577a7403e39543113180cce8306b436dbfce708596a5e2c73520716d",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-004",
+      "title": "Fictional Severed Dragon Testament",
+      "file": "ILL-004-severed-dragon-testament.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 797292,
+      "sha256": "49331c03d6f7f00c49ec736c0059160119883d5eac25d90d6a2dbf3fa1f03858",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-005",
+      "title": "Cinder Hound & Ash Wisp Field Sketch",
+      "file": "ILL-005-cinder-hound-field-notes.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 745737,
+      "sha256": "7c579ffbcfc87614897353b39a544c3288846a12a9159da86bea77b921da20f5",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-006",
+      "title": "Sodegaura Harbor Tide Chart",
+      "file": "ILL-006-sodegaura-tide-chart.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 820450,
+      "sha256": "adf45827c4a1c3edc3b061cabb1bd88e51009a96f4dcaebbf04511312db9b0a8",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-007",
+      "title": "Kagura Pass Ash Furnace Schematic",
+      "file": "ILL-007-kagura-ash-furnace.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 821092,
+      "sha256": "af59b206e8b9f7b04959dc918d5e2a7ca87d236350657126b88e1618a86da647",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-008",
+      "title": "Tribunal Print Blocks & Stamp",
+      "file": "ILL-008-tribunal-print-blocks.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 800604,
+      "sha256": "ac07f7559450e5d987df63d18318e613202386ff721eaf8ccf33aea3848f6b06",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-009",
+      "title": "Hushroad Aqueduct Name-Slips",
+      "file": "ILL-009-hushroad-aqueduct-slips.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 796763,
+      "sha256": "9019d06bbf4b43e05d0f513022a875ccf356ad94227865e126887ef208405d47",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-010",
+      "title": "Lady Enma Cinder Fan & Mask Study",
+      "file": "ILL-010-cinder-fan-study.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 777750,
+      "sha256": "2c8b2fbdd150cf986ea6587306d0fe3ea569f0977f4ae64af4d8bcb020694f65",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-011",
+      "title": "Yearless Bell Four-Node Diagram",
+      "file": "ILL-011-yearless-bell-diagram.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 778667,
+      "sha256": "5af3953e7b11cc8595ac8f4a87f9c74815986574f20ccde0177f20bced1207f6",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    },
+    {
+      "assetId": "ILL-012",
+      "title": "Open Archive & Returned Seals",
+      "file": "ILL-012-open-archive-returned-seals.png",
+      "width": 768,
+      "height": 512,
+      "bytes": 709833,
+      "sha256": "b47bed087ccf7e4ab17f4f071b9f1e20ee1a853b602d4a33baec359626299d75",
+      "provenance": "ai-generated-illustration-candidate",
+      "reviewStatus": "manual-visual-and-cultural-review-pending"
+    }
+  ]
+}
