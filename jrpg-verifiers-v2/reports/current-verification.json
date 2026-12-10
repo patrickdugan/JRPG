@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "kind": "jrpg-verification-report",
-  "generatedAt": "2026-12-10T10:58:28.630Z",
+  "generatedAt": "2026-12-10T11:21:23.912Z",
   "environment": {
     "id": "jrpg-game-design-verifiers-v2",
     "directory": "C:\\Users\\patri\\JRPG\\jrpg-verifiers-v2"
@@ -477,7 +477,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3156,
+        "words": 3226,
         "kinds": [
           "image",
           "markdown"
@@ -503,9 +503,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 22534,
-          "words": 3156,
-          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
+          "bytes": 23074,
+          "words": 3226,
+          "sha256": "d3db5c94de4e67a80fcd8d719bc02c1d96d87e6776a256b2230569e365660d2c",
           "errors": []
         }
       ],
@@ -545,7 +545,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3156,
+        "words": 3226,
         "kinds": [
           "image",
           "markdown"
@@ -571,9 +571,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 22534,
-          "words": 3156,
-          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
+          "bytes": 23074,
+          "words": 3226,
+          "sha256": "d3db5c94de4e67a80fcd8d719bc02c1d96d87e6776a256b2230569e365660d2c",
           "errors": []
         }
       ],
@@ -613,7 +613,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3580,
+        "words": 3650,
         "kinds": [
           "markdown",
           "source"
@@ -639,9 +639,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 22534,
-          "words": 3156,
-          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
+          "bytes": 23074,
+          "words": 3226,
+          "sha256": "d3db5c94de4e67a80fcd8d719bc02c1d96d87e6776a256b2230569e365660d2c",
           "errors": []
         }
       ],
@@ -677,7 +677,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 247,
+        "words": 403,
         "kinds": [
           "markdown"
         ]
@@ -688,9 +688,9 @@
           "role": "18-second internal visual and audio alignment reel",
           "kinds": [],
           "exists": true,
-          "bytes": 3377990,
+          "bytes": 4607276,
           "words": 0,
-          "sha256": "3ae590d3541c1f77724e6998a374c573b91580d494dd2431a37f1f1100d35ad2",
+          "sha256": "b060dba2d99b20441e7001da10196d441b8534330e49a5b313f66bc7045c8bb5",
           "errors": []
         },
         {
@@ -700,9 +700,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 1908,
-          "words": 247,
-          "sha256": "1eef020d5e2611f35c2d24585093232b2ec13a3d2614a6773412cfbd2125dd75",
+          "bytes": 3098,
+          "words": 403,
+          "sha256": "2e1cd38539774035c9a9950a4e05ca51dff13af388e682baf35030c504681085",
           "errors": []
         }
       ],

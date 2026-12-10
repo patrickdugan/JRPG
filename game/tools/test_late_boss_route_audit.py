@@ -37,7 +37,7 @@ class RouteAuditTests(unittest.TestCase):
         record = receipt()
         record["actionBattles"] = [
             b for b in record["actionBattles"]
-            if "Chiyo" not in b["encounter"]
+            if "chiyo" not in b["encounter"].lower()
         ]
         report = module.audit_route(record)
         self.assertFalse(report["passed"])

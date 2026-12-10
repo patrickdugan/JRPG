@@ -1,24 +1,26 @@
 # Complete Art Asset Inventory & Gap Closure Ledger — Bells of the Black Chrysanthemum
 
-**Generated:** 2026-12-09  
+**Generated:** 2026-12-10  
 **Machine-readable ledger:** [`assets/art/art-inventory.json`](../assets/art/art-inventory.json)  
 **Generator:** [`game/tools/generate-art-inventory.py`](../game/tools/generate-art-inventory.py)
 
 ## 1. Executive Summary
 
-- **Source / production / review suites (`assets/`):** **50 suites**, **966 files** (648 image/video assets), **436.27 MB**.
-- **Shipped browser runtime suites (`game/assets/`):** **35 suites**, **535 files** (460 image assets), **134.49 MB**.
+- **Source / production / review suites (`assets/`):** **52 suites**, **1067 files** (728 image/video assets), **462.35 MB**.
+- **Shipped browser runtime suites (`game/assets/`):** **37 suites**, **626 files** (549 image assets), **153.56 MB**.
 - **Default pixel-art runtime coverage:** **100% complete** across all 7 playable party members, 27 combat enemy/summon templates, 10 canonical bosses, 16 civilian NPC roles, 26 live items, 6 statuses, 9 delivery/essence VFX, 28 side-view objective kinds, 20 action battle stages, 19 tactical battle boards, 20 scene panoramas (60/60 beats), 48 field levels (world tilesets + 19 terrain overlays + 216 field props covering 99.5% of impassable cells), and 3 route maps.
+- **HD painted 6-pose runtime coverage (`game/assets/art/hd-painted-v1/manifest.json`):** **19 actors committed in Git** — **7/7 playable party members** (`ren`, `aya`, `lise`/Nikola, `mateus`, `genta`, `kiku`, `miyo`), **10/10 canonical bosses** (the 7 named bosses + `mateus` + `tithe-hound` + 3-phase `kurozane`), and **3 core Chapter 1–2 enemies** (`cinder-hound`, `bell-moth`, `tithe-enforcer`), plus 62-character Gothic SVG cel motion rigs (`svg-cel-suite-v1`) and recovered July illustrations (`july-illustrations-v1`).
 
-## 2. Gaps Closed in This Pass (2026-12-09)
+## 2. Gaps Closed in Recent Passes (2026-12-09 – 2026-12-10)
 
 | Gap ID | Deliverable | Location | Verification |
 | --- | --- | --- | --- |
 | `ART-001`–`ART-004` | P0 art-direction reference plates (palette/WCAG/CVD, materials/rain, UI/VFX/icon grammar, 7-party/8-family/10-boss silhouette board) | [`assets/art/art-direction-sheets-v1/`](../assets/art/art-direction-sheets-v1/manifest.json) | Deterministic builder `--check` byte-identical (4 plates) |
 | `ILL-001`–`ILL-012` | All 12 journal/ledger spot illustrations + 4×3 contact sheet | [`assets/art/journal-illustrations-v1/`](../assets/art/journal-illustrations-v1/manifest.json) | 12× 768×512 PNGs + contact sheet + SHA-256 manifest |
 | Remaining Boss HD VFX (4/4) | `tithe-hound`, `mateus`, `captain-kaji`, `kurozane` 12-frame windup/active RGBA strips + SVG sources + contact sheet (completes 10/10 canonical boss VFX alongside `hd-boss-vfx-v1`) | [`assets/art/hd-boss-vfx-remaining-v1/`](../assets/art/hd-boss-vfx-remaining-v1/manifest.json) | Deterministic builder `--check` byte-identical (8 strips / 96 unique 256×256 frames) |
-| Chapter 1 Boss HD Candidate | `tithe-hound` 6-pose 1536×1024 painted review candidate + intake receipt (completes painted boss source coverage alongside the 7 later named bosses) | [`assets/art/hd-painted-boss-review-v1/tithe-hound/`](../assets/art/hd-painted-boss-review-v1/tithe-hound/tithe-hound-review-receipt.json) | Visually inspected 3×2 pose grid + SHA-256 receipt |
-| `presentation.video-teaser` | 18-second 1280×720 H.264/AAC internal animation & visual alignment reel + shot list | [`assets/production/jrpg-internal-teaser.mp4`](../assets/production/jrpg-internal-teaser.mp4) & [`docs/60-internal-teaser-shot-list.md`](60-internal-teaser-shot-list.md) | `jrpg-verifiers-v2` node `presentation.video-teaser` advanced to `verified` (`29/32`, `0` optional-missing) |
+| Merged PR Art & Motion Suites | PR #1 Voice Lab, PR #2 July recovered illustrations (`july-illustrations-v1`), PR #3 62-character Gothic SVG motion rigs (`svg-cel-suite-v1`), PR #4 HD motion gate, PR #18 perceptual boss motion audit, PR #32 late-boss coaching smoke | [`game/assets/art/july-illustrations-v1/`](../game/assets/art/july-illustrations-v1/) & [`game/assets/art/svg-cel-suite-v1/`](../game/assets/art/svg-cel-suite-v1/) | `jrpg-verifiers-v2` at **30/32 verified** (`0` optional-missing) |
+| 12 Missing HD Painted Runtime Sheets | Nano Banana 6-pose painted sheets packed (`2304×384` RGBA) for all 7 party members (`ren`, `aya`, `lise`, `mateus`, `genta`, `kiku`, `miyo`), `tithe-hound`, 3-phase `kurozane`, and 3 core enemies (`cinder-hound`, `bell-moth`, `tithe-enforcer`) + review originals | [`game/assets/art/hd-painted-v1/manifest.json`](../game/assets/art/hd-painted-v1/manifest.json) & [`assets/art/hd-painted-cast-review-v1/`](../assets/art/hd-painted-cast-review-v1/) | Valley-split matte packer (`game/tools/pack-hd-painted-sheets.py`), visual check + SHA-256 manifest tests |
+| `presentation.video-teaser` (v2 HD) | Rebuilt 24-second 1280×720 H.264/AAC internal visual teaser featuring HD painted party/boss/enemy sheets, 12-frame RGBA boss VFX, pixel-art action stages, July world art, and journal plates (zero blocky fallback sprites) | [`assets/production/jrpg-internal-teaser.mp4`](../assets/production/jrpg-internal-teaser.mp4) & [`docs/60-internal-teaser-shot-list.md`](60-internal-teaser-shot-list.md) | Frame-by-frame visual check + `jrpg-verifiers-v2` verified |
 
 ## 3. Roster Keystone 62-Identity Coverage Matrix
 
@@ -31,8 +33,8 @@
 | `npc` | 16 | 16/16 | 0 | 0 | 16 | 16 |
 
 > **Honest remaining post-Alpha art gates (not generated placeholders):**
-> 1. **External ZIP HD painted sets not yet committed to Git:** 7 playable party members, 12 regular enemies, and the 4-form Kurozane study (`JRPG_HD_Motion_Expanded_v2.zip` / `JRPG_HD_Humanoid_Enemy_Motion_Wave1.zip`) live in external conversation ZIP archives; importing them requires running `game/tools/install-hd-painted-art.py` against those local ZIPs.
-> 2. **Premium hand-painted civilian NPCs:** All 16 civilian roles have shipped pixel sprites + 96 pixel-derived WebP motion strips in Git (`npc-motion-v1`), while hand-painted HD NPC portraits/bodies remain post-Alpha.
+> 1. **Additional regular enemy HD painted sets:** All 7 playable party members, all 10 canonical bosses (including 3-phase `kurozane`), and 3 core Chapter 1–2 enemies (`cinder-hound`, `bell-moth`, `tithe-enforcer`) now have committed `2304×384` HD painted runtime sheets in `game/assets/art/hd-painted-v1/sheets/`. Remaining mid/late-game regular enemy variants currently fall back to `svg-cel-suite-v1` and pixel animations.
+> 2. **Premium hand-painted civilian NPCs:** All 16 civilian roles have shipped pixel sprites + 96 pixel-derived WebP motion strips in Git (`npc-motion-v1`) + SVG cel rigs (`svg-cel-suite-v1`), while hand-painted HD NPC portraits/bodies remain post-Alpha.
 > 3. **Human visual & cultural sign-off:** Manual visual approval (`visualApproval`), external historical/cultural review (`docs/24-external-cultural-review-packet.md`), matte/halo cleanup on provisional boss candidates, and reduced-horror Kurohana fixture variants remain human review gates.
 
 ## 4. Shipped Browser Runtime Suites (`game/assets/`)
@@ -52,8 +54,9 @@
 | `game/assets/art/field-prop-suite-v1` | 1 | 1 | 0.04 | .png:1 | field-prop-atlas.png (256x416) |
 | `game/assets/art/field-terrain-suite` | 1 | 1 | 0.00 | .png:1 | field-terrain-atlas.png (80x64) |
 | `game/assets/art/hd-boss-vfx-v1` | 26 | 24 | 5.35 | .json:2, .png:12, .svg:12 | bell-warden-chiyo-active.png (3072x256); bell-warden-chiyo-windup.png (3072x256) |
-| `game/assets/art/hd-painted-v1` | 262 | 255 | 92.69 | .json:5, .md:2, .png:23, .webp:232 | active.webp (2304x384); defeat.webp (2304x384) |
+| `game/assets/art/hd-painted-v1` | 274 | 267 | 100.00 | .json:5, .md:2, .png:35, .webp:232 | active.webp (2304x384); defeat.webp (2304x384) |
 | `game/assets/art/item-icon-suite` | 1 | 1 | 0.00 | .png:1 | item-icon-atlas.png (80x96) |
+| `game/assets/art/july-illustrations-v1` | 8 | 8 | 9.65 | .png:8 | kurozane-original-v3.png (1536x1024); kurozane-runtime-contact-v1.png (1920x1450) |
 | `game/assets/art/kyoto-route-junction-v1` | 2 | 2 | 0.01 | .png:2 | kyoto-route-junction-base-v1.png (320x180); kyoto-route-junction-party-atlas-v1.png (128x24) |
 | `game/assets/art/npc-field-suite` | 1 | 1 | 0.01 | .png:1 | npc-field-atlas.png (512x96) |
 | `game/assets/art/npc-motion-v1` | 97 | 96 | 7.47 | .json:1, .webp:96 | idle.webp (1536x384); leave.webp (1536x384) |
@@ -70,6 +73,7 @@
 | `game/assets/art/scene-backdrop-suite` | 1 | 1 | 0.02 | .png:1 | scene-backdrop-atlas.png (1600x720) |
 | `game/assets/art/southern-japan-route-map-v2` | 2 | 2 | 0.02 | .png:2 | southern-japan-route-icon-atlas-v2.png (240x24); southern-japan-route-map-base-v2.png (480x270) |
 | `game/assets/art/status-vfx-suite` | 1 | 1 | 0.00 | .png:1 | status-vfx-atlas.png (96x192) |
+| `game/assets/art/svg-cel-suite-v1` | 71 | 69 | 2.12 | .json:2, .svg:69 | — |
 | `game/assets/art/takamine-bell-chamber` | 1 | 1 | 0.01 | .png:1 | takamine-bell-chamber-board.png (384x224) |
 | `game/assets/art/world-tileset-suite-v1` | 2 | 2 | 0.02 | .png:2 | side-view-regional-tiles-v1.png (512x256); top-down-regional-tiles-v1.png (256x128) |
 | `game/assets/audio` | 55 | 0 | 2.09 | .json:1, .ogg:54 | — |
@@ -101,7 +105,8 @@
 | `assets/art/hd-boss-binary-import-v2` | 32 | 0 | 41.90 | .bin:31, .json:1 | — |
 | `assets/art/hd-boss-vfx-remaining-v1` | 19 | 17 | 4.64 | .json:1, .png:9, .py:1, .svg:8 | captain-kaji-active.png (3072x256); captain-kaji-windup.png (3072x256) |
 | `assets/art/hd-missing-enemies-v1` | 5 | 1 | 0.48 | .jpg:1, .md:1, .py:3 | source-derived-roster.jpg (1860x1920) |
-| `assets/art/hd-painted-boss-review-v1` | 15 | 8 | 19.88 | .json:7, .png:8 | bell-warden-chiyo-six-poses-original.png (1536x1024); captain-kaji-six-poses-original.png (1536x1024) |
+| `assets/art/hd-painted-boss-review-v1` | 16 | 8 | 19.89 | .json:7, .md:1, .png:8 | bell-warden-chiyo-six-poses-original.png (1536x1024); captain-kaji-six-poses-original.png (1536x1024) |
+| `assets/art/hd-painted-cast-review-v1` | 11 | 11 | 16.49 | .png:11 | aya-six-poses-original.png (1536x1024); bell-moth-six-poses-original.png (1536x1024) |
 | `assets/art/item-icon-suite` | 6 | 2 | 0.06 | .json:2, .md:1, .png:2, .py:1 | item-icon-atlas.png (80x96); item-icon-contact-sheet.png (644x900) |
 | `assets/art/journal-illustrations-v1` | 14 | 13 | 10.44 | .json:1, .png:13 | contact-sheet.png (1320x760); ILL-001-night-census-ledger.png (768x512) |
 | `assets/art/kurozane-boss-clips-v2` | 8 | 3 | 3.98 | .gif:1, .json:3, .md:1, .png:2, .py:1 | kurozane.png (4095x1149); kurozane-contact.png (2558x4942) |
@@ -124,8 +129,9 @@
 | `assets/art/scene-backdrop-suite` | 6 | 2 | 0.09 | .json:2, .md:1, .png:2, .py:1 | scene-backdrop-atlas.png (1600x720); scene-backdrop-contact-sheet.png (800x440) |
 | `assets/art/southern-japan-route-map-v2` | 11 | 4 | 0.14 | .json:3, .md:1, .png:4, .py:2, .txt:1 | southern-japan-route-icon-atlas-v2.png (240x24); southern-japan-route-map-all-routes-v2.png (480x270) |
 | `assets/art/status-vfx-suite` | 6 | 2 | 0.06 | .json:2, .md:1, .png:2, .py:1 | status-vfx-atlas.png (96x192); status-vfx-contact-sheet.png (424x964) |
+| `assets/art/svg-cel-suite-v1` | 76 | 69 | 2.16 | .json:2, .md:1, .py:4, .svg:69 | — |
 | `assets/art/takamine-bell-chamber` | 10 | 6 | 0.09 | .json:2, .md:1, .png:3, .py:1, .svg:3 | occupancy-reference.png (192x112); palette-modules.png (384x128) |
 | `assets/art/world-tileset-suite-v1` | 11 | 4 | 0.23 | .json:3, .md:1, .png:4, .py:2, .txt:1 | side-view-regional-tiles-contact-sheet-v1.png (1048x818); side-view-regional-tiles-v1.png (512x256) |
-| `assets/audio` | 14 | 0 | 5.05 | .json:2, .md:1, .py:1, .wav:10 | — |
+| `assets/audio` | 27 | 0 | 11.29 | .json:5, .md:1, .py:1, .wav:20 | — |
 | `assets/concepts` | 4 | 3 | 7.69 | .md:1, .png:3 | bells-battle-target-v1.png (1448x1086); bells-takamine-registry-court-target-v1.png (1672x941) |
-| `assets/production` | 9 | 7 | 14.26 | .md:1, .mp4:1, .png:6, .py:1 | bells-community-npc-roster-v1.png (1448x1086); bells-enemy-bosses-v1.png (1448x1086) |
+| `assets/production` | 9 | 7 | 15.45 | .md:1, .mp4:1, .png:6, .py:1 | bells-community-npc-roster-v1.png (1448x1086); bells-enemy-bosses-v1.png (1448x1086) |

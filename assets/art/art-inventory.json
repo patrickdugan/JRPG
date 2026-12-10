@@ -1,15 +1,15 @@
 {
   "schema": "bbc-art-inventory/1",
-  "generatedDate": "2026-12-09",
+  "generatedDate": "2026-12-10",
   "totals": {
-    "assetsSuites": 50,
-    "assetsFiles": 966,
-    "assetsMediaFiles": 648,
-    "assetsMb": 436.27,
-    "gameSuites": 35,
-    "gameFiles": 535,
-    "gameMediaFiles": 460,
-    "gameMb": 134.49
+    "assetsSuites": 52,
+    "assetsFiles": 1067,
+    "assetsMediaFiles": 728,
+    "assetsMb": 462.35,
+    "gameSuites": 37,
+    "gameFiles": 626,
+    "gameMediaFiles": 549,
+    "gameMb": 153.56
   },
   "rosterKeystone": {
     "party": {
@@ -241,14 +241,14 @@
     },
     {
       "suite": "game/assets/art/hd-painted-v1",
-      "fileCount": 262,
-      "mediaCount": 255,
-      "bytes": 97194043,
-      "mb": 92.69,
+      "fileCount": 274,
+      "mediaCount": 267,
+      "bytes": 104856350,
+      "mb": 100.0,
       "extensions": {
         ".json": 5,
         ".md": 2,
-        ".png": 23,
+        ".png": 35,
         ".webp": 232
       },
       "sampleAssets": [
@@ -268,6 +268,21 @@
       },
       "sampleAssets": [
         "item-icon-atlas.png (80x96)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/july-illustrations-v1",
+      "fileCount": 8,
+      "mediaCount": 8,
+      "bytes": 10114716,
+      "mb": 9.65,
+      "extensions": {
+        ".png": 8
+      },
+      "sampleAssets": [
+        "kurozane-original-v3.png (1536x1024)",
+        "kurozane-runtime-contact-v1.png (1920x1450)",
+        "mateus-original-v2.png (1536x1024)"
       ]
     },
     {
@@ -487,6 +502,18 @@
       ]
     },
     {
+      "suite": "game/assets/art/svg-cel-suite-v1",
+      "fileCount": 71,
+      "mediaCount": 69,
+      "bytes": 2222831,
+      "mb": 2.12,
+      "extensions": {
+        ".json": 2,
+        ".svg": 69
+      },
+      "sampleAssets": []
+    },
+    {
       "suite": "game/assets/art/takamine-bell-chamber",
       "fileCount": 1,
       "mediaCount": 1,
@@ -517,7 +544,7 @@
       "suite": "game/assets/audio",
       "fileCount": 55,
       "mediaCount": 0,
-      "bytes": 2191857,
+      "bytes": 2187559,
       "mb": 2.09,
       "extensions": {
         ".json": 1,
@@ -934,18 +961,34 @@
     },
     {
       "suite": "assets/art/hd-painted-boss-review-v1",
-      "fileCount": 15,
+      "fileCount": 16,
       "mediaCount": 8,
-      "bytes": 20849828,
-      "mb": 19.88,
+      "bytes": 20853365,
+      "mb": 19.89,
       "extensions": {
         ".json": 7,
+        ".md": 1,
         ".png": 8
       },
       "sampleAssets": [
         "bell-warden-chiyo-six-poses-original.png (1536x1024)",
         "captain-kaji-six-poses-original.png (1536x1024)",
         "furnace-abbot-six-poses-original.png (1536x1024)"
+      ]
+    },
+    {
+      "suite": "assets/art/hd-painted-cast-review-v1",
+      "fileCount": 11,
+      "mediaCount": 11,
+      "bytes": 17292052,
+      "mb": 16.49,
+      "extensions": {
+        ".png": 11
+      },
+      "sampleAssets": [
+        "aya-six-poses-original.png (1536x1024)",
+        "bell-moth-six-poses-original.png (1536x1024)",
+        "cinder-hound-six-poses-original.png (1536x1024)"
       ]
     },
     {
@@ -1342,6 +1385,20 @@
       ]
     },
     {
+      "suite": "assets/art/svg-cel-suite-v1",
+      "fileCount": 76,
+      "mediaCount": 69,
+      "bytes": 2262223,
+      "mb": 2.16,
+      "extensions": {
+        ".json": 2,
+        ".md": 1,
+        ".py": 4,
+        ".svg": 69
+      },
+      "sampleAssets": []
+    },
+    {
       "suite": "assets/art/takamine-bell-chamber",
       "fileCount": 10,
       "mediaCount": 6,
@@ -1380,15 +1437,15 @@
     },
     {
       "suite": "assets/audio",
-      "fileCount": 14,
+      "fileCount": 27,
       "mediaCount": 0,
-      "bytes": 5292038,
-      "mb": 5.05,
+      "bytes": 11835052,
+      "mb": 11.29,
       "extensions": {
-        ".json": 2,
+        ".json": 5,
         ".md": 1,
         ".py": 1,
-        ".wav": 10
+        ".wav": 20
       },
       "sampleAssets": []
     },
@@ -1412,8 +1469,8 @@
       "suite": "assets/production",
       "fileCount": 9,
       "mediaCount": 7,
-      "bytes": 14948335,
-      "mb": 14.26,
+      "bytes": 16202180,
+      "mb": 15.45,
       "extensions": {
         ".md": 1,
         ".mp4": 1,

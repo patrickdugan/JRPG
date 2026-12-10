@@ -76,3 +76,29 @@ test('Tithe Hound painted review candidate and internal teaser MP4 exist with va
   assert.ok(fs.existsSync(teaserPath), 'jrpg-internal-teaser.mp4 must exist');
   assert.ok(fs.statSync(teaserPath).size > 100_000, 'jrpg-internal-teaser.mp4 must be non-trivial');
 });
+
+test('all 19 HD painted runtime sheets (7 party + 10 bosses + 3 core enemies) exist with exact 2304x384 PNG geometry and SHA-256 receipts', () => {
+  const manifest = readJson('game/assets/art/hd-painted-v1/manifest.json');
+  assert.equal(manifest.schema, 'bbc-hd-painted/1');
+  const expectedIds = [
+    'ren', 'aya', 'lise', 'mateus', 'genta', 'kiku', 'miyo',
+    'tithe-hound', 'kurozane', 'cinder-hound', 'bell-moth', 'tithe-enforcer',
+    'bell-warden-chiyo', 'captain-kaji', 'furnace-abbot', 'lady-enma', 'ujiro', 'widow-of-fog', 'yearless-bell',
+  ];
+  for (const id of expectedIds) {
+    const entry = manifest.actors[id];
+    assert.ok(entry, `missing manifest entry for ${id}`);
+    const rel = `game/assets/art/hd-painted-v1/${entry.file}`;
+    const abs = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(abs), `missing sheet file ${rel}`);
+    const buf = fs.readFileSync(abs);
+    assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${id} PNG signature`);
+    assert.equal(buf.readUInt32BE(16), 2304, `${id} width`);
+    assert.equal(buf.readUInt32BE(20), 384, `${id} height`);
+    if (entry.sha256) {
+      assert.equal(crypto.createHash('sha256').update(buf).digest('hex'), entry.sha256, `${id} sha256`);
+    }
+  }
+  assert.equal(manifest.actors.kurozane.group, 'boss-study');
+  assert.equal(manifest.actors.kurozane.bossFormsOnly, true);
+});

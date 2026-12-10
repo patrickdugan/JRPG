@@ -148,6 +148,259 @@
         "retreat"
       ],
       "sha256": "8cbc02bc4f8fe375e6e071eec408e939be4fb60c1acd790795f7a35000879ae1"
+    },
+    "tithe-hound": {
+      "file": "sheets/tithe-hound.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 172,
+      "facing": "right",
+      "group": "enemy",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "hurt",
+        "defeat"
+      ],
+      "sha256": "c8c85cb6b5cc295d203bd7d0dc9d8182a95be34fb3a643df94422e4caa7d45ac"
+    },
+    "ren": {
+      "file": "sheets/ren.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 152,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "8d232a0a05930fd37e5134b76e6b3f0975654fc5ffba942f3166c10f8ce96639"
+    },
+    "lise": {
+      "file": "sheets/lise.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 162,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "fd81a3c1559efa48ccae481d1856b1e543ca505497920eb31ba435b5c70157d6"
+    },
+    "mateus": {
+      "file": "sheets/mateus.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 164,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "5250e574ac49f4add50b0b2af2172775920038fc8a45156eced20b67b81bad08"
+    },
+    "genta": {
+      "file": "sheets/genta.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 168,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "1206ae5a5164237640852a8276a70519396c3135c6c721f894ddaed51d5f93dd"
+    },
+    "kiku": {
+      "file": "sheets/kiku.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 150,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "e28ccd6392e403821b704addcefe7d80287c0aae671393507d263bfacb2b5a28"
+    },
+    "kurozane": {
+      "file": "sheets/kurozane.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 204,
+      "facing": "right",
+      "group": "boss-study",
+      "poses": [
+        "court-idle",
+        "court-command",
+        "bell-armor",
+        "bell-eclipse",
+        "dawn-demon",
+        "dawn-broken"
+      ],
+      "sha256": "a6ce1c2442691f018bc737166cf52593b011e201afaf4f45853a9c36475778b4",
+      "bossFormsOnly": true
+    },
+    "cinder-hound": {
+      "file": "sheets/cinder-hound.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 134,
+      "facing": "right",
+      "group": "enemy",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "hurt",
+        "defeat"
+      ],
+      "sha256": "cb160aa078ae291a00ee059107067f80d6ee9129e5ecb041b4dee98269617dff"
+    },
+    "bell-moth": {
+      "file": "sheets/bell-moth.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 138,
+      "facing": "right",
+      "group": "enemy",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "hurt",
+        "defeat"
+      ],
+      "sha256": "b2d33779e00fc0505c32ab4ffd810540db4bdb8f0f9ed565067f35ba2fa4e481"
+    },
+    "aya": {
+      "file": "sheets/aya.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 150,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "76f4b9f783baf6ac37410ae2a1f5f1d74c25073a55feca1d09d2dbe7e01438bf"
+    },
+    "miyo": {
+      "file": "sheets/miyo.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 152,
+      "facing": "right",
+      "group": "party",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "guard",
+        "hurt"
+      ],
+      "sha256": "8c750ff2f1742fb4b3e141f675a3111e8ed8fc94d43e1d8590d47ab354079d85"
+    },
+    "tithe-enforcer": {
+      "file": "sheets/tithe-enforcer.png",
+      "width": 2304,
+      "height": 384,
+      "foot": [
+        192,
+        368
+      ],
+      "drawHeight": 174,
+      "facing": "right",
+      "group": "enemy",
+      "poses": [
+        "idle",
+        "move",
+        "windup",
+        "active",
+        "hurt",
+        "defeat"
+      ],
+      "sha256": "4ed9dc5f517b949e4e3e8aa512c247d80a61452d126df0eaf164d5b011fb4ee3"
     }
   }
 }
