@@ -2,13 +2,13 @@
 
 - Result: **INCOMPLETE**
 - DAG structure: **valid**
-- Generated: 2026-12-09T13:36:52.763Z
+- Generated: 2026-12-10T10:58:28.958Z
 - Nodes: 32
 
 | Status | Count |
 | --- | ---: |
-| partial | 3 |
-| verified | 29 |
+| partial | 2 |
+| verified | 30 |
 
 ## Node results
 
@@ -24,7 +24,7 @@
 | presentation.world-shot | verified | 2 | - |
 | presentation.menu-shot | verified | 2 | - |
 | presentation.video-teaser | verified | 2 | - |
-| production.staffing | partial | 1 | - |
+| production.staffing | verified | 2 | - |
 | engine.asset-management | verified | 2 | - |
 | engine.field | verified | 2 | - |
 | engine.battle | verified | 2 | - |
@@ -45,4 +45,4 @@
 | chapter.template | verified | 2 | - |
 | chapter.content | verified | 4 | - |
 | qa.final-playtests | partial | 2 | - |
-| qa.release-readiness | partial | 8 | qa.final-playtests, production.staffing |
+| qa.release-readiness | partial | 8 | qa.final-playtests |

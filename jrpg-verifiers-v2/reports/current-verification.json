@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "kind": "jrpg-verification-report",
-  "generatedAt": "2026-12-09T13:36:52.580Z",
+  "generatedAt": "2026-12-10T10:58:28.630Z",
   "environment": {
     "id": "jrpg-game-design-verifiers-v2",
     "directory": "C:\\Users\\patri\\JRPG\\jrpg-verifiers-v2"
@@ -52,11 +52,10 @@
   "ok": false,
   "structurallyValid": true,
   "counts": {
-    "verified": 29,
-    "partial": 3
+    "verified": 30,
+    "partial": 2
   },
   "requiredIncomplete": [
-    "production.staffing",
     "qa.final-playtests",
     "qa.release-readiness"
   ],
@@ -421,7 +420,7 @@
       },
       "metrics": {
         "artifacts": 1,
-        "words": 4130,
+        "words": 4938,
         "kinds": [
           "markdown"
         ]
@@ -434,9 +433,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 30827,
-          "words": 4130,
-          "sha256": "def209bfb142a86c758df3eddf100851f4146d08aa14bf26792e2f835539e643",
+          "bytes": 37751,
+          "words": 4938,
+          "sha256": "122333c29596e1e8657e899d7ee8256308344b1e9d5cb76303fa1e0b907694bf",
           "errors": []
         }
       ],
@@ -478,7 +477,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3020,
+        "words": 3156,
         "kinds": [
           "image",
           "markdown"
@@ -504,9 +503,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 21460,
-          "words": 3020,
-          "sha256": "c35ddf67203c55857d20919c16bc2ec477c5aa432527c0c88525738a09e8196e",
+          "bytes": 22534,
+          "words": 3156,
+          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
           "errors": []
         }
       ],
@@ -546,7 +545,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3020,
+        "words": 3156,
         "kinds": [
           "image",
           "markdown"
@@ -572,9 +571,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 21460,
-          "words": 3020,
-          "sha256": "c35ddf67203c55857d20919c16bc2ec477c5aa432527c0c88525738a09e8196e",
+          "bytes": 22534,
+          "words": 3156,
+          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
           "errors": []
         }
       ],
@@ -614,7 +613,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3415,
+        "words": 3580,
         "kinds": [
           "markdown",
           "source"
@@ -628,9 +627,9 @@
             "source"
           ],
           "exists": true,
-          "bytes": 3446,
-          "words": 395,
-          "sha256": "ebfad006580fcb3bf55958d5f9485eaa6e93eaca749338292326679cb43a8056",
+          "bytes": 3706,
+          "words": 424,
+          "sha256": "858b797b30fe32200db741a2f709a933208c975cc7ef89a0f46fcb09c5c26806",
           "errors": []
         },
         {
@@ -640,9 +639,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 21460,
-          "words": 3020,
-          "sha256": "c35ddf67203c55857d20919c16bc2ec477c5aa432527c0c88525738a09e8196e",
+          "bytes": 22534,
+          "words": 3156,
+          "sha256": "b84066e5ce403cb2f28cf45afcc2693d88bf30b7893f322e54658fc180e9799d",
           "errors": []
         }
       ],
@@ -726,8 +725,8 @@
       "kind": "document",
       "required": true,
       "templateAnchor": "Contractors/Staff",
-      "declaredStatus": "partial",
-      "status": "partial",
+      "declaredStatus": "ready",
+      "status": "verified",
       "dependsOn": [
         "design.vision",
         "design.technical-gdd",
@@ -760,16 +759,28 @@
         ]
       },
       "metrics": {
-        "artifacts": 1,
-        "words": 1621,
+        "artifacts": 2,
+        "words": 4740,
         "kinds": [
           "markdown"
         ]
       },
       "artifacts": [
         {
+          "path": "docs/56-staffing-and-contractor-plan.md",
+          "role": "staffing, contractor sequence, decision ownership, and review-gate plan",
+          "kinds": [
+            "markdown"
+          ],
+          "exists": true,
+          "bytes": 26029,
+          "words": 3119,
+          "sha256": "63ea89121d6845b999dc3bbce52216ff4e1f622eab9e8c8ab20e12fd6dea8737",
+          "errors": []
+        },
+        {
           "path": "docs/00-production-roadmap.md",
-          "role": "production outline, not a committed staffing plan",
+          "role": "milestone execution order and role ownership",
           "kinds": [
             "markdown"
           ],
@@ -1336,7 +1347,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 17344,
+        "words": 17419,
         "kinds": [
           "markdown",
           "source"
@@ -1362,9 +1373,9 @@
             "source"
           ],
           "exists": true,
-          "bytes": 182244,
-          "words": 15889,
-          "sha256": "1b1ae688a9c84da6f79a03fd71f1b25c3462c78fad89a21b838ad6f8cc0c4890",
+          "bytes": 183187,
+          "words": 15964,
+          "sha256": "884542667f8f946102a5de7a16e20e07b56f7354f66cca881e583ff51480e58b",
           "errors": []
         }
       ],
@@ -1617,7 +1628,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 4130,
+        "words": 4938,
         "kinds": [
           "image",
           "markdown"
@@ -1631,9 +1642,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 30827,
-          "words": 4130,
-          "sha256": "def209bfb142a86c758df3eddf100851f4146d08aa14bf26792e2f835539e643",
+          "bytes": 37751,
+          "words": 4938,
+          "sha256": "122333c29596e1e8657e899d7ee8256308344b1e9d5cb76303fa1e0b907694bf",
           "errors": []
         },
         {
@@ -2298,8 +2309,7 @@
         "production.staffing"
       ],
       "blockedBy": [
-        "qa.final-playtests",
-        "production.staffing"
+        "qa.final-playtests"
       ],
       "contract": {
         "minimumArtifacts": 3,
@@ -2327,7 +2337,7 @@
       },
       "metrics": {
         "artifacts": 8,
-        "words": 11542,
+        "words": 12119,
         "kinds": [
           "data",
           "markdown",
@@ -2343,9 +2353,9 @@
             "markdown"
           ],
           "exists": true,
-          "bytes": 38006,
-          "words": 5011,
-          "sha256": "ac07169883af1e7d8d8f5cb39c1670011f455970ec313b76a1a1a853ddf95384",
+          "bytes": 43691,
+          "words": 5588,
+          "sha256": "a38afefe3fdfb5623340c216ec83163b49afb05514f152712fd0a2962fbef637",
           "errors": []
         },
         {
