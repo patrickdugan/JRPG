@@ -1,17 +1,17 @@
 # Complete Art Asset Inventory & Gap Closure Ledger — Bells of the Black Chrysanthemum
 
-**Generated:** 2026-12-10  
+**Generated:** 2026-12-30  
 **Machine-readable ledger:** [`assets/art/art-inventory.json`](../assets/art/art-inventory.json)  
 **Generator:** [`game/tools/generate-art-inventory.py`](../game/tools/generate-art-inventory.py)
 
 ## 1. Executive Summary
 
-- **Source / production / review suites (`assets/`):** **52 suites**, **1067 files** (728 image/video assets), **462.35 MB**.
-- **Shipped browser runtime suites (`game/assets/`):** **37 suites**, **626 files** (549 image assets), **153.56 MB**.
-- **Default pixel-art runtime coverage:** **100% complete** across all 7 playable party members, 27 combat enemy/summon templates, 10 canonical bosses, 16 civilian NPC roles, 26 live items, 6 statuses, 9 delivery/essence VFX, 28 side-view objective kinds, 20 action battle stages, 19 tactical battle boards, 20 scene panoramas (60/60 beats), 48 field levels (world tilesets + 19 terrain overlays + 216 field props covering 99.5% of impassable cells), and 3 route maps.
+- **Source / production / review suites (`assets/`):** **52 suites**, **1060 files** (728 image/video assets), **462.18 MB**.
+- **Shipped browser runtime suites (`game/assets/`):** **43 suites**, **638 files** (555 image assets), **155.71 MB**.
+- **Default pixel-art runtime coverage:** **100% complete** across all 7 playable party members (`party-field-suite-v3`), 32 combat enemy/summon templates (`enemy-field-suite-v3`), 10 canonical roaming bosses (`boss-field-suite-v1`, 120 unique 64×80 frames), 20 civilian & named story NPC roles (`npc-field-suite-v2`, 240 unique 64×80 frames), 16 boss & named NPC pixel portraits (`boss-npc-portraits-v1`), **48×48 Imperial Pixel Tileset Suite v2** (`world-tileset-suite-v2`, `field-prop-suite-v2` 216 frames, `field-terrain-suite-v2` 19 overlays — 9× pixel density over legacy v1), 26 live items, 6 statuses, 9 delivery/essence VFX, 28 side-view objective kinds, 20 action battle stages, 19 tactical battle boards, 20 scene panoramas (60/60 beats), 48 normalized 20×12 2D top-down maps in the interactive Campaign Atlas (`game/overworld.html`), and 3 route maps.
 - **HD painted 6-pose runtime coverage (`game/assets/art/hd-painted-v1/manifest.json`):** **19 actors committed in Git** — **7/7 playable party members** (`ren`, `aya`, `lise`/Nikola, `mateus`, `genta`, `kiku`, `miyo`), **10/10 canonical bosses** (the 7 named bosses + `mateus` + `tithe-hound` + 3-phase `kurozane`), and **3 core Chapter 1–2 enemies** (`cinder-hound`, `bell-moth`, `tithe-enforcer`), plus 62-character Gothic SVG cel motion rigs (`svg-cel-suite-v1`) and recovered July illustrations (`july-illustrations-v1`).
 
-## 2. Gaps Closed in Recent Passes (2026-12-09 – 2026-12-10)
+## 2. Gaps Closed in Recent Passes (2026-12-09 – 2026-12-30)
 
 | Gap ID | Deliverable | Location | Verification |
 | --- | --- | --- | --- |
@@ -21,6 +21,8 @@
 | Merged PR Art & Motion Suites | PR #1 Voice Lab, PR #2 July recovered illustrations (`july-illustrations-v1`), PR #3 62-character Gothic SVG motion rigs (`svg-cel-suite-v1`), PR #4 HD motion gate, PR #18 perceptual boss motion audit, PR #32 late-boss coaching smoke | [`game/assets/art/july-illustrations-v1/`](../game/assets/art/july-illustrations-v1/) & [`game/assets/art/svg-cel-suite-v1/`](../game/assets/art/svg-cel-suite-v1/) | `jrpg-verifiers-v2` at **30/32 verified** (`0` optional-missing) |
 | 12 Missing HD Painted Runtime Sheets | Nano Banana 6-pose painted sheets packed (`2304×384` RGBA) for all 7 party members (`ren`, `aya`, `lise`, `mateus`, `genta`, `kiku`, `miyo`), `tithe-hound`, 3-phase `kurozane`, and 3 core enemies (`cinder-hound`, `bell-moth`, `tithe-enforcer`) + review originals | [`game/assets/art/hd-painted-v1/manifest.json`](../game/assets/art/hd-painted-v1/manifest.json) & [`assets/art/hd-painted-cast-review-v1/`](../assets/art/hd-painted-cast-review-v1/) | Valley-split matte packer (`game/tools/pack-hd-painted-sheets.py`), visual check + SHA-256 manifest tests |
 | `presentation.video-teaser` (v2 HD) | Rebuilt 24-second 1280×720 H.264/AAC internal visual teaser featuring HD painted party/boss/enemy sheets, 12-frame RGBA boss VFX, pixel-art action stages, July world art, and journal plates (zero blocky fallback sprites) | [`assets/production/jrpg-internal-teaser.mp4`](../assets/production/jrpg-internal-teaser.mp4) & [`docs/60-internal-teaser-shot-list.md`](60-internal-teaser-shot-list.md) | Frame-by-frame visual check + `jrpg-verifiers-v2` verified |
+| Top-Down Overworld Sprite & Portrait Suites + 48-Map Campaign Atlas | Bespoke PlayStation-density 4-direction `64×80` top-down atlases for all **10 bosses** (`boss-field-suite-v1`, 120 frames) and **20 civilian/named NPC roles** (`npc-field-suite-v2`, 240 frames), **16 boss/NPC pixel portraits** (`boss-npc-portraits-v1`), unified 48-map `20×12` overworld & interactive Campaign Atlas (`game/overworld.html`) with 66 sequential/branching edges, 12 Storyworld hearings, and 23 roaming-to-side-scrolling HD combat spawns | [`game/assets/art/boss-field-suite-v1/`](../game/assets/art/boss-field-suite-v1/manifest.json), [`game/assets/art/npc-field-suite-v2/`](../game/assets/art/npc-field-suite-v2/manifest.json), [`game/assets/art/boss-npc-portraits-v1/`](../game/assets/art/boss-npc-portraits-v1/manifest.json) & [`docs/61-topdown-maps-and-campaign-atlas.md`](61-topdown-maps-and-campaign-atlas.md) | Automated atlas/topology/runtime tests (`9/9 PASS`) + live browser playtest (`0` console/network errors) |
+| Imperial 48×48 Pixel Tileset Suite v2 (Suikoden II × Chrono Trigger) | Upgraded all **8 regional themes** (`768×384`), all **216 architectural buildings & props** (`768×1248`, including 8 bespoke regional landmarks), and all **19 terrain overlays** (`240×192`) to native `48×48` 32-bit pixel art (`9×` density) with 2D illumination equalization, seamless toroidal welding, directional architectural shadows, warm shoji/lantern bounce light, and gilded Edo `GATE` portals | [`game/assets/art/world-tileset-suite-v2/`](../game/assets/art/world-tileset-suite-v2/manifest.json), [`game/assets/art/field-prop-suite-v2/`](../game/assets/art/field-prop-suite-v2/manifest.json), [`game/assets/art/field-terrain-suite-v2/`](../game/assets/art/field-terrain-suite-v2/manifest.json) & [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs) | `imperial-tileset-v2.test.mjs` + all legacy v1 regression suites (`95/95 PASS`) + live multi-biome Chromium QA (`0` errors) |
 
 ## 3. Roster Keystone 62-Identity Coverage Matrix
 
@@ -46,19 +48,24 @@
 | `game/assets/art/battle-vfx-suite` | 1 | 1 | 0.00 | .png:1 | battle-vfx-suite-atlas.png (384x576) |
 | `game/assets/art/boss-animation-suite-v2` | 20 | 10 | 3.11 | .json:10, .png:10 | bell-warden-chiyo.png (4091x607); captain-kaji.png (4091x479) |
 | `game/assets/art/boss-combat-suite` | 1 | 1 | 0.05 | .png:1 | boss-combat-atlas.png (784x1280) |
+| `game/assets/art/boss-field-suite-v1` | 2 | 1 | 0.29 | .json:1, .png:1 | boss-field-atlas-v1.png (768x800) |
+| `game/assets/art/boss-npc-portraits-v1` | 2 | 1 | 0.11 | .json:1, .png:1 | boss-npc-portraits-v1.png (512x128) |
 | `game/assets/art/combat-character-field-animation-v1` | 1 | 1 | 0.36 | .png:1 | combat-character-field-animation-atlas-v1.png (960x1536) |
 | `game/assets/art/edo-route-map-v1` | 2 | 2 | 0.01 | .png:2 | edo-route-icon-atlas-v1.png (128x16); edo-route-map-base-v1.png (320x180) |
 | `game/assets/art/enemy-combat-animation-runtime-v1` | 1 | 1 | 13.19 | .png:1 | enemy-combat-animation-atlas-v1.png (3840x5280) |
 | `game/assets/art/enemy-combat-suite` | 1 | 1 | 0.02 | .png:1 | enemy-combat-atlas.png (448x640) |
 | `game/assets/art/enemy-field-suite-v3` | 2 | 2 | 1.71 | .png:2 | enemy-encounter-trigger-atlas-v3.png (960x2560); enemy-field-atlas-v3.png (3040x2560) |
 | `game/assets/art/field-prop-suite-v1` | 1 | 1 | 0.04 | .png:1 | field-prop-atlas.png (256x416) |
+| `game/assets/art/field-prop-suite-v2` | 2 | 1 | 0.97 | .json:1, .png:1 | imperial-field-props-v2.png (768x1248) |
 | `game/assets/art/field-terrain-suite` | 1 | 1 | 0.00 | .png:1 | field-terrain-atlas.png (80x64) |
+| `game/assets/art/field-terrain-suite-v2` | 2 | 1 | 0.05 | .json:1, .png:1 | imperial-field-terrain-v2.png (240x192) |
 | `game/assets/art/hd-boss-vfx-v1` | 26 | 24 | 5.35 | .json:2, .png:12, .svg:12 | bell-warden-chiyo-active.png (3072x256); bell-warden-chiyo-windup.png (3072x256) |
 | `game/assets/art/hd-painted-v1` | 274 | 267 | 100.00 | .json:5, .md:2, .png:35, .webp:232 | active.webp (2304x384); defeat.webp (2304x384) |
 | `game/assets/art/item-icon-suite` | 1 | 1 | 0.00 | .png:1 | item-icon-atlas.png (80x96) |
 | `game/assets/art/july-illustrations-v1` | 8 | 8 | 9.65 | .png:8 | kurozane-original-v3.png (1536x1024); kurozane-runtime-contact-v1.png (1920x1450) |
 | `game/assets/art/kyoto-route-junction-v1` | 2 | 2 | 0.01 | .png:2 | kyoto-route-junction-base-v1.png (320x180); kyoto-route-junction-party-atlas-v1.png (128x24) |
 | `game/assets/art/npc-field-suite` | 1 | 1 | 0.01 | .png:1 | npc-field-atlas.png (512x96) |
+| `game/assets/art/npc-field-suite-v2` | 2 | 1 | 0.42 | .json:1, .png:1 | npc-field-atlas-v2.png (768x1600) |
 | `game/assets/art/npc-motion-v1` | 97 | 96 | 7.47 | .json:1, .webp:96 | idle.webp (1536x384); leave.webp (1536x384) |
 | `game/assets/art/party-animation-suite-v2` | 1 | 1 | 0.27 | .png:1 | party-animation-atlas-v2.png (1440x4480) |
 | `game/assets/art/party-combat-suite` | 1 | 1 | 0.02 | .png:1 | party-combat-actions.png (480x448) |
@@ -76,6 +83,7 @@
 | `game/assets/art/svg-cel-suite-v1` | 71 | 69 | 2.12 | .json:2, .svg:69 | — |
 | `game/assets/art/takamine-bell-chamber` | 1 | 1 | 0.01 | .png:1 | takamine-bell-chamber-board.png (384x224) |
 | `game/assets/art/world-tileset-suite-v1` | 2 | 2 | 0.02 | .png:2 | side-view-regional-tiles-v1.png (512x256); top-down-regional-tiles-v1.png (256x128) |
+| `game/assets/art/world-tileset-suite-v2` | 2 | 1 | 0.32 | .json:1, .png:1 | imperial-topdown-tiles-v2.png (768x384) |
 | `game/assets/audio` | 55 | 0 | 2.09 | .json:1, .ogg:54 | — |
 | `game/assets/production` | 3 | 3 | 6.90 | .png:3 | bells-enemy-bosses-v1.png (1448x1086); bells-party-roster-v1.png (1448x1086) |
 
@@ -87,7 +95,7 @@
 | `assets/art/action-stage-backdrop-suite-v1` | 26 | 22 | 0.40 | .json:1, .md:1, .png:22, .py:1, .txt:1 | action-stage-backdrop-review-sheet.png (1960x1478); action-stage-surface-tiles.png (96x320) |
 | `assets/art/art-direction-sheets-v1` | 6 | 4 | 0.25 | .json:1, .png:4, .py:1 | ART-001-palette-contrast-sheet.png (1280x760); ART-002-material-rain-style-sheet.png (1280x760) |
 | `assets/art/battle-vfx-suite` | 5 | 2 | 0.13 | .json:2, .png:2, .py:1 | battle-vfx-suite-atlas.png (384x576); battle-vfx-suite-contact-sheet.png (822x864) |
-| `assets/art/boss-animation-suite-v2` | 52 | 27 | 5.94 | .gif:9, .json:11, .md:1, .png:18, .py:7, .pyc:6 | bell-warden-chiyo.png (4091x607); captain-kaji.png (4091x479) |
+| `assets/art/boss-animation-suite-v2` | 46 | 27 | 5.81 | .gif:9, .json:11, .md:1, .png:18, .py:7 | bell-warden-chiyo.png (4091x607); captain-kaji.png (4091x479) |
 | `assets/art/boss-combat-suite` | 6 | 2 | 0.25 | .json:2, .md:1, .png:2, .py:1 | boss-combat-atlas.png (784x1280); boss-combat-contact-sheet.png (838x1528) |
 | `assets/art/combat-character-coverage-v1` | 120 | 113 | 27.08 | .json:3, .md:1, .png:113, .py:2, .txt:1 | combat-character-coverage-contact-sheet-v1.png (2000x1104); ash-wisp-field-four-view-v1.png (192x48) |
 | `assets/art/combat-character-field-animation-v1` | 41 | 35 | 2.43 | .gif:1, .json:2, .md:1, .png:34, .py:2, .txt:1 | ash-wisp-field-animation-v1.png (960x48); ashen-banner-guard-field-animation-v1.png (960x48) |
@@ -123,7 +131,7 @@
 | `assets/art/party-portrait-suite` | 6 | 2 | 0.13 | .json:2, .md:1, .png:2, .py:1 | party-portrait-expressions-contact-sheet.png (1648x1412); party-portrait-expressions.png (512x448) |
 | `assets/art/party-portrait-suite-v2` | 13 | 9 | 11.90 | .json:2, .md:1, .png:9, .py:1 | party-portrait-expressions-v2-contact-sheet.png (1648x1412); party-portrait-expressions-v2.png (768x672) |
 | `assets/art/party-roster-suite` | 5 | 1 | 0.04 | .json:2, .md:1, .png:1, .py:1 | party-roster-key-art.png (1440x900) |
-| `assets/art/regional-battle-stages` | 25 | 20 | 0.26 | .json:2, .md:1, .png:20, .py:1, .pyc:1 | c1-flooded-cedars-board-v01.png (384x224); c1-tax-storehouse-board-v01.png (384x224) |
+| `assets/art/regional-battle-stages` | 24 | 20 | 0.22 | .json:2, .md:1, .png:20, .py:1 | c1-flooded-cedars-board-v01.png (384x224); c1-tax-storehouse-board-v01.png (384x224) |
 | `assets/art/roster-animation-runtime-v1` | 21 | 14 | 2.53 | .gif:8, .json:3, .md:1, .png:6, .py:2, .txt:1 | enemy-encounter-trigger-atlas-v1.png (576x1536); enemy-encounter-trigger-contact-sheet-v1.png (960x736) |
 | `assets/art/roster-keystone` | 9 | 0 | 0.10 | .json:8, .md:1 | — |
 | `assets/art/scene-backdrop-suite` | 6 | 2 | 0.09 | .json:2, .md:1, .png:2, .py:1 | scene-backdrop-atlas.png (1600x720); scene-backdrop-contact-sheet.png (800x440) |

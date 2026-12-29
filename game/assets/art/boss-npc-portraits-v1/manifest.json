@@ -1,0 +1,93 @@
+{
+  "schema": "bbc-boss-npc-portraits/1",
+  "file": "boss-npc-portraits-v1.png",
+  "sha256": "b351b47733615c91e94cadcfc62405b1cd0131032b14c73e30d58796b947ae2a",
+  "width": 512,
+  "height": 128,
+  "columns": 8,
+  "rows": 2,
+  "cellWidth": 64,
+  "cellHeight": 64,
+  "portraits": [
+    {
+      "id": "ashen-bailiff",
+      "column": 0,
+      "row": 0
+    },
+    {
+      "id": "tithe-hound",
+      "column": 1,
+      "row": 0
+    },
+    {
+      "id": "captain-kaji",
+      "column": 2,
+      "row": 0
+    },
+    {
+      "id": "widow-of-fog",
+      "column": 3,
+      "row": 0
+    },
+    {
+      "id": "furnace-abbot",
+      "column": 4,
+      "row": 0
+    },
+    {
+      "id": "ujiro",
+      "column": 5,
+      "row": 0
+    },
+    {
+      "id": "bell-warden-chiyo",
+      "column": 6,
+      "row": 0
+    },
+    {
+      "id": "lady-enma",
+      "column": 7,
+      "row": 0
+    },
+    {
+      "id": "yearless-bell",
+      "column": 0,
+      "row": 1
+    },
+    {
+      "id": "kurozane",
+      "column": 1,
+      "row": 1
+    },
+    {
+      "id": "sayo",
+      "column": 2,
+      "row": 1
+    },
+    {
+      "id": "headman",
+      "column": 3,
+      "row": 1
+    },
+    {
+      "id": "collector",
+      "column": 4,
+      "row": 1
+    },
+    {
+      "id": "clerk",
+      "column": 5,
+      "row": 1
+    },
+    {
+      "id": "network-elder",
+      "column": 6,
+      "row": 1
+    },
+    {
+      "id": "witness",
+      "column": 7,
+      "row": 1
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schema": "bbc-imperial-tileset/2",
+  "id": "world-tileset-suite-v2:top-down",
+  "file": "imperial-topdown-tiles-v2.png",
+  "sha256": "ebbbc042235b63aebeff83ec019b13296c2aeba470e493af4b0653a69e5a90a7",
+  "tileWidth": 48,
+  "tileHeight": 48,
+  "columns": 16,
+  "rows": 8,
+  "width": 768,
+  "height": 384,
+  "scaleFromV1": 3,
+  "borderBands": {
+    "north": 9,
+    "south": 3,
+    "west": 6,
+    "east": 3,
+    "innerCorner": 6
+  },
+  "themeOrder": [
+    "takamine-rain-village",
+    "hoshigawa-river-ward",
+    "sodegaura-relay-road",
+    "kagura-ash-pass",
+    "kurohana-black-castle",
+    "hidden-archive-chapel",
+    "oni-forge",
+    "black-bell-engine"
+  ],
+  "roles": [
+    "floor-a",
+    "floor-b",
+    "floor-detail",
+    "path",
+    "wall",
+    "wall-cap",
+    "edge-north",
+    "edge-south",
+    "edge-west",
+    "edge-east",
+    "outer-corner",
+    "inner-corner",
+    "hazard-or-liquid",
+    "prop-base",
+    "threshold",
+    "foreground-occluder"
+  ]
+}

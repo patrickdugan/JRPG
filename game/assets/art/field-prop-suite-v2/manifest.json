@@ -1,0 +1,33 @@
+{
+  "schema": "bbc-imperial-field-props/2",
+  "id": "field-prop-suite-v2",
+  "file": "imperial-field-props-v2.png",
+  "sha256": "c350802d7d5dd391a67ea18d07e7a17b16c1dce46b04fc94ed34b19f47a34299",
+  "cell": 48,
+  "columns": 16,
+  "rows": 26,
+  "width": 768,
+  "height": 1248,
+  "scaleFromV1": 3,
+  "frameCount": 216,
+  "familyOrder": [
+    "village",
+    "river",
+    "relay",
+    "ash",
+    "castle",
+    "archive",
+    "forge",
+    "engine"
+  ],
+  "tallProps": [
+    "cedar",
+    "pine",
+    "dead-pine",
+    "watch-post",
+    "fire-bell-tower",
+    "chimney",
+    "pipe-stack",
+    "lacquer-lantern"
+  ]
+}

@@ -181,6 +181,16 @@ import {
   npcFieldAtlasImageHasExpectedSize,
   resolveNpcFieldRole,
 } from './npc-field-atlas.mjs';
+import {
+  NPC_FIELD_V2_ATLAS,
+  getNpcFieldV2Frame,
+  npcFieldV2AtlasImageHasExpectedSize,
+} from './npc-field-atlas-v2.mjs';
+import {
+  BOSS_FIELD_ATLAS,
+  bossFieldAtlasImageHasExpectedSize,
+  getBossFieldFrame,
+} from './boss-field-atlas.mjs';
 import { createNpcMotionRuntime } from './npc-motion-v1.mjs';
 import { resolveFieldCharacterPresentation } from './field-character-presentation.mjs';
 import {
@@ -197,6 +207,18 @@ import {
 } from './field-tileset-presentation.mjs';
 import { FIELD_PROP_ATLAS, fieldPropImageHasExpectedSize } from './field-prop-atlas.mjs';
 import { drawFieldPropDressing, resolveFieldPropDressing } from './field-prop-dressing.mjs';
+import {
+  IMPERIAL_FIELD_PROP_V2,
+  IMPERIAL_FIELD_TERRAIN_V2,
+  IMPERIAL_WORLD_TILESET_V2,
+  canDrawImperialTileLayoutV2,
+  drawImperialPropDressingV2,
+  drawImperialTileLayoutV2,
+  imperialFieldPropsV2Ready,
+  imperialFieldTerrainV2Ready,
+  imperialLayoutPixelSizeV2,
+  imperialWorldTilesV2Ready,
+} from './imperial-tileset-v2.mjs';
 import {
   SCENE_BACKDROP_ATLAS,
   getSceneBackdropFrameForBeat,
@@ -327,6 +349,20 @@ npcFieldAtlasImage.addEventListener('error', () => {
   renderCurrentSceneDirection();
 }, { once: true });
 npcFieldAtlasImage.src = NPC_FIELD_ATLAS.url;
+const npcFieldV2AtlasImage = new Image();
+let npcFieldV2AtlasReady = false;
+npcFieldV2AtlasImage.decoding = 'async';
+npcFieldV2AtlasImage.addEventListener('load', () => {
+  npcFieldV2AtlasReady = npcFieldV2AtlasImageHasExpectedSize(npcFieldV2AtlasImage);
+}, { once: true });
+npcFieldV2AtlasImage.src = NPC_FIELD_V2_ATLAS.url;
+const bossFieldAtlasImage = new Image();
+let bossFieldAtlasReady = false;
+bossFieldAtlasImage.decoding = 'async';
+bossFieldAtlasImage.addEventListener('load', () => {
+  bossFieldAtlasReady = bossFieldAtlasImageHasExpectedSize(bossFieldAtlasImage);
+}, { once: true });
+bossFieldAtlasImage.src = BOSS_FIELD_ATLAS.url;
 const npcMotionEnabled = campaignQuery.get('npcMotion') === '1';
 mapCanvas.dataset.npcMotionMode = npcMotionEnabled ? 'enabled' : 'off';
 // All 16 roles come from the canonical NPC field atlas; metadata decides who
@@ -401,6 +437,56 @@ fieldPropAtlasImage.addEventListener('error', () => {
   renderCurrentSceneDirection();
 }, { once: true });
 fieldPropAtlasImage.src = FIELD_PROP_ATLAS.url;
+const imperialWorldTileV2Image = new Image();
+let imperialWorldTileV2State = 'loading';
+let imperialTileBaseV2Cache = new WeakMap();
+mapCanvas.dataset.worldTilesV2State = imperialWorldTileV2State;
+imperialWorldTileV2Image.decoding = 'async';
+imperialWorldTileV2Image.addEventListener('load', () => {
+  imperialWorldTileV2State = imperialWorldTilesV2Ready(imperialWorldTileV2Image) ? 'ready' : 'error';
+  mapCanvas.dataset.worldTilesV2State = imperialWorldTileV2State;
+  imperialTileBaseV2Cache = new WeakMap();
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialWorldTileV2Image.addEventListener('error', () => {
+  imperialWorldTileV2State = 'error';
+  mapCanvas.dataset.worldTilesV2State = imperialWorldTileV2State;
+  imperialTileBaseV2Cache = new WeakMap();
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialWorldTileV2Image.src = IMPERIAL_WORLD_TILESET_V2.url;
+
+const imperialFieldTerrainV2Image = new Image();
+let imperialFieldTerrainV2State = 'loading';
+imperialFieldTerrainV2Image.decoding = 'async';
+imperialFieldTerrainV2Image.addEventListener('load', () => {
+  imperialFieldTerrainV2State = imperialFieldTerrainV2Ready(imperialFieldTerrainV2Image) ? 'ready' : 'error';
+  imperialTileBaseV2Cache = new WeakMap();
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialFieldTerrainV2Image.addEventListener('error', () => {
+  imperialFieldTerrainV2State = 'error';
+  imperialTileBaseV2Cache = new WeakMap();
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialFieldTerrainV2Image.src = IMPERIAL_FIELD_TERRAIN_V2.url;
+
+const imperialFieldPropV2Image = new Image();
+let imperialFieldPropV2State = 'loading';
+mapCanvas.dataset.fieldPropsV2State = imperialFieldPropV2State;
+imperialFieldPropV2Image.decoding = 'async';
+imperialFieldPropV2Image.addEventListener('load', () => {
+  imperialFieldPropV2State = imperialFieldPropsV2Ready(imperialFieldPropV2Image) ? 'ready' : 'error';
+  mapCanvas.dataset.fieldPropsV2State = imperialFieldPropV2State;
+  imperialTileBaseV2Cache = new WeakMap();
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialFieldPropV2Image.addEventListener('error', () => {
+  imperialFieldPropV2State = 'error';
+  mapCanvas.dataset.fieldPropsV2State = imperialFieldPropV2State;
+  renderCurrentSceneDirection();
+}, { once: true });
+imperialFieldPropV2Image.src = IMPERIAL_FIELD_PROP_V2.url;
 const mapName = document.querySelector('#mapName');
 const mapLegend = document.querySelector('#mapLegend');
 const sceneNumber = document.querySelector('#sceneNumber');
@@ -1398,17 +1484,37 @@ function drawNpcFieldMarker(role, px, py, cell, { badge = null } = {}) {
     drawHeight,
     reducedMotion: reducedMotion.matches,
   });
-  if (!renderedMotion) mapCtx.drawImage(
-    npcFieldAtlasImage,
-    frame.x,
-    frame.y,
-    frame.width,
-    frame.height,
-    px - drawWidth / 2,
-    footY - drawHeight * (frame.footPoint[1] / frame.height),
-    drawWidth,
-    drawHeight,
-  );
+  if (!renderedMotion) {
+    const v2Phase = pose === 'south-gesture' ? 'gesture' : 'idle';
+    const v2Frame = npcFieldV2AtlasReady ? getNpcFieldV2Frame(role, 'south', v2Phase) : null;
+    if (v2Frame) {
+      const v2DrawH = cell * 1.46;
+      const v2DrawW = v2DrawH * (v2Frame.width / v2Frame.height);
+      mapCtx.drawImage(
+        npcFieldV2AtlasImage,
+        v2Frame.x,
+        v2Frame.y,
+        v2Frame.width,
+        v2Frame.height,
+        px - v2DrawW / 2,
+        footY - v2DrawH * (v2Frame.pivotY / v2Frame.height),
+        v2DrawW,
+        v2DrawH,
+      );
+    } else {
+      mapCtx.drawImage(
+        npcFieldAtlasImage,
+        frame.x,
+        frame.y,
+        frame.width,
+        frame.height,
+        px - drawWidth / 2,
+        footY - drawHeight * (frame.footPoint[1] / frame.height),
+        drawWidth,
+        drawHeight,
+      );
+    }
+  }
   if (badge != null) {
     const badgeX = px + cell * 0.21;
     const badgeY = py - cell * 0.25;
@@ -1546,6 +1652,35 @@ function drawEnemyFieldMarker(enemy, position, partyPosition, px, py, cell, { bo
   const dx = Math.sign(partyPosition.x - position.x);
   const dy = Math.sign(partyPosition.y - position.y);
   const facing = atlasDirectionForMovement(dx, dy, 'south');
+  const bespokeBoss = bossFieldAtlasReady ? getBossFieldFrame(enemy.id, facing, 'idle') : null;
+  if (bespokeBoss) {
+    const bDrawH = cell * 1.48 * bespokeBoss.displayScale;
+    const bDrawW = bDrawH * (bespokeBoss.width / bespokeBoss.height);
+    const footY = py + cell * 0.31;
+    mapCtx.fillStyle = boss ? 'rgba(153, 53, 52, 0.44)' : 'rgba(0, 0, 0, 0.36)';
+    mapCtx.beginPath();
+    mapCtx.ellipse(px, footY, cell * 0.29, cell * 0.09, 0, 0, Math.PI * 2);
+    mapCtx.fill();
+    mapCtx.drawImage(
+      bossFieldAtlasImage,
+      bespokeBoss.x,
+      bespokeBoss.y,
+      bespokeBoss.width,
+      bespokeBoss.height,
+      px - bDrawW / 2,
+      footY - bDrawH * (bespokeBoss.pivotY / bespokeBoss.height),
+      bDrawW,
+      bDrawH,
+    );
+    if (boss) {
+      mapCtx.strokeStyle = 'rgba(232, 106, 83, 0.82)';
+      mapCtx.lineWidth = 2;
+      mapCtx.beginPath();
+      mapCtx.ellipse(px, footY, cell * 0.31, cell * 0.11, 0, 0, Math.PI * 2);
+      mapCtx.stroke();
+    }
+    return true;
+  }
   const frame = getCombatCharacterFieldTemplateFrame(enemy.id, facing, 'idle');
   if (!frame) return false;
   const drawHeight = cell * 1.42 * frame.displayScale;
@@ -1613,16 +1748,31 @@ function drawMap(level, encounter, now) {
   // their props.
   const propDressing = getFieldPropDressing(level);
   const worldTileBase = getFieldTileBase(level, propDressing?.dressedCells);
-  const worldTileThemeId = worldTileBase?.layout.themeId ?? '';
+  const imperialBaseV2 = getImperialFieldTileBaseV2(level, propDressing);
+  const worldTileThemeId = (imperialBaseV2 ?? worldTileBase)?.layout.themeId ?? '';
   if (mapCanvas.dataset.worldTileThemeId !== worldTileThemeId) mapCanvas.dataset.worldTileThemeId = worldTileThemeId;
   if (worldTileBase) {
+    const activeTileCanvas = imperialBaseV2?.canvas ?? worldTileBase.canvas;
     mapCtx.imageSmoothingEnabled = false;
     mapCtx.drawImage(
-      worldTileBase.canvas,
+      activeTileCanvas,
       0,
       0,
-      worldTileBase.canvas.width,
-      worldTileBase.canvas.height,
+      activeTileCanvas.width,
+      activeTileCanvas.height,
+      originX,
+      originY,
+      width * cell,
+      height * cell,
+    );
+  } else if (imperialBaseV2) {
+    mapCtx.imageSmoothingEnabled = false;
+    mapCtx.drawImage(
+      imperialBaseV2.canvas,
+      0,
+      0,
+      imperialBaseV2.canvas.width,
+      imperialBaseV2.canvas.height,
       originX,
       originY,
       width * cell,
@@ -1704,7 +1854,13 @@ function drawMap(level, encounter, now) {
       }
     }
   }
-  if (propDressing) drawFieldPropDressing(mapCtx, fieldPropAtlasImage, propDressing, originX, originY, cell);
+  if (propDressing) {
+    if (imperialFieldPropV2State === 'ready' && imperialFieldPropsV2Ready(imperialFieldPropV2Image)) {
+      drawImperialPropDressingV2(mapCtx, imperialFieldPropV2Image, propDressing, originX, originY, cell);
+    } else {
+      drawFieldPropDressing(mapCtx, fieldPropAtlasImage, propDressing, originX, originY, cell);
+    }
+  }
 
   drawFieldFormationFollowers(level, originX, originY, cell, now);
   drawLevelFieldCharacters(level, originX, originY, cell);
@@ -1914,6 +2070,37 @@ function getFieldTileBase(level, dressedCells = undefined) {
 function formatEnemies(enemies = []) {
   if (!enemies.length) return 'Story encounter / no enemy roster assigned.';
   return enemies.map((enemy) => enemy.name ?? enemy.id ?? 'Unknown threat').join(', ');
+}
+
+function getImperialFieldTileBaseV2(level, propDressing = null) {
+  if (imperialWorldTileV2State !== 'ready' || !imperialWorldTilesV2Ready(imperialWorldTileV2Image)) return null;
+  if (!level || typeof level !== 'object') return null;
+  const dressedCells = propDressing?.dressedCells;
+  const terrainV2Ready = imperialFieldTerrainV2State === 'ready' && imperialFieldTerrainV2Ready(imperialFieldTerrainV2Image);
+  const dressedKey = dressedCells ? [...dressedCells].sort().join('|') : '';
+  const cached = imperialTileBaseV2Cache.get(level);
+  if (cached && cached.terrainV2Ready === terrainV2Ready && cached.dressedKey === dressedKey) return cached.base;
+  let base = null;
+  try {
+    const layout = resolveFieldTileLayout(level, { dressedCells });
+    if (canDrawImperialTileLayoutV2(layout, imperialWorldTileV2Image)) {
+      const size = imperialLayoutPixelSizeV2(layout);
+      const canvas = document.createElement('canvas');
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const context = canvas.getContext('2d');
+      context.imageSmoothingEnabled = false;
+      const draws = drawImperialTileLayoutV2(context, layout, {
+        worldTopDownV2: imperialWorldTileV2Image,
+        fieldTerrainV2: terrainV2Ready ? imperialFieldTerrainV2Image : null,
+      }, { propDressing });
+      if (draws > 0) base = { layout, canvas };
+    }
+  } catch {
+    base = null;
+  }
+  imperialTileBaseV2Cache.set(level, { terrainV2Ready, dressedKey, base });
+  return base;
 }
 
 function dialogueLinesForBeat(beat = getBeat()) {
@@ -3720,6 +3907,20 @@ interactFieldButton.addEventListener('click', () => {
       fieldFeedback.textContent = `Entered ${getLevel(result.transition.destinationLevelId)?.name ?? result.transition.destinationLevelId}. The current story beat continues across this route.`;
     }
     return;
+  }
+  const pendingBeatEncounter = getBeatEncounterState(beat).pending;
+  if (pendingBeatEncounter) {
+    const enemyNear = (pendingBeatEncounter.enemies ?? []).some((enemy, enemyIndex) => {
+      const positions = enemy.positions ?? (enemy.position ? [enemy.position] : []);
+      return positions.some((pos, posIdx) => {
+        const coords = coordinatesOf(pos) ?? { x: level.width - 2 - enemyIndex - posIdx, y: Math.min(level.height - 2, 1 + enemyIndex + posIdx) };
+        return inInteractionRange(fieldPosition(), coords);
+      });
+    });
+    if (enemyNear) {
+      launchPlacedEncounter({ encounterId: pendingBeatEncounter.id, triggerId: 'field-confrontation' }, beat);
+      return;
+    }
   }
   fieldFeedback.textContent = 'No interaction is within the marked one-space range.';
 });

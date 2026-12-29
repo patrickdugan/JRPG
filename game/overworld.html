@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090c17">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <title>Bells of the Black Chrysanthemum — 2D World &amp; Campaign Atlas</title>
+    <link rel="stylesheet" href="audio-controls.css">
+    <link rel="stylesheet" href="overworld.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#overworldStage">Skip to 2D world</a>
+
+    <header class="ow-topbar">
+      <div class="ow-brand">
+        <span id="owActBadge" class="ow-act-badge">ACT I</span>
+        <div class="ow-location-block">
+          <h1 id="owMapTitle">Hoshigawa River Lane</h1>
+          <p id="owMapSub">Prologue · The Night Census · Rain</p>
+        </div>
+      </div>
+
+      <div class="ow-toolbar" role="toolbar" aria-label="Overworld controls">
+        <button id="toggleAtlasBtn" class="ow-btn ow-btn-gold" type="button" aria-expanded="false" aria-controls="atlasOverlay">
+          Campaign Atlas <kbd>M</kbd>
+        </button>
+        <label class="ow-select-wrap" for="owLeaderSelect">
+          <span>Leader</span>
+          <select id="owLeaderSelect" aria-label="Roaming party leader"></select>
+        </label>
+        <button id="toggleHdCombatBtn" class="ow-btn" type="button" aria-pressed="true" title="Launch side-scrolling battles with HD painted sprites">
+          HD Combat: ON
+        </button>
+        <button id="toggleExplorerBtn" class="ow-btn" type="button" aria-pressed="false" title="Unlock fast-travel and all 48 atlas gates for exploration">
+          Explorer: OFF
+        </button>
+        <div class="audio-controls ow-audio-compact" role="group" aria-label="Sound controls">
+          <button id="audioToggle" type="button" aria-pressed="false">Sound: Off</button>
+          <input id="audioVolume" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Master volume">
+          <span id="audioStatus" class="sr-only" role="status" aria-live="polite">Sound off.</span>
+        </div>
+        <a class="ow-btn ow-btn-ghost" href="campaign.html">Story Ledger</a>
+        <a class="ow-btn ow-btn-ghost" href="index.html">Title</a>
+      </div>
+    </header>
+
+    <main id="overworldStage" class="ow-main" tabindex="-1">
+      <section class="ow-viewport-frame" aria-label="2D top-down roaming viewport">
+        <canvas
+          id="overworldCanvas"
+          width="960"
+          height="576"
+          data-map-id=""
+          data-boss-art-state="loading"
+          data-npc-v2-art-state="loading"
+          data-party-art-state="loading"
+          data-enemy-art-state="loading"
+          aria-label="2D top-down overworld map. Move with WASD or Arrow keys, press X or Enter to talk, inspect, or confront enemies."
+        ></canvas>
+
+        <!-- Floating proximity interaction prompt -->
+        <div id="owPromptPill" class="ow-prompt-pill" hidden>
+          <span class="ow-key-cap">X</span>
+          <span id="owPromptText">Talk</span>
+        </div>
+
+        <!-- Subtle encounter transition flash -->
+        <div id="owBattleFlash" class="ow-battle-flash" hidden aria-hidden="true"></div>
+
+        <!-- Classic JRPG Portrait Dialogue Box -->
+        <section id="dialogueOverlay" class="ow-dialogue-box" role="dialog" aria-labelledby="dlgSpeaker" hidden>
+          <div class="ow-portrait-frame">
+            <canvas id="dlgPortraitCanvas" width="96" height="96" aria-hidden="true"></canvas>
+          </div>
+          <div class="ow-dialogue-body">
+            <div class="ow-dialogue-header">
+              <strong id="dlgSpeaker">REN</strong>
+              <span id="dlgMeta" class="ow-dialogue-meta">1 / 2</span>
+            </div>
+            <p id="dlgText" class="ow-dialogue-text"></p>
+            <div class="ow-dialogue-actions">
+              <button id="dlgAdvanceBtn" class="ow-btn ow-btn-gold" type="button">Continue <kbd>X</kbd></button>
+              <button id="dlgCloseBtn" class="ow-btn ow-btn-ghost" type="button">Close <kbd>Esc</kbd></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- In-Map Storyworld Decision & Consequence Overlay -->
+        <section id="storyworldOverlay" class="ow-storyworld-modal" role="dialog" aria-labelledby="swModalTitle" hidden>
+          <div class="ow-sw-head">
+            <div>
+              <p id="swModalRole" class="ow-eyebrow">STORYWORLD DECISION</p>
+              <h2 id="swModalTitle">Decision</h2>
+            </div>
+            <button id="swModalClose" class="ow-btn ow-btn-ghost" type="button">Close <kbd>Esc</kbd></button>
+          </div>
+          <p id="swModalText" class="ow-sw-text"></p>
+          <p id="swModalReaction" class="ow-sw-reaction" hidden></p>
+          <div id="swModalOptions" class="ow-sw-options" role="group" aria-label="Storyworld options"></div>
+          <div class="ow-sw-footer">
+            <span id="swModalStrandReadout" class="ow-sw-strands"></span>
+            <button id="swModalContinue" class="ow-btn ow-btn-gold" type="button" hidden>Continue</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- Bottom HUD Ribbon: Controls, Current Map Roster/Encounters, Storyworld Pulse -->
+      <section class="ow-hud-ribbon" aria-label="Field controls and map overview">
+        <div class="ow-dpad-panel">
+          <div id="owDpad" class="ow-dpad" role="group" aria-label="Directional pad">
+            <button type="button" data-move="-1,-1" aria-label="North-west">↖</button>
+            <button type="button" data-move="0,-1" aria-label="North">↑</button>
+            <button type="button" data-move="1,-1" aria-label="North-east">↗</button>
+            <button type="button" data-move="-1,0" aria-label="West">←</button>
+            <button id="owInteractBtn" class="ow-dpad-act" type="button" aria-label="Interact">X</button>
+            <button type="button" data-move="1,0" aria-label="East">→</button>
+            <button type="button" data-move="-1,1" aria-label="South-west">↙</button>
+            <button type="button" data-move="0,1" aria-label="South">↓</button>
+            <button type="button" data-move="1,1" aria-label="South-east">↘</button>
+          </div>
+          <p class="ow-controls-hint">WASD / Arrows / Click map · <kbd>X</kbd> Talk or Fight · <kbd>M</kbd> Atlas</p>
+        </div>
+
+        <div class="ow-objective-panel">
+          <div class="ow-panel-row">
+            <strong id="owObjectiveHeading">Map Objective</strong>
+            <span id="owRouteBadge" class="ow-route-badge">Route: Unchosen</span>
+          </div>
+          <p id="owObjectiveText" class="ow-objective-text"></p>
+          <p id="owStatusLine" class="ow-status-line" role="status" aria-live="polite"></p>
+          <div id="owQuickEntities" class="ow-chip-strip" aria-label="Characters, encounters, and exits on this map"></div>
+        </div>
+
+        <div class="ow-strands-mini" aria-label="Live Storyworld dynamics">
+          <div class="ow-panel-row">
+            <strong>Storyworld Dynamics</strong>
+            <span id="owProgressCount">1/48 maps · 0/23 fights</span>
+          </div>
+          <div id="owMiniMeters" class="ow-mini-meters"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Full-Screen Interactive Campaign Atlas Overlay (All 5 Acts, 48 Maps, Branching Flow) -->
+    <section id="atlasOverlay" class="ow-atlas-overlay" role="dialog" aria-labelledby="atlasHeading" hidden>
+      <div class="ow-atlas-shell">
+        <header class="ow-atlas-header">
+          <div>
+            <p class="ow-eyebrow">CAMPAIGN ATLAS · 5 ACTS · 48 2D MAPS · 23 SIDE-SCROLLING ENCOUNTERS · 12 STORYWORLD CLUSTERS</p>
+            <h2 id="atlasHeading">Bells of the Black Chrysanthemum — World &amp; Storyworld Flow</h2>
+          </div>
+          <div class="ow-atlas-filters">
+            <div id="atlasActFilters" class="ow-filter-pills" role="group" aria-label="Filter by act"></div>
+            <button id="closeAtlasBtn" class="ow-btn ow-btn-gold" type="button">Return to Map <kbd>M</kbd></button>
+          </div>
+        </header>
+
+        <div class="ow-atlas-body">
+          <div class="ow-atlas-canvas-wrap">
+            <canvas id="atlasCanvas" width="1000" height="600" aria-label="Interactive Campaign Atlas graph of all 48 maps and sequential/branching routes"></canvas>
+            <div class="ow-atlas-legend">
+              <span><i class="leg-dot leg-seq"></i>Sequential</span>
+              <span><i class="leg-dot leg-salt"></i>Salt Road</span>
+              <span><i class="leg-dot leg-ash"></i>Ash Road</span>
+              <span><i class="leg-dot leg-paper"></i>Paper Road</span>
+              <span><i class="leg-dot leg-boss"></i>Boss / Encounter</span>
+              <span><i class="leg-dot leg-sw"></i>Storyworld Hearing</span>
+            </div>
+          </div>
+
+          <aside class="ow-atlas-inspector" aria-label="Selected map and Storyworld inspector">
+            <div id="atlasNodeCard" class="ow-atlas-card"></div>
+            <div id="atlasStrandsCard" class="ow-atlas-card"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="overworld.js"></script>
+  </body>
+</html>

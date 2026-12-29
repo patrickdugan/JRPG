@@ -122,7 +122,7 @@ def format_md(inv: dict) -> str:
     lines = [
         "# Complete Art Asset Inventory & Gap Closure Ledger — Bells of the Black Chrysanthemum",
         "",
-        "**Generated:** 2026-12-10  ",
+        "**Generated:** 2026-12-30  ",
         "**Machine-readable ledger:** [`assets/art/art-inventory.json`](../assets/art/art-inventory.json)  ",
         "**Generator:** [`game/tools/generate-art-inventory.py`](../game/tools/generate-art-inventory.py)",
         "",
@@ -130,10 +130,10 @@ def format_md(inv: dict) -> str:
         "",
         f"- **Source / production / review suites (`assets/`):** **{inv['totals']['assetsSuites']} suites**, **{inv['totals']['assetsFiles']} files** ({inv['totals']['assetsMediaFiles']} image/video assets), **{inv['totals']['assetsMb']:.2f} MB**.",
         f"- **Shipped browser runtime suites (`game/assets/`):** **{inv['totals']['gameSuites']} suites**, **{inv['totals']['gameFiles']} files** ({inv['totals']['gameMediaFiles']} image assets), **{inv['totals']['gameMb']:.2f} MB**.",
-        "- **Default pixel-art runtime coverage:** **100% complete** across all 7 playable party members, 27 combat enemy/summon templates, 10 canonical bosses, 16 civilian NPC roles, 26 live items, 6 statuses, 9 delivery/essence VFX, 28 side-view objective kinds, 20 action battle stages, 19 tactical battle boards, 20 scene panoramas (60/60 beats), 48 field levels (world tilesets + 19 terrain overlays + 216 field props covering 99.5% of impassable cells), and 3 route maps.",
+        "- **Default pixel-art runtime coverage:** **100% complete** across all 7 playable party members (`party-field-suite-v3`), 32 combat enemy/summon templates (`enemy-field-suite-v3`), 10 canonical roaming bosses (`boss-field-suite-v1`, 120 unique 64×80 frames), 20 civilian & named story NPC roles (`npc-field-suite-v2`, 240 unique 64×80 frames), 16 boss & named NPC pixel portraits (`boss-npc-portraits-v1`), **48×48 Imperial Pixel Tileset Suite v2** (`world-tileset-suite-v2`, `field-prop-suite-v2` 216 frames, `field-terrain-suite-v2` 19 overlays — 9× pixel density over legacy v1), 26 live items, 6 statuses, 9 delivery/essence VFX, 28 side-view objective kinds, 20 action battle stages, 19 tactical battle boards, 20 scene panoramas (60/60 beats), 48 normalized 20×12 2D top-down maps in the interactive Campaign Atlas (`game/overworld.html`), and 3 route maps.",
         "- **HD painted 6-pose runtime coverage (`game/assets/art/hd-painted-v1/manifest.json`):** **19 actors committed in Git** — **7/7 playable party members** (`ren`, `aya`, `lise`/Nikola, `mateus`, `genta`, `kiku`, `miyo`), **10/10 canonical bosses** (the 7 named bosses + `mateus` + `tithe-hound` + 3-phase `kurozane`), and **3 core Chapter 1–2 enemies** (`cinder-hound`, `bell-moth`, `tithe-enforcer`), plus 62-character Gothic SVG cel motion rigs (`svg-cel-suite-v1`) and recovered July illustrations (`july-illustrations-v1`).",
         "",
-        "## 2. Gaps Closed in Recent Passes (2026-12-09 – 2026-12-10)",
+        "## 2. Gaps Closed in Recent Passes (2026-12-09 – 2026-12-30)",
         "",
         "| Gap ID | Deliverable | Location | Verification |",
         "| --- | --- | --- | --- |",
@@ -143,6 +143,8 @@ def format_md(inv: dict) -> str:
         "| Merged PR Art & Motion Suites | PR #1 Voice Lab, PR #2 July recovered illustrations (`july-illustrations-v1`), PR #3 62-character Gothic SVG motion rigs (`svg-cel-suite-v1`), PR #4 HD motion gate, PR #18 perceptual boss motion audit, PR #32 late-boss coaching smoke | [`game/assets/art/july-illustrations-v1/`](../game/assets/art/july-illustrations-v1/) & [`game/assets/art/svg-cel-suite-v1/`](../game/assets/art/svg-cel-suite-v1/) | `jrpg-verifiers-v2` at **30/32 verified** (`0` optional-missing) |",
         "| 12 Missing HD Painted Runtime Sheets | Nano Banana 6-pose painted sheets packed (`2304×384` RGBA) for all 7 party members (`ren`, `aya`, `lise`, `mateus`, `genta`, `kiku`, `miyo`), `tithe-hound`, 3-phase `kurozane`, and 3 core enemies (`cinder-hound`, `bell-moth`, `tithe-enforcer`) + review originals | [`game/assets/art/hd-painted-v1/manifest.json`](../game/assets/art/hd-painted-v1/manifest.json) & [`assets/art/hd-painted-cast-review-v1/`](../assets/art/hd-painted-cast-review-v1/) | Valley-split matte packer (`game/tools/pack-hd-painted-sheets.py`), visual check + SHA-256 manifest tests |",
         "| `presentation.video-teaser` (v2 HD) | Rebuilt 24-second 1280×720 H.264/AAC internal visual teaser featuring HD painted party/boss/enemy sheets, 12-frame RGBA boss VFX, pixel-art action stages, July world art, and journal plates (zero blocky fallback sprites) | [`assets/production/jrpg-internal-teaser.mp4`](../assets/production/jrpg-internal-teaser.mp4) & [`docs/60-internal-teaser-shot-list.md`](60-internal-teaser-shot-list.md) | Frame-by-frame visual check + `jrpg-verifiers-v2` verified |",
+        "| Top-Down Overworld Sprite & Portrait Suites + 48-Map Campaign Atlas | Bespoke PlayStation-density 4-direction `64×80` top-down atlases for all **10 bosses** (`boss-field-suite-v1`, 120 frames) and **20 civilian/named NPC roles** (`npc-field-suite-v2`, 240 frames), **16 boss/NPC pixel portraits** (`boss-npc-portraits-v1`), unified 48-map `20×12` overworld & interactive Campaign Atlas (`game/overworld.html`) with 66 sequential/branching edges, 12 Storyworld hearings, and 23 roaming-to-side-scrolling HD combat spawns | [`game/assets/art/boss-field-suite-v1/`](../game/assets/art/boss-field-suite-v1/manifest.json), [`game/assets/art/npc-field-suite-v2/`](../game/assets/art/npc-field-suite-v2/manifest.json), [`game/assets/art/boss-npc-portraits-v1/`](../game/assets/art/boss-npc-portraits-v1/manifest.json) & [`docs/61-topdown-maps-and-campaign-atlas.md`](61-topdown-maps-and-campaign-atlas.md) | Automated atlas/topology/runtime tests (`9/9 PASS`) + live browser playtest (`0` console/network errors) |",
+        "| Imperial 48×48 Pixel Tileset Suite v2 (Suikoden II × Chrono Trigger) | Upgraded all **8 regional themes** (`768×384`), all **216 architectural buildings & props** (`768×1248`, including 8 bespoke regional landmarks), and all **19 terrain overlays** (`240×192`) to native `48×48` 32-bit pixel art (`9×` density) with 2D illumination equalization, seamless toroidal welding, directional architectural shadows, warm shoji/lantern bounce light, and gilded Edo `GATE` portals | [`game/assets/art/world-tileset-suite-v2/`](../game/assets/art/world-tileset-suite-v2/manifest.json), [`game/assets/art/field-prop-suite-v2/`](../game/assets/art/field-prop-suite-v2/manifest.json), [`game/assets/art/field-terrain-suite-v2/`](../game/assets/art/field-terrain-suite-v2/manifest.json) & [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs) | `imperial-tileset-v2.test.mjs` + all legacy v1 regression suites (`95/95 PASS`) + live multi-biome Chromium QA (`0` errors) |",
         "",
         "## 3. Roster Keystone 62-Identity Coverage Matrix",
         "",
@@ -196,7 +198,7 @@ def main() -> int:
 
     inventory = {
         "schema": "bbc-art-inventory/1",
-        "generatedDate": "2026-12-10",
+        "generatedDate": "2026-12-30",
         "totals": {
             "assetsSuites": len(assets_suites),
             "assetsFiles": sum(s["fileCount"] for s in assets_suites),

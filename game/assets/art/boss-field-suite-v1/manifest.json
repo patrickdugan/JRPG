@@ -1,0 +1,84 @@
+{
+  "schema": "bbc-boss-field-atlas/1",
+  "file": "boss-field-atlas-v1.png",
+  "sha256": "5ffd24b6de89fc228fdff8fa102b7c9a7a3a6049cc4224f7e0ca2e902b52133c",
+  "width": 768,
+  "height": 800,
+  "columns": 12,
+  "rows": 10,
+  "cellWidth": 64,
+  "cellHeight": 80,
+  "directions": [
+    "north",
+    "east",
+    "south",
+    "west"
+  ],
+  "phases": [
+    "idle",
+    "step-a",
+    "step-b"
+  ],
+  "bosses": [
+    {
+      "id": "ashen-bailiff",
+      "row": 0,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "tithe-hound",
+      "row": 1,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "captain-kaji",
+      "row": 2,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "widow-of-fog",
+      "row": 3,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "furnace-abbot",
+      "row": 4,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "ujiro",
+      "row": 5,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "bell-warden-chiyo",
+      "row": 6,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "lady-enma",
+      "row": 7,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "yearless-bell",
+      "row": 8,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    },
+    {
+      "id": "kurozane",
+      "row": 9,
+      "frameCount": 12,
+      "uniqueFrames": 12
+    }
+  ]
+}
