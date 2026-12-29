@@ -1,0 +1,730 @@
+:root {
+  --bg: #080b14;
+  --panel: #101524;
+  --panel-alt: #161d30;
+  --border: rgba(214, 184, 114, 0.28);
+  --border-strong: rgba(228, 198, 122, 0.72);
+  --ink: #ece4d0;
+  --muted: #9aa4bf;
+  --gold: #e4c67a;
+  --crimson: #d85c52;
+  --salt: #5ab6bf;
+  --ash: #df7b4d;
+  --paper: #e3c46e;
+  --violet: #a682d4;
+  --jade: #78bf96;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+[tabindex]:focus-visible,
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at top, #131a2c 0%, var(--bg) 70%);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+}
+.skip-link:focus {
+  left: 12px;
+  top: 12px;
+  z-index: 999;
+  padding: 8px 12px;
+  background: var(--gold);
+  color: #10131e;
+  border-radius: 6px;
+}
+
+/* Topbar */
+.ow-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 18px;
+  background: rgba(11, 15, 26, 0.94);
+  border-bottom: 1px solid var(--border);
+}
+
+.ow-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ow-act-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: rgba(228, 198, 122, 0.14);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ow-location-block h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  color: var(--ink);
+}
+
+.ow-location-block p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.14s, background 0.14s, transform 0.08s;
+}
+.ow-btn:hover { border-color: var(--border-strong); background: #1e2740; }
+.ow-btn:active { transform: translateY(1px); }
+.ow-btn[aria-pressed="true"] {
+  border-color: var(--jade);
+  background: rgba(120, 191, 150, 0.18);
+  color: #dff5e8;
+}
+.ow-btn-gold {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, rgba(228, 198, 122, 0.24), rgba(182, 146, 70, 0.18));
+  color: #f8e8be;
+}
+.ow-btn-gold:hover { background: rgba(228, 198, 122, 0.32); }
+.ow-btn-danger {
+  border-color: rgba(216, 92, 82, 0.8);
+  background: linear-gradient(180deg, rgba(216, 92, 82, 0.32), rgba(154, 48, 44, 0.26));
+  color: #ffe2de;
+}
+.ow-btn-ghost {
+  background: transparent;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--gold);
+}
+
+.ow-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.ow-select-wrap select {
+  background: #0d1220;
+  color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.ow-audio-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-alt);
+}
+.ow-audio-compact button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.ow-audio-compact input[type="range"] {
+  width: 62px;
+}
+
+/* Main Stage */
+.ow-main {
+  max-width: 1120px;
+  margin: 12px auto 20px;
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ow-viewport-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 960 / 576;
+  max-height: 68vh;
+  margin: 0 auto;
+  border: 2px solid var(--border-strong);
+  border-radius: 10px;
+  background: #060911;
+  overflow: hidden;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
+}
+
+#overworldCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  cursor: pointer;
+}
+
+.ow-prompt-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(9, 13, 24, 0.92);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.ow-prompt-pill[data-kind="combat-spawn"] {
+  border-color: var(--crimson);
+  background: rgba(34, 11, 15, 0.94);
+  color: #ffdcd8;
+}
+
+.ow-prompt-pill[data-kind="storyworld-anchor"] {
+  border-color: var(--violet);
+  background: rgba(21, 14, 34, 0.94);
+  color: #ece2ff;
+}
+
+.ow-key-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--gold);
+  color: #12151f;
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.ow-battle-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(235, 90, 72, 0.55), rgba(10, 8, 16, 0.92));
+  animation: owFlash 0.42s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes owFlash {
+  0% { opacity: 0; }
+  35% { opacity: 1; }
+  100% { opacity: 0.96; }
+}
+
+/* JRPG Portrait Dialogue Box */
+.ow-dialogue-box {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 2px solid var(--border-strong);
+  background: linear-gradient(180deg, rgba(14, 18, 32, 0.97), rgba(8, 11, 20, 0.98));
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78);
+}
+
+.ow-portrait-frame {
+  width: 104px;
+  height: 104px;
+  border-radius: 8px;
+  border: 2px solid rgba(228, 198, 122, 0.55);
+  background: #141826;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#dlgPortraitCanvas {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+}
+
+.ow-dialogue-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ow-dialogue-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.ow-dialogue-header strong {
+  font-family: Georgia, serif;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+.ow-dialogue-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ow-dialogue-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ow-dialogue-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* In-Map Storyworld Modal */
+.ow-storyworld-modal {
+  position: absolute;
+  inset: 18px;
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: 10px;
+  border: 2px solid var(--border-strong);
+  background: linear-gradient(180deg, rgba(16, 20, 34, 0.98), rgba(9, 11, 22, 0.98));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+}
+
+.ow-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.ow-sw-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ow-sw-head h2 {
+  margin: 4px 0 0;
+  font-family: Georgia, serif;
+  font-size: 21px;
+}
+
+.ow-sw-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.ow-sw-reaction {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--gold);
+  background: rgba(228, 198, 122, 0.08);
+  color: #f3e6c4;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ow-sw-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ow-sw-option-btn {
+  text-align: left;
+  padding: 10px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(25, 33, 54, 0.9);
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+.ow-sw-option-btn:hover {
+  border-color: var(--border-strong);
+  background: rgba(39, 50, 82, 0.95);
+}
+
+.ow-sw-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.ow-sw-strands { font-size: 12px; color: var(--muted); }
+
+/* Bottom HUD Ribbon */
+.ow-hud-ribbon {
+  display: grid;
+  grid-template-columns: 196px 1fr 270px;
+  gap: 12px;
+}
+
+.ow-dpad-panel,
+.ow-objective-panel,
+.ow-strands-mini {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.ow-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 42px);
+  gap: 4px;
+  justify-content: center;
+}
+
+.ow-dpad button {
+  height: 32px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ow-dpad button:hover { border-color: var(--border-strong); }
+.ow-dpad-act {
+  background: rgba(228, 198, 122, 0.22) !important;
+  color: var(--gold) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.ow-controls-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.ow-panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ow-route-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--gold);
+}
+
+.ow-objective-text {
+  margin: 5px 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.ow-status-line {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ow-chip-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ow-chip:hover { border-color: var(--border-strong); }
+.ow-chip-combat { border-color: rgba(216, 92, 82, 0.7); color: #ffd4cf; }
+.ow-chip-cleared { border-color: rgba(120, 191, 150, 0.6); color: #b9ebd0; }
+.ow-chip-sw { border-color: rgba(166, 130, 212, 0.75); color: #e2d1ff; }
+.ow-chip-exit { border-color: rgba(90, 182, 191, 0.7); color: #cef5f9; }
+
+.ow-mini-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ow-meter-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ow-meter-track {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.ow-meter-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--gold), #f3dfa6);
+}
+
+/* Campaign Atlas Overlay */
+.ow-atlas-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(5, 7, 13, 0.92);
+  backdrop-filter: blur(4px);
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.ow-atlas-shell {
+  max-width: 1320px;
+  margin: 0 auto;
+  background: var(--panel);
+  border: 2px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ow-atlas-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.ow-atlas-header h2 {
+  margin: 4px 0 0;
+  font-family: Georgia, serif;
+  font-size: 20px;
+}
+
+.ow-atlas-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ow-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ow-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ow-pill[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: rgba(228, 198, 122, 0.2);
+  color: var(--ink);
+}
+
+.ow-atlas-body {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 14px;
+}
+
+.ow-atlas-canvas-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#atlasCanvas {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0c101b;
+  cursor: pointer;
+}
+
+.ow-atlas-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.leg-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.leg-seq { background: #c2aa77; }
+.leg-salt { background: var(--salt); }
+.leg-ash { background: var(--ash); }
+.leg-paper { background: var(--paper); }
+.leg-boss { background: var(--crimson); }
+.leg-sw { background: var(--violet); }
+
+.ow-atlas-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 640px;
+  overflow-y: auto;
+}
+
+.ow-atlas-card {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.ow-atlas-card h3 {
+  margin: 0 0 6px;
+  font-family: Georgia, serif;
+  font-size: 16px;
+  color: var(--gold);
+}
+
+.ow-atlas-list {
+  margin: 6px 0;
+  padding-left: 16px;
+  color: var(--muted);
+}
+.ow-atlas-list li { margin: 3px 0; }
+
+.ow-atlas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 980px) {
+  .ow-hud-ribbon { grid-template-columns: 1fr; }
+  .ow-atlas-body { grid-template-columns: 1fr; }
+  .ow-dialogue-box { grid-template-columns: 76px 1fr; }
+  .ow-portrait-frame { width: 76px; height: 76px; }
+  #dlgPortraitCanvas { width: 72px; height: 72px; }
+}

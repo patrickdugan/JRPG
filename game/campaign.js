@@ -181,6 +181,16 @@ import {
   npcFieldAtlasImageHasExpectedSize,
   resolveNpcFieldRole,
 } from './npc-field-atlas.mjs';
+import {
+  NPC_FIELD_V2_ATLAS,
+  getNpcFieldV2Frame,
+  npcFieldV2AtlasImageHasExpectedSize,
+} from './npc-field-atlas-v2.mjs';
+import {
+  BOSS_FIELD_ATLAS,
+  bossFieldAtlasImageHasExpectedSize,
+  getBossFieldFrame,
+} from './boss-field-atlas.mjs';
 import { createNpcMotionRuntime } from './npc-motion-v1.mjs';
 import { resolveFieldCharacterPresentation } from './field-character-presentation.mjs';
 import {
@@ -327,6 +337,20 @@ npcFieldAtlasImage.addEventListener('error', () => {
   renderCurrentSceneDirection();
 }, { once: true });
 npcFieldAtlasImage.src = NPC_FIELD_ATLAS.url;
+const npcFieldV2AtlasImage = new Image();
+let npcFieldV2AtlasReady = false;
+npcFieldV2AtlasImage.decoding = 'async';
+npcFieldV2AtlasImage.addEventListener('load', () => {
+  npcFieldV2AtlasReady = npcFieldV2AtlasImageHasExpectedSize(npcFieldV2AtlasImage);
+}, { once: true });
+npcFieldV2AtlasImage.src = NPC_FIELD_V2_ATLAS.url;
+const bossFieldAtlasImage = new Image();
+let bossFieldAtlasReady = false;
+bossFieldAtlasImage.decoding = 'async';
+bossFieldAtlasImage.addEventListener('load', () => {
+  bossFieldAtlasReady = bossFieldAtlasImageHasExpectedSize(bossFieldAtlasImage);
+}, { once: true });
+bossFieldAtlasImage.src = BOSS_FIELD_ATLAS.url;
 const npcMotionEnabled = campaignQuery.get('npcMotion') === '1';
 mapCanvas.dataset.npcMotionMode = npcMotionEnabled ? 'enabled' : 'off';
 // All 16 roles come from the canonical NPC field atlas; metadata decides who
@@ -1398,17 +1422,37 @@ function drawNpcFieldMarker(role, px, py, cell, { badge = null } = {}) {
     drawHeight,
     reducedMotion: reducedMotion.matches,
   });
-  if (!renderedMotion) mapCtx.drawImage(
-    npcFieldAtlasImage,
-    frame.x,
-    frame.y,
-    frame.width,
-    frame.height,
-    px - drawWidth / 2,
-    footY - drawHeight * (frame.footPoint[1] / frame.height),
-    drawWidth,
-    drawHeight,
-  );
+  if (!renderedMotion) {
+    const v2Phase = pose === 'south-gesture' ? 'gesture' : 'idle';
+    const v2Frame = npcFieldV2AtlasReady ? getNpcFieldV2Frame(role, 'south', v2Phase) : null;
+    if (v2Frame) {
+      const v2DrawH = cell * 1.46;
+      const v2DrawW = v2DrawH * (v2Frame.width / v2Frame.height);
+      mapCtx.drawImage(
+        npcFieldV2AtlasImage,
+        v2Frame.x,
+        v2Frame.y,
+        v2Frame.width,
+        v2Frame.height,
+        px - v2DrawW / 2,
+        footY - v2DrawH * (v2Frame.pivotY / v2Frame.height),
+        v2DrawW,
+        v2DrawH,
+      );
+    } else {
+      mapCtx.drawImage(
+        npcFieldAtlasImage,
+        frame.x,
+        frame.y,
+        frame.width,
+        frame.height,
+        px - drawWidth / 2,
+        footY - drawHeight * (frame.footPoint[1] / frame.height),
+        drawWidth,
+        drawHeight,
+      );
+    }
+  }
   if (badge != null) {
     const badgeX = px + cell * 0.21;
     const badgeY = py - cell * 0.25;
@@ -1546,6 +1590,35 @@ function drawEnemyFieldMarker(enemy, position, partyPosition, px, py, cell, { bo
   const dx = Math.sign(partyPosition.x - position.x);
   const dy = Math.sign(partyPosition.y - position.y);
   const facing = atlasDirectionForMovement(dx, dy, 'south');
+  const bespokeBoss = bossFieldAtlasReady ? getBossFieldFrame(enemy.id, facing, 'idle') : null;
+  if (bespokeBoss) {
+    const bDrawH = cell * 1.48 * bespokeBoss.displayScale;
+    const bDrawW = bDrawH * (bespokeBoss.width / bespokeBoss.height);
+    const footY = py + cell * 0.31;
+    mapCtx.fillStyle = boss ? 'rgba(153, 53, 52, 0.44)' : 'rgba(0, 0, 0, 0.36)';
+    mapCtx.beginPath();
+    mapCtx.ellipse(px, footY, cell * 0.29, cell * 0.09, 0, 0, Math.PI * 2);
+    mapCtx.fill();
+    mapCtx.drawImage(
+      bossFieldAtlasImage,
+      bespokeBoss.x,
+      bespokeBoss.y,
+      bespokeBoss.width,
+      bespokeBoss.height,
+      px - bDrawW / 2,
+      footY - bDrawH * (bespokeBoss.pivotY / bespokeBoss.height),
+      bDrawW,
+      bDrawH,
+    );
+    if (boss) {
+      mapCtx.strokeStyle = 'rgba(232, 106, 83, 0.82)';
+      mapCtx.lineWidth = 2;
+      mapCtx.beginPath();
+      mapCtx.ellipse(px, footY, cell * 0.31, cell * 0.11, 0, 0, Math.PI * 2);
+      mapCtx.stroke();
+    }
+    return true;
+  }
   const frame = getCombatCharacterFieldTemplateFrame(enemy.id, facing, 'idle');
   if (!frame) return false;
   const drawHeight = cell * 1.42 * frame.displayScale;
@@ -3720,6 +3793,20 @@ interactFieldButton.addEventListener('click', () => {
       fieldFeedback.textContent = `Entered ${getLevel(result.transition.destinationLevelId)?.name ?? result.transition.destinationLevelId}. The current story beat continues across this route.`;
     }
     return;
+  }
+  const pendingBeatEncounter = getBeatEncounterState(beat).pending;
+  if (pendingBeatEncounter) {
+    const enemyNear = (pendingBeatEncounter.enemies ?? []).some((enemy, enemyIndex) => {
+      const positions = enemy.positions ?? (enemy.position ? [enemy.position] : []);
+      return positions.some((pos, posIdx) => {
+        const coords = coordinatesOf(pos) ?? { x: level.width - 2 - enemyIndex - posIdx, y: Math.min(level.height - 2, 1 + enemyIndex + posIdx) };
+        return inInteractionRange(fieldPosition(), coords);
+      });
+    });
+    if (enemyNear) {
+      launchPlacedEncounter({ encounterId: pendingBeatEncounter.id, triggerId: 'field-confrontation' }, beat);
+      return;
+    }
   }
   fieldFeedback.textContent = 'No interaction is within the marked one-space range.';
 });

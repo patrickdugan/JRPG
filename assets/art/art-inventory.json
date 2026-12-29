@@ -1,15 +1,15 @@
 {
   "schema": "bbc-art-inventory/1",
-  "generatedDate": "2026-12-10",
+  "generatedDate": "2026-12-29",
   "totals": {
     "assetsSuites": 52,
     "assetsFiles": 1067,
     "assetsMediaFiles": 728,
     "assetsMb": 462.35,
-    "gameSuites": 37,
-    "gameFiles": 626,
-    "gameMediaFiles": 549,
-    "gameMb": 153.56
+    "gameSuites": 40,
+    "gameFiles": 632,
+    "gameMediaFiles": 552,
+    "gameMb": 154.38
   },
   "rosterKeystone": {
     "party": {
@@ -127,6 +127,34 @@
       },
       "sampleAssets": [
         "boss-combat-atlas.png (784x1280)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/boss-field-suite-v1",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 302486,
+      "mb": 0.29,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "boss-field-atlas-v1.png (768x800)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/boss-npc-portraits-v1",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 111614,
+      "mb": 0.11,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "boss-npc-portraits-v1.png (512x128)"
       ]
     },
     {
@@ -310,6 +338,20 @@
       },
       "sampleAssets": [
         "npc-field-atlas.png (512x96)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/npc-field-suite-v2",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 444518,
+      "mb": 0.42,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "npc-field-atlas-v2.png (768x1600)"
       ]
     },
     {

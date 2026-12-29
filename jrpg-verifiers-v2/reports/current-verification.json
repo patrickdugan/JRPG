@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "kind": "jrpg-verification-report",
-  "generatedAt": "2026-12-10T11:21:23.912Z",
+  "generatedAt": "2026-12-29T14:11:43.403Z",
   "environment": {
     "id": "jrpg-game-design-verifiers-v2",
     "directory": "C:\\Users\\patri\\JRPG\\jrpg-verifiers-v2"
@@ -613,7 +613,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 3650,
+        "words": 3679,
         "kinds": [
           "markdown",
           "source"
@@ -627,9 +627,9 @@
             "source"
           ],
           "exists": true,
-          "bytes": 3706,
-          "words": 424,
-          "sha256": "858b797b30fe32200db741a2f709a933208c975cc7ef89a0f46fcb09c5c26806",
+          "bytes": 3910,
+          "words": 453,
+          "sha256": "4507c75f533c92d5c9e05622d9f19a98905eb236062519a3af3accf18c0cf8a1",
           "errors": []
         },
         {
@@ -1347,7 +1347,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 17419,
+        "words": 17719,
         "kinds": [
           "markdown",
           "source"
@@ -1373,9 +1373,9 @@
             "source"
           ],
           "exists": true,
-          "bytes": 183187,
-          "words": 15964,
-          "sha256": "884542667f8f946102a5de7a16e20e07b56f7354f66cca881e583ff51480e58b",
+          "bytes": 186399,
+          "words": 16264,
+          "sha256": "fa945e868a3152461e93d0e28dd050bca9ca430adee59738beed3f6617af80d9",
           "errors": []
         }
       ],
