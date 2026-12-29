@@ -1,15 +1,15 @@
 {
   "schema": "bbc-art-inventory/1",
-  "generatedDate": "2026-12-29",
+  "generatedDate": "2026-12-30",
   "totals": {
     "assetsSuites": 52,
-    "assetsFiles": 1067,
+    "assetsFiles": 1060,
     "assetsMediaFiles": 728,
-    "assetsMb": 462.35,
-    "gameSuites": 40,
-    "gameFiles": 632,
-    "gameMediaFiles": 552,
-    "gameMb": 154.38
+    "assetsMb": 462.18,
+    "gameSuites": 43,
+    "gameFiles": 638,
+    "gameMediaFiles": 555,
+    "gameMb": 155.71
   },
   "rosterKeystone": {
     "party": {
@@ -133,7 +133,7 @@
       "suite": "game/assets/art/boss-field-suite-v1",
       "fileCount": 2,
       "mediaCount": 1,
-      "bytes": 302486,
+      "bytes": 302402,
       "mb": 0.29,
       "extensions": {
         ".json": 1,
@@ -147,7 +147,7 @@
       "suite": "game/assets/art/boss-npc-portraits-v1",
       "fileCount": 2,
       "mediaCount": 1,
-      "bytes": 111614,
+      "bytes": 111521,
       "mb": 0.11,
       "extensions": {
         ".json": 1,
@@ -238,6 +238,20 @@
       ]
     },
     {
+      "suite": "game/assets/art/field-prop-suite-v2",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 1016882,
+      "mb": 0.97,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "imperial-field-props-v2.png (768x1248)"
+      ]
+    },
+    {
       "suite": "game/assets/art/field-terrain-suite",
       "fileCount": 1,
       "mediaCount": 1,
@@ -248,6 +262,20 @@
       },
       "sampleAssets": [
         "field-terrain-atlas.png (80x64)"
+      ]
+    },
+    {
+      "suite": "game/assets/art/field-terrain-suite-v2",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 47294,
+      "mb": 0.05,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "imperial-field-terrain-v2.png (240x192)"
       ]
     },
     {
@@ -271,7 +299,7 @@
       "suite": "game/assets/art/hd-painted-v1",
       "fileCount": 274,
       "mediaCount": 267,
-      "bytes": 104856350,
+      "bytes": 104855944,
       "mb": 100.0,
       "extensions": {
         ".json": 5,
@@ -344,7 +372,7 @@
       "suite": "game/assets/art/npc-field-suite-v2",
       "fileCount": 2,
       "mediaCount": 1,
-      "bytes": 444518,
+      "bytes": 444374,
       "mb": 0.42,
       "extensions": {
         ".json": 1,
@@ -583,6 +611,20 @@
       ]
     },
     {
+      "suite": "game/assets/art/world-tileset-suite-v2",
+      "fileCount": 2,
+      "mediaCount": 1,
+      "bytes": 339203,
+      "mb": 0.32,
+      "extensions": {
+        ".json": 1,
+        ".png": 1
+      },
+      "sampleAssets": [
+        "imperial-topdown-tiles-v2.png (768x384)"
+      ]
+    },
+    {
       "suite": "game/assets/audio",
       "fileCount": 55,
       "mediaCount": 0,
@@ -683,17 +725,16 @@
     },
     {
       "suite": "assets/art/boss-animation-suite-v2",
-      "fileCount": 52,
+      "fileCount": 46,
       "mediaCount": 27,
-      "bytes": 6231895,
-      "mb": 5.94,
+      "bytes": 6095295,
+      "mb": 5.81,
       "extensions": {
         ".gif": 9,
         ".json": 11,
         ".md": 1,
         ".png": 18,
-        ".py": 7,
-        ".pyc": 6
+        ".py": 7
       },
       "sampleAssets": [
         "bell-warden-chiyo.png (4091x607)",
@@ -1005,7 +1046,7 @@
       "suite": "assets/art/hd-painted-boss-review-v1",
       "fileCount": 16,
       "mediaCount": 8,
-      "bytes": 20853365,
+      "bytes": 20853340,
       "mb": 19.89,
       "extensions": {
         ".json": 7,
@@ -1324,16 +1365,15 @@
     },
     {
       "suite": "assets/art/regional-battle-stages",
-      "fileCount": 25,
+      "fileCount": 24,
       "mediaCount": 20,
-      "bytes": 272655,
-      "mb": 0.26,
+      "bytes": 229259,
+      "mb": 0.22,
       "extensions": {
         ".json": 2,
         ".md": 1,
         ".png": 20,
-        ".py": 1,
-        ".pyc": 1
+        ".py": 1
       },
       "sampleAssets": [
         "c1-flooded-cedars-board-v01.png (384x224)",

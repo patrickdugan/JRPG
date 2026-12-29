@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
   "kind": "jrpg-verification-report",
-  "generatedAt": "2026-12-29T14:11:43.403Z",
+  "generatedAt": "2026-12-29T21:31:52.683Z",
   "environment": {
     "id": "jrpg-game-design-verifiers-v2",
-    "directory": "C:\\Users\\patri\\JRPG\\jrpg-verifiers-v2"
+    "directory": "C:\\Users\\patri\\JRPG-tiles-wt\\jrpg-verifiers-v2"
   },
   "dag": {
     "id": "holleman-jrpg-plan-v2",
@@ -47,7 +47,7 @@
   "project": {
     "id": "bells-black-chrysanthemum",
     "title": "Bells of the Black Chrysanthemum",
-    "root": "C:\\Users\\patri\\JRPG"
+    "root": "C:\\Users\\patri\\JRPG-tiles-wt"
   },
   "ok": false,
   "structurallyValid": true,
@@ -1347,7 +1347,7 @@
       },
       "metrics": {
         "artifacts": 2,
-        "words": 17719,
+        "words": 18057,
         "kinds": [
           "markdown",
           "source"
@@ -1373,9 +1373,9 @@
             "source"
           ],
           "exists": true,
-          "bytes": 186399,
-          "words": 16264,
-          "sha256": "fa945e868a3152461e93d0e28dd050bca9ca430adee59738beed3f6617af80d9",
+          "bytes": 191272,
+          "words": 16602,
+          "sha256": "5e7372e750059347a98d790b2645fee63fde626d0b2bb414c4958abe5eaf65aa",
           "errors": []
         }
       ],

@@ -84,6 +84,19 @@ import {
 } from './field-tileset-presentation.mjs';
 import { FIELD_PROP_ATLAS, fieldPropImageHasExpectedSize } from './field-prop-atlas.mjs';
 import { drawFieldPropDressing, resolveFieldPropDressing } from './field-prop-dressing.mjs';
+import {
+  IMPERIAL_FIELD_PROP_V2,
+  IMPERIAL_FIELD_TERRAIN_V2,
+  IMPERIAL_THEME_AMBIENCE,
+  IMPERIAL_WORLD_TILESET_V2,
+  canDrawImperialTileLayoutV2,
+  drawImperialPropDressingV2,
+  drawImperialTileLayoutV2,
+  imperialFieldPropsV2Ready,
+  imperialFieldTerrainV2Ready,
+  imperialLayoutPixelSizeV2,
+  imperialWorldTilesV2Ready,
+} from './imperial-tileset-v2.mjs';
 
 const OVERWORLD_STORAGE_KEY = 'bells.overworld.session.v1';
 const TILE_PX = 48;
@@ -257,11 +270,14 @@ const art = {
   bossNpcPortraits: loadAtlasImage(BOSS_NPC_PORTRAIT_ATLAS.url, null, bossNpcPortraitAtlasHasExpectedSize, () => renderDialogueBox()),
   worldTiles: loadAtlasImage(WORLD_TILESET_ATLASES.topDown.url, null, (im) => worldTilesetImageHasExpectedSize(im, 'topDown'), () => tileBaseCache.clear()),
   fieldTerrain: loadAtlasImage(FIELD_TERRAIN_ATLAS.url, null, fieldTerrainImageHasExpectedSize, () => tileBaseCache.clear()),
-  fieldProps: loadAtlasImage(FIELD_PROP_ATLAS.url, null, fieldPropImageHasExpectedSize, () => tileBaseCache.clear()),
+  fieldProps: loadAtlasImage(FIELD_PROP_ATLAS.url, null, fieldPropImageHasExpectedSize, () => { propDressingCache.clear(); tileBaseCache.clear(); }),
+  worldTilesV2: loadAtlasImage(IMPERIAL_WORLD_TILESET_V2.url, 'worldTilesV2State', imperialWorldTilesV2Ready, () => tileBaseCache.clear()),
+  fieldTerrainV2: loadAtlasImage(IMPERIAL_FIELD_TERRAIN_V2.url, 'fieldTerrainV2State', imperialFieldTerrainV2Ready, () => tileBaseCache.clear()),
+  fieldPropsV2: loadAtlasImage(IMPERIAL_FIELD_PROP_V2.url, 'fieldPropsV2State', imperialFieldPropsV2Ready, () => { propDressingCache.clear(); tileBaseCache.clear(); }),
 };
 
 function getMapPropDressing(map) {
-  if (!art.fieldProps.ready) return null;
+  if (!art.fieldPropsV2.ready && !art.fieldProps.ready) return null;
   if (propDressingCache.has(map.id)) return propDressingCache.get(map.id);
   let dressing = null;
   try {
@@ -274,14 +290,28 @@ function getMapPropDressing(map) {
   return dressing;
 }
 
-function getMapTileBase(map, dressedCells) {
-  if (!art.worldTiles.ready) return null;
-  const cacheKey = `${map.id}|${art.fieldTerrain.ready}|${dressedCells?.size ?? 0}`;
+function getMapTileBase(map, propDressing) {
+  const dressedCells = propDressing?.dressedCells;
+  const useV2 = art.worldTilesV2.ready;
+  if (!useV2 && !art.worldTiles.ready) return null;
+  const cacheKey = `${map.id}|v2:${useV2}|t2:${art.fieldTerrainV2.ready}|t1:${art.fieldTerrain.ready}|p:${dressedCells?.size ?? 0}`;
   if (tileBaseCache.has(cacheKey)) return tileBaseCache.get(cacheKey);
   let base = null;
   try {
     const layout = resolveFieldTileLayout(map, { dressedCells });
-    if (canDrawFieldTileLayout(layout, art.worldTiles.img)) {
+    if (useV2 && canDrawImperialTileLayoutV2(layout, art.worldTilesV2.img)) {
+      const sz = imperialLayoutPixelSizeV2(layout);
+      const off = document.createElement('canvas');
+      off.width = sz.width;
+      off.height = sz.height;
+      const octx = off.getContext('2d');
+      octx.imageSmoothingEnabled = false;
+      drawImperialTileLayoutV2(octx, layout, {
+        worldTopDownV2: art.worldTilesV2.img,
+        fieldTerrainV2: art.fieldTerrainV2.ready ? art.fieldTerrainV2.img : null,
+      }, { propDressing });
+      base = off;
+    } else if (canDrawFieldTileLayout(layout, art.worldTiles.img)) {
       const sz = fieldTileLayoutPixelSize(layout);
       const off = document.createElement('canvas');
       off.width = sz.width;
@@ -340,26 +370,55 @@ function renderSpriteFromSheet(img, frame, px, py, scaleH, pivotRatioY, shadowCo
   return footY;
 }
 
-function drawWeatherAndLighting(map, now) {
-  // Warm flickering lantern glow pools
+function drawWeatherAndLighting(map, now, propDressing = null) {
+  const ambience = IMPERIAL_THEME_AMBIENCE[map.themeId] ?? IMPERIAL_THEME_AMBIENCE['takamine-rain-village'];
+
+  // Collect all warm lantern sources: map lanterns + placed stone/lacquer lantern props + dry-lantern terrain
+  const lanternCoords = new Map();
   for (const key of map.lanterns) {
     const [lx, ly] = key.split(',').map(Number);
-    const px = lx * TILE_PX + TILE_PX / 2;
-    const py = ly * TILE_PX + TILE_PX / 2;
-    const pulse = 0.88 + 0.12 * Math.sin(now / 260 + lx * 1.7 + ly);
-    const rad = TILE_PX * 1.85 * pulse;
-    const grad = ctx.createRadialGradient(px, py, 4, px, py, rad);
-    grad.addColorStop(0, 'rgba(248, 206, 118, 0.30)');
-    grad.addColorStop(0.55, 'rgba(228, 166, 76, 0.10)');
-    grad.addColorStop(1, 'rgba(228, 166, 76, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+    lanternCoords.set(key, { x: lx * TILE_PX + TILE_PX / 2, y: ly * TILE_PX + TILE_PX / 2, radius: 1.95 });
   }
+  for (const t of map.terrain) {
+    if (t.tag === 'dry-lantern' && !lanternCoords.has(t.at)) {
+      const [lx, ly] = t.at.split(',').map(Number);
+      lanternCoords.set(t.at, { x: lx * TILE_PX + TILE_PX / 2, y: ly * TILE_PX + TILE_PX * 0.42, radius: 1.75 });
+    }
+  }
+  if (propDressing?.placements?.length) {
+    for (const p of propDressing.placements) {
+      if (p.frameId.endsWith(':stone-lantern') || p.frameId === 'tall:lacquer-lantern') {
+        const key = `${p.x},${p.y}`;
+        if (!lanternCoords.has(key)) {
+          lanternCoords.set(key, {
+            x: (p.x + p.widthCells * 0.5) * TILE_PX,
+            y: (p.y + (p.heightCells > 1 ? 0.55 : 0.42)) * TILE_PX,
+            radius: p.heightCells > 1 ? 2.15 : 1.7,
+          });
+        }
+      }
+    }
+  }
+
+  // Warm flickering amber lantern glow pools (matching bells-takamine-keyframe-v1 wet stone bounce)
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const src of lanternCoords.values()) {
+    const pulse = 0.90 + 0.10 * Math.sin(now / 260 + src.x * 0.04 + src.y * 0.03);
+    const rad = TILE_PX * src.radius * pulse;
+    const grad = ctx.createRadialGradient(src.x, src.y, 3, src.x, src.y, rad);
+    grad.addColorStop(0, 'rgba(255, 212, 118, 0.28)');
+    grad.addColorStop(0.45, 'rgba(232, 158, 66, 0.12)');
+    grad.addColorStop(1, 'rgba(228, 146, 56, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(src.x - rad, src.y - rad, rad * 2, rad * 2);
+  }
+  ctx.restore();
 
   const w = map.weather;
   if (w === 'rain' || w === 'heavy-rain') {
-    const count = w === 'heavy-rain' ? 95 : 58;
-    ctx.strokeStyle = w === 'heavy-rain' ? 'rgba(172, 214, 255, 0.34)' : 'rgba(166, 206, 246, 0.22)';
+    const count = w === 'heavy-rain' ? 96 : 60;
+    ctx.strokeStyle = w === 'heavy-rain' ? 'rgba(176, 216, 255, 0.34)' : 'rgba(170, 208, 248, 0.23)';
     ctx.lineWidth = 1;
     for (let i = 0; i < count; i += 1) {
       const rx = (i * 89 + now * 0.11) % canvas.width;
@@ -369,41 +428,65 @@ function drawWeatherAndLighting(map, now) {
       ctx.lineTo(rx - 6, ry + 15);
       ctx.stroke();
     }
+    // Crisp pixel raindrop splash rings popping across wet flagstones (Chrono Trigger / headline rain feel)
+    const splashCount = w === 'heavy-rain' ? 22 : 13;
+    for (let i = 0; i < splashCount; i += 1) {
+      const phase = ((now / 420) + i * 0.37) % 1;
+      const sx = ((i * 197 + Math.floor((now / 420) + i * 0.37) * 71) % (canvas.width - 32)) + 16;
+      const sy = ((i * 131 + Math.floor((now / 420) + i * 0.37) * 43) % (canvas.height - 32)) + 16;
+      const rx = 2 + phase * 6;
+      const ry = 1 + phase * 2.5;
+      ctx.strokeStyle = `rgba(196, 230, 255, ${(1 - phase) * 0.42})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   } else if (w === 'sea-fog') {
     for (let i = 0; i < 6; i += 1) {
       const fx = ((i * 230 + now * 0.018) % (canvas.width + 260)) - 130;
       const fy = 70 + i * 86;
       const g = ctx.createRadialGradient(fx, fy, 12, fx, fy, 170);
-      g.addColorStop(0, 'rgba(182, 218, 224, 0.16)');
+      g.addColorStop(0, 'rgba(182, 218, 224, 0.15)');
       g.addColorStop(1, 'rgba(182, 218, 224, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(fx - 170, fy - 170, 340, 340);
     }
   } else if (w === 'ash' || w === 'embers') {
     const ember = w === 'embers';
-    for (let i = 0; i < 48; i += 1) {
-      const ex = (i * 73 + now * (ember ? 0.03 : 0.02)) % canvas.width;
+    for (let i = 0; i < 52; i += 1) {
+      const ex = (i * 73 + now * (ember ? 0.032 : 0.02)) % canvas.width;
       const ey = canvas.height - ((i * 61 + now * (ember ? 0.055 : 0.025)) % canvas.height);
       ctx.fillStyle = ember
-        ? `rgba(248, ${120 + (i % 80)}, 56, ${0.42 + 0.35 * Math.sin(now / 180 + i)})`
-        : 'rgba(216, 208, 204, 0.28)';
-      ctx.fillRect(ex, ey, ember ? 3 : 2, ember ? 3 : 2);
+        ? `rgba(252, ${124 + (i % 80)}, 54, ${0.44 + 0.36 * Math.sin(now / 180 + i)})`
+        : 'rgba(218, 212, 208, 0.28)';
+      ctx.fillRect(Math.round(ex), Math.round(ey), ember ? 3 : 2, ember ? 3 : 2);
     }
   } else if (w === 'starlight') {
-    for (let i = 0; i < 42; i += 1) {
+    for (let i = 0; i < 44; i += 1) {
       const sx = (i * 97) % canvas.width;
       const sy = (i * 43) % (canvas.height * 0.65);
       const a = 0.22 + 0.38 * Math.abs(Math.sin(now / 520 + i));
-      ctx.fillStyle = `rgba(214, 194, 255, ${a})`;
+      ctx.fillStyle = `rgba(218, 196, 255, ${a})`;
       ctx.fillRect(sx, sy, 2, 2);
     }
   } else if (w === 'dawn') {
     const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    g.addColorStop(0, 'rgba(248, 214, 146, 0.12)');
+    g.addColorStop(0, 'rgba(248, 214, 146, 0.14)');
     g.addColorStop(1, 'rgba(116, 174, 152, 0.06)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
+
+  // Subtle Suikoden/Chrono Trigger diorama edge vignette for atmospheric framing
+  const vig = ctx.createRadialGradient(
+    canvas.width * 0.5, canvas.height * 0.5, canvas.width * 0.34,
+    canvas.width * 0.5, canvas.height * 0.5, canvas.width * 0.66,
+  );
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vig.addColorStop(1, ambience.vignette);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function drawOverworld(now) {
@@ -414,9 +497,9 @@ function drawOverworld(now) {
   ctx.fillStyle = map.palette?.shadow ?? '#090c16';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // 1. Tilemap base + prop dressing
+  // 1. Native 48x48 Imperial Pixel Tilemap base + prop dressing (with automatic v1 fallback)
   const propDressing = getMapPropDressing(map);
-  const tileBase = getMapTileBase(map, propDressing?.dressedCells);
+  const tileBase = getMapTileBase(map, propDressing);
   if (tileBase) {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(tileBase, 0, 0, tileBase.width, tileBase.height, 0, 0, canvas.width, canvas.height);
@@ -432,71 +515,109 @@ function drawOverworld(now) {
       }
     }
   }
-  if (propDressing && art.fieldProps.ready) {
-    drawFieldPropDressing(ctx, art.fieldProps.img, propDressing, 0, 0, TILE_PX);
+  if (propDressing) {
+    if (art.fieldPropsV2.ready) {
+      drawImperialPropDressingV2(ctx, art.fieldPropsV2.img, propDressing, 0, 0, TILE_PX);
+    } else if (art.fieldProps.ready) {
+      drawFieldPropDressing(ctx, art.fieldProps.img, propDressing, 0, 0, TILE_PX);
+    }
   }
 
-  // Subtle terrain animations (water ripples, furnace underlight)
+  // Animated water caustics, lantern reflections, furnace glow, and bell-node pulses
+  const ambience = IMPERIAL_THEME_AMBIENCE[map.themeId] ?? IMPERIAL_THEME_AMBIENCE['takamine-rain-village'];
   for (const t of map.terrain) {
     const [tx, ty] = t.at.split(',').map(Number);
     const px = tx * TILE_PX;
     const py = ty * TILE_PX;
-    if (t.tag === 'water' || t.tag === 'flowing-water' || t.tag === 'storm-water') {
-      const wave = Math.sin(now / 360 + tx * 1.4 + ty) * 2.5;
-      ctx.strokeStyle = t.tag === 'storm-water' ? 'rgba(246, 232, 138, 0.55)' : 'rgba(176, 232, 250, 0.40)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(px + 8, py + TILE_PX / 2 + wave);
-      ctx.lineTo(px + TILE_PX - 8, py + TILE_PX / 2 - wave);
-      ctx.stroke();
-    } else if (t.tag === 'furnace-grate') {
-      const a = 0.18 + 0.14 * Math.sin(now / 240 + tx);
-      ctx.fillStyle = `rgba(255, 132, 54, ${a})`;
+    if (t.tag === 'water' || t.tag === 'flowing-water' || t.tag === 'storm-water' || t.tag === 'shallow-puddle') {
+      const shimmer = Math.sin(now / 360 + tx * 1.4 + ty * 0.9);
+      const shift = Math.round(shimmer * 4);
+      ctx.fillStyle = t.tag === 'storm-water'
+        ? `rgba(252, 232, 128, ${0.26 + 0.16 * Math.abs(shimmer)})`
+        : ambience.waterHighlight;
+      ctx.fillRect(px + 9 + shift, py + 15, 14, 2);
+      ctx.fillRect(px + 22 - shift, py + 31, 16, 2);
+      if (t.tag === 'water' || t.tag === 'flowing-water') {
+        ctx.fillStyle = `rgba(248, 206, 118, ${0.14 + 0.10 * Math.sin(now / 480 + tx)})`;
+        ctx.fillRect(px + 14 - Math.round(shift * 0.5), py + 23, 18, 2);
+      }
+    } else if (t.tag === 'furnace-grate' || t.tag === 'ember-ash') {
+      const a = 0.16 + 0.16 * Math.sin(now / 230 + tx * 1.1 + ty);
+      ctx.fillStyle = `rgba(255, 134, 48, ${a})`;
       ctx.fillRect(px + 6, py + 6, TILE_PX - 12, TILE_PX - 12);
+    } else if (t.tag === 'bell-node' || t.tag === 'umbral-ash') {
+      const a = 0.12 + 0.14 * Math.sin(now / 340 + tx + ty);
+      ctx.fillStyle = `rgba(186, 138, 255, ${a})`;
+      ctx.beginPath();
+      ctx.arc(px + TILE_PX / 2, py + TILE_PX / 2, 13, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
-  // 2. Exit thresholds
+  // 2. Exit thresholds (ornate 1622 Japanese gilded-stone portal beacon — harmonious with pixel architecture)
   for (const exit of map.exits) {
     const [ex, ey] = exit.at.split(',').map(Number);
     const px = ex * TILE_PX + TILE_PX / 2;
     const py = ey * TILE_PX + TILE_PX / 2;
     const unlocked = isOverworldExitUnlocked(session, exit, storyworldState);
-    const pulse = 0.65 + 0.35 * Math.sin(now / 320);
+    const pulse = 0.70 + 0.30 * Math.sin(now / 340);
+    const bob = Math.sin(now / 380) * 2;
     ctx.save();
-    ctx.strokeStyle = unlocked ? `rgba(108, 224, 214, ${pulse})` : 'rgba(226, 174, 96, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(ex * TILE_PX + 6, ey * TILE_PX + 6, TILE_PX - 12, TILE_PX - 12);
-    ctx.fillStyle = unlocked ? `rgba(108, 224, 214, ${0.22 * pulse})` : 'rgba(226, 174, 96, 0.10)';
-    ctx.fillRect(ex * TILE_PX + 8, ey * TILE_PX + 8, TILE_PX - 16, TILE_PX - 16);
-    ctx.fillStyle = unlocked ? '#b8fff6' : '#e4c67a';
-    ctx.font = 'bold 11px "Segoe UI", sans-serif';
+    // Soft ground lantern aura over carved stone threshold
+    const aura = ctx.createRadialGradient(px, py, 3, px, py, TILE_PX * 0.54);
+    aura.addColorStop(0, unlocked ? `rgba(146, 226, 206, ${0.28 * pulse})` : `rgba(226, 178, 92, ${0.20 * pulse})`);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(ex * TILE_PX - 4, ey * TILE_PX - 4, TILE_PX + 8, TILE_PX + 8);
+    // Compact Edo lacquer-and-gold plaque ribbon hovering gently above the stone steps
+    const pw = unlocked ? 36 : 40;
+    const ph = 15;
+    const rx = Math.round(px - pw / 2);
+    const ry = Math.round(py - ph / 2 - 2 + bob);
+    ctx.fillStyle = unlocked ? 'rgba(14, 24, 30, 0.88)' : 'rgba(28, 20, 14, 0.86)';
+    ctx.strokeStyle = unlocked ? `rgba(218, 192, 118, ${0.85 * pulse})` : 'rgba(196, 148, 76, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, pw, ph, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = unlocked ? '#dff8ee' : '#e8c882';
+    ctx.font = 'bold 9px Georgia, "Times New Roman", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(unlocked ? 'EXIT' : 'LOCK', px, py);
+    ctx.fillText(unlocked ? 'GATE' : 'SEALED', px, ry + ph / 2 + 0.5);
     ctx.restore();
   }
 
-  // 3. Interactables glints (unconsumed)
+  // 3. Interactables glints (warm Edo spirit/lantern sparkle mote)
   const consumedSet = new Set(session.consumedInteractables[map.id] ?? []);
   for (const item of map.interactables) {
     const [ix, iy] = item.at.split(',').map(Number);
     const px = ix * TILE_PX + TILE_PX / 2;
     const py = iy * TILE_PX + TILE_PX / 2;
     const done = consumedSet.has(item.id);
-    const pulse = 0.65 + 0.35 * Math.sin(now / 260 + ix);
+    const pulse = 0.68 + 0.32 * Math.sin(now / 260 + ix);
+    const bob = Math.sin(now / 320 + iy) * 1.8;
     ctx.save();
-    ctx.fillStyle = done ? 'rgba(130, 190, 152, 0.35)' : `rgba(244, 206, 118, ${0.78 * pulse})`;
+    if (!done) {
+      const glow = ctx.createRadialGradient(px, py + bob, 1, px, py + bob, 14);
+      glow.addColorStop(0, `rgba(255, 224, 134, ${0.55 * pulse})`);
+      glow.addColorStop(1, 'rgba(255, 200, 96, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(px - 14, py + bob - 14, 28, 28);
+    }
+    ctx.fillStyle = done ? 'rgba(130, 190, 152, 0.42)' : `rgba(255, 232, 154, ${0.92 * pulse})`;
     ctx.beginPath();
-    ctx.moveTo(px, py - 8);
-    ctx.lineTo(px + 8, py);
-    ctx.lineTo(px, py + 8);
-    ctx.lineTo(px - 8, py);
+    ctx.moveTo(px, py + bob - 6);
+    ctx.lineTo(px + 2.4, py + bob - 2.4);
+    ctx.lineTo(px + 6, py + bob);
+    ctx.lineTo(px + 2.4, py + bob + 2.4);
+    ctx.lineTo(px, py + bob + 6);
+    ctx.lineTo(px - 2.4, py + bob + 2.4);
+    ctx.lineTo(px - 6, py + bob);
+    ctx.lineTo(px - 2.4, py + bob - 2.4);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#fff2c2';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -687,7 +808,7 @@ function drawOverworld(now) {
   for (const item of drawList) item.draw();
 
   // 6. Atmospheric Weather & Lighting
-  drawWeatherAndLighting(map, now);
+  drawWeatherAndLighting(map, now, propDressing);
 }
 
 /* -------------------------------------------------------------------------- */

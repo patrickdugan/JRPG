@@ -1,8 +1,9 @@
 # 2D Top-Down Maps, Complete Character Pixel Sprites & Interactive Campaign Atlas
 
-**Updated:** 2026-12-29  
+**Updated:** 2026-12-30  
 **Playable Runtime Entry:** [`game/overworld.html`](../game/overworld.html) (also linked from [`game/index.html`](../game/index.html) and [`game/campaign.html`](../game/campaign.html))  
 **Authoritative Topology Module:** [`game/content/campaign-atlas.mjs`](../game/content/campaign-atlas.mjs)  
+**Imperial 48x48 Pixel Tileset Module:** [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs)  
 **Roaming Dialogue Module:** [`game/content/roaming-dialogues.mjs`](../game/content/roaming-dialogues.mjs)  
 **Deterministic Overworld Simulation:** [`game/overworld-runtime.mjs`](../game/overworld-runtime.mjs)
 
@@ -39,6 +40,21 @@ Every actor visible on the 2D top-down roaming canvas now renders with crisp Pla
 
 - **Packer & QA Pipeline:** [`game/tools/pack-topdown-pixel-sprites.py`](../game/tools/pack-topdown-pixel-sprites.py) performs white-backdrop flood-fill matting, valley splitting across multi-pose turnaround sheets, seamless lower-leg stride / gesture animation synthesis, and deterministic SHA-256 manifest emission.
 - **Backward Compatibility:** Legacy `game/assets/art/npc-field-suite/npc-field-atlas.png` remains byte-identical to preserve all existing contract tests; [`game/campaign.js`](../game/campaign.js) upgrades live rendering to prefer `npc-field-atlas-v2.png` and `boss-field-atlas-v1.png` with automatic fallback.
+
+---
+
+## 2B. 48x48 Suikoden II / Chrono Trigger Imperial Pixel Tileset Suite v2
+
+All 8 regional tileset themes, all 216 architectural & prop frames, and all 19 terrain overlays are upgraded from legacy `16x16` cells to **native `48x48` 32-bit pixel art (`3x` per axis = `9x` pixel density)** matching the rich Japanese imperial aesthetic of the headline keyframes (`bells-takamine-keyframe-v1.png`, `world-story-july-source-v1.png`):
+
+| v2 Atlas Suite | Dimensions & Layout | Coverage | SHA-256 Prefix | Runtime Module & Manifest |
+| --- | --- | --- | --- | --- |
+| **Imperial Top-Down Tileset v2** | `768x384` (`16x8` of `48x48` RGBA) | All **8 regional themes** (`takamine-rain-village`, `hoshigawa-river-ward`, `sodegaura-relay-road`, `kagura-ash-pass`, `kurohana-black-castle`, `hidden-archive-chapel`, `oni-forge`, `black-bell-engine`) × 16 roles with 2D illumination equalization, toroidal seamless welding, soft RGBA directional cast-shadow borders, and carved stone thresholds | `ebbbc042235b63ae` | [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs) · [`manifest.json`](../game/assets/art/world-tileset-suite-v2/manifest.json) |
+| **Imperial Field Props & Architecture v2** | `768x1248` (`16x26` of `48x48` RGBA) | All **216** building strips (`strip1`, `strip2`), perimeter walls, side-winged `block-3x2` halls, `block-3x3` regional landmarks (Takamine Sanmon gatehouse, Hoshigawa machiya, Sodegaura hatago inn, Kagura basalt guardhouse, Kurohana gilded imperial keep, mossy coastal chapel, Oni Forge foundry, Black Bell celestial dome), 32 isolated Edo props, and 8 tall `48x96` landmarks | `c350802d7d5dd391` | [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs) · [`manifest.json`](../game/assets/art/field-prop-suite-v2/manifest.json) |
+| **Imperial Field Terrain Overlays v2** | `240x192` (`5x4` of `48x48` RGBA) | All **19** authored terrain tags (`wet-stone`, `shallow-puddle`, `paper-litter`, `cracked-board`, `water`, `storm-water`, `cold-pool`, `ash-field`, `ember-ash`, `umbral-ash`, `bell-node`, `furnace-grate`, `legal-seal`, `flowing-water`, `high-gallery`, `archive-floor`, `dry-lantern`, etc.) | `54a680291fc9c588` | [`game/imperial-tileset-v2.mjs`](../game/imperial-tileset-v2.mjs) · [`manifest.json`](../game/assets/art/field-terrain-suite-v2/manifest.json) |
+
+- **Compiler Pipeline:** [`game/tools/build-imperial-tileset-v2.py`](../game/tools/build-imperial-tileset-v2.py) performs white-backdrop flood-fill matting, low-frequency 2D illumination equalization + cross-variant mean harmonization (eliminating floor checkerboard seams across large courtyards), toroidal seamless blending, 32-bit palette quantization, and SHA-256 manifest emission.
+- **Atmospheric Compositor (`overworld.js` & `campaign.js`):** Renders native `1:1` (`48x48`) tilemaps with directional south-east building cast shadows, warm amber shoji light spill onto rain-slicked flagstones, animated water caustics & raindrop splash rings, flickering lantern halos across all placed stone/lacquer lanterns, gilded Edo `GATE` threshold plaques, and full fallback to byte-identical legacy v1 atlases.
 
 ---
 

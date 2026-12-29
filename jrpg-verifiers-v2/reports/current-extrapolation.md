@@ -1,6 +1,6 @@
 # Extrapolation queue: Bells of the Black Chrysanthemum
 
-Generated from the template DAG on 2026-12-29T14:11:44.561Z. Work in listed order; blocked tasks consume only verified upstream evidence.
+Generated from the template DAG on 2026-12-29T21:31:53.889Z. Work in listed order; blocked tasks consume only verified upstream evidence.
 
 ## 1. Final playtests (qa.final-playtests)
 
