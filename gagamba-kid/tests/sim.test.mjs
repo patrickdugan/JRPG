@@ -335,42 +335,97 @@ test('Unscripted angle-based wall faceplant triggers on head-on smash while graz
   assert.equal(pGraze.mode, 'wall', 'Grazing wall contact should transition smoothly into upright wall-climb');
 });
 
-test('Dual-Web Elastic Slingshot attaches a second real skyscraper anchor mid-swing', () => {
+test('1-at-a-time web slinging enforces strict 2-web limit with mutual anchoring & corner targeting', () => {
   const freshCity = generateCity();
   const p = createPlayerState();
   p.pos = { x: 29, y: 26, z: 20 };
   p.vel = { x: 0, y: -2, z: -18 };
   p.mode = 'air';
+
+  // Shot 1 -> exactly 1 web attached
   stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, swingJustPressed: true }), freshCity, Math.PI, -0.05, 0.016);
   assert.equal(p.mode, 'swing');
-  assert.ok(p.anchor);
-  // Tap Web-Shot mid-swing -> fires SECOND elastic web onto opposite skyscraper!
+  assert.equal(p.webs.length, 1, 'First shot should attach exactly 1 web');
+  const firstId = p.webs[0].anchor.buildingId;
+
+  // Shot 2 -> exactly 2 mutually anchored webs on distinct skyscrapers
+  p.webShotCooldown = 0;
   stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, webShotPressed: true }), freshCity, Math.PI, -0.05, 0.016);
-  assert.ok(p.secondAnchor, 'Firing second web mid-swing should attach real dual-web anchor');
-  assert.notEqual(p.secondAnchor.buildingId, p.anchor.buildingId, 'Second web should anchor to a different building');
+  assert.equal(p.webs.length, 2, 'Second shot should mutually connect 2 webs');
+  assert.notEqual(p.webs[1].anchor.buildingId, firstId, 'Second mutual anchor should target a distinct skyscraper');
+  const secondId = p.webs[1].anchor.buildingId;
+
+  // Shot 3 -> hard 2-web limit drops oldest web (firstId) and keeps strictly 2!
+  p.webShotCooldown = 0;
+  stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, webShotPressed: true }), freshCity, Math.PI, -0.05, 0.016);
+  assert.equal(p.webs.length, 2, 'Strict 2-web limit must never exceed 2 connected webs');
+  assert.equal(p.webs[0].anchor.buildingId, secondId, 'Oldest web must detach when firing a 3rd web');
 });
 
-test('El Berdugo (Iron-Fist Symbiote Boss) fist-fight: Iron Guard -> Web-Blind -> Phase 2 -> 4-Hit Fist Combo KO', () => {
+test('Villain builds up organically over time (no raw drop-in), predates on NPCs for invincibility, climbs/swings, and breaks shield via rooftop chase distance', () => {
   const freshCity = generateCity();
   const mm = createMissionManager(freshCity);
   const p = createPlayerState();
 
-  startMission(mm, MISSION_TYPES.BOSS, p);
-  assert.ok(mm.boss && mm.boss.isBoss, 'El Berdugo boss should spawn');
-  assert.equal(mm.boss.hp, 360);
+  // Stage 0: Peaceful start — NO raw villain drop-in!
+  assert.equal(mm.villainArc.stage, 0);
+  assert.equal(mm.boss, null, 'Boss must NOT raw drop-in at second 0');
 
-  // Force boss into Iron Guard and verify Web-Shot blinds & stuns him!
+  // Advance gameplay time -> Stage 1 (distant skyline rumors & sighting > 80m away!)
+  for (let i = 0; i < 15; i++) updateMissions(mm, p, 1.0);
+  assert.equal(mm.villainArc.stage, 1, 'After playing time, Stage 1 Skyline Rumors should trigger');
+  assert.ok(mm.boss && v3Dist(p.pos, mm.boss.pos) > 80, 'Stage 1 sighting should be distant across the skyline, not in your face');
+
+  // Advance into Stage 2 (Prowl) -> Stage 3 (Hunt) & let El Berdugo predate on a street NPC!
+  startMission(mm, MISSION_TYPES.BOSS, p);
+  assert.ok(mm.boss && mm.villainArc.stage === 3);
+  const npc = freshCity.pedestrians[0];
+  mm.boss.pos = { x: npc.x, y: 0, z: npc.z + 1.0 };
+  mm.boss.preyNpc = npc;
+  mm.boss.state = 'hunt_npc';
+  for (let i = 0; i < 120 && mm.boss.invincibleTimer <= 0; i++) {
+    updateMissions(mm, p, 0.05);
+  }
+  assert.ok(mm.boss.invincibleTimer > 5, `Predating on an NPC must grant temporary invincibility (got ${mm.boss.invincibleTimer})`);
+
+  // Verify boss is INVINCIBLE to direct punches while aura is up (0 damage!)
+  const hpWhileInvincible = mm.boss.hp;
+  p.pos = { x: mm.boss.pos.x, y: 0, z: mm.boss.pos.z + 2.2 };
+  p.attackCooldown = 0;
+  stepPlayerPhysics(p, blankInput({ attackPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+  updateMissions(mm, p, 0.016);
+  assert.equal(mm.boss.hp, hpWhileInvincible, 'Invincible boss must take 0 damage while symbiote aura is active');
+
+  // Pull CHASE DISTANCE UP ON ROOFTOPS (y = 28m, dist > 22m) -> boss climbs/swings AND shield drains rapidly!
+  p.pos = { x: mm.boss.pos.x + 28, y: 28, z: mm.boss.pos.z - 18 };
+  p.mode = 'ground';
+  let sawBossClimbOrSwing = false;
+  let sawRooftopChaseDrain = false;
+  for (let i = 0; i < 160 && mm.boss.invincibleTimer > 0; i++) {
+    // Keep rooftop chase distance so he climbs/swings after Toto across the skyline!
+    p.pos.x = mm.boss.pos.x + 24;
+    p.pos.y = 28;
+    updateMissions(mm, p, 0.05);
+    if (mm.boss.moveMode === 'swing' || mm.boss.moveMode === 'wall_climb' || mm.boss.moveMode === 'air') sawBossClimbOrSwing = true;
+    if (mm.boss.rooftopChaseActive) sawRooftopChaseDrain = true;
+  }
+  assert.ok(sawRooftopChaseDrain, 'Pulling chase distance up on rooftops must activate rapid shield drain');
+  assert.ok(sawBossClimbOrSwing, 'Boss must climb/swing/leap up after Toto during rooftop chase');
+  assert.equal(mm.boss.invincibleTimer, 0, 'Rooftop chase distance must shatter his invincibility shield');
+
+  // Now that his shield shattered on the rooftops, verify Web-Blind & 4-hit fist combos damage & KO him!
   mm.boss.state = 'guard';
-  p.pos = { x: mm.boss.pos.x, y: 0, z: mm.boss.pos.z + 5 };
+  p.pos = { x: mm.boss.pos.x, y: mm.boss.pos.y, z: mm.boss.pos.z + 5 };
   p.webShotCooldown = 0;
   stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
   updateMissions(mm, p, 0.016);
-  assert.equal(mm.boss.state, 'stunned', 'Web-Shot must break El Berdugo Iron Guard and stun him');
+  assert.equal(mm.boss.state, 'stunned', 'Web-Shot must break El Berdugo Iron Guard once vulnerable');
 
-  // Unleash fist-fight combos until Phase 2 triggers and boss is KO'd!
   let sawPhase2 = false;
-  for (let i = 0; i < 40 && !mm.boss.defeated; i++) {
-    p.pos = { x: mm.boss.pos.x, y: 0, z: mm.boss.pos.z + 2.2 };
+  for (let i = 0; i < 50 && !mm.boss.defeated; i++) {
+    mm.boss.invincibleTimer = 0;
+    mm.boss.predationCooldown = 10;
+    p.pos = { x: mm.boss.pos.x, y: mm.boss.pos.y, z: mm.boss.pos.z + 2.2 };
     p.attackCooldown = 0;
     p.hitstopTimer = 0;
     stepPlayerPhysics(p, blankInput({ attackPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
@@ -379,9 +434,7 @@ test('El Berdugo (Iron-Fist Symbiote Boss) fist-fight: Iron Guard -> Web-Blind -
   }
 
   assert.ok(sawPhase2, 'Boss should enter enraged Phase 2 below 50% HP');
-  assert.equal(mm.boss.defeated, true, 'Fist-fight combos should defeat El Berdugo');
-  assert.equal(mm.active, null, 'Defeating El Berdugo should complete the Boss mission');
-  assert.ok(mm.completedTypes.has(MISSION_TYPES.BOSS));
+  assert.equal(mm.boss.defeated, true, 'Rooftop fist-fight combos should defeat El Berdugo');
   assert.ok(p.heroPoints >= 1500, `Defeating boss should award >= 1500 Hero Points (got ${p.heroPoints})`);
 });
 

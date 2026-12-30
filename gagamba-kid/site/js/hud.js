@@ -50,6 +50,9 @@ export class HUD {
       bossName: document.getElementById('boss-name'),
       bossFill: document.getElementById('boss-fill'),
       bossStatus: document.getElementById('boss-status'),
+      bossShieldWrap: document.getElementById('boss-shield-wrap'),
+      bossShieldFill: document.getElementById('boss-shield-fill'),
+      bossShieldLabel: document.getElementById('boss-shield-label'),
       minimap: document.getElementById('minimap-canvas'),
     };
     this.mapCtx = this.el.minimap.getContext('2d');
@@ -157,12 +160,10 @@ export class HUD {
       badgeText = 'CAR CATCH!!';
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'swing') {
-      if (player.secondAnchor && player.secondWebTimer > 0) {
-        badgeText = 'DUAL-WEB ELASTIC!';
+      if (player.webs && player.webs.length >= 2) {
+        badgeText = 'MUTUAL WEBS 2/2';
       } else {
-        badgeText = player.conveyorChain > 1
-          ? `ELASTIC CHAIN x${player.conveyorChain}`
-          : (player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING');
+        badgeText = player.swingBoostCooldown <= 0 ? 'WEB 1/2 • BOOST READY' : 'WEB 1/2';
       }
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'wall') {
@@ -210,16 +211,41 @@ export class HUD {
       this.el.missionBar.classList.add('hidden');
     }
 
-    // Active Boss Health Bar (El Berdugo — Iron-Fist Symbiote!)
+    // Active Boss Health Bar + NPC Predation Invincibility Shield / Rooftop Chase Counterplay Bar!
     if (this.el.bossBarWrap) {
-      const b = missions.boss && !missions.boss.defeated ? missions.boss : null;
+      const b = missions.boss && !missions.boss.defeated && missions.villainArc.stage >= 2 ? missions.boss : null;
       this.el.bossBarWrap.classList.toggle('hidden', !b);
       if (b) {
         this.el.bossName.textContent = b.phase === 2 ? 'EL BERDUGO — ENRAGED PHASE 2!' : b.name;
         this.el.bossFill.style.width = `${clamp((b.hp / b.maxHp) * 100, 0, 100)}%`;
-        this.el.bossStatus.textContent = b.state === 'guard'
-          ? 'IRON GUARD — SHOOT WEB [K] TO BLIND!'
-          : (b.stunTimer > 0 ? 'STUNNED — UNLEASH FIST COMBOS [J]!' : `${Math.ceil(b.hp)}/${b.maxHp}`);
+        if (b.invincibleTimer > 0) {
+          this.el.bossStatus.textContent = b.rooftopChaseActive
+            ? '⚡ ROOFTOP CHASE DRAINING SHIELD!'
+            : 'INVINCIBLE! GET UP ON ROOFTOPS!';
+        } else if (b.state === 'predating') {
+          this.el.bossStatus.textContent = 'FEEDING ON CIVILIAN — INTERRUPT!';
+        } else if (b.state === 'guard') {
+          this.el.bossStatus.textContent = 'IRON GUARD — WEB-BLIND [K]!';
+        } else if (b.stunTimer > 0) {
+          this.el.bossStatus.textContent = 'STUNNED — UNLEASH FIST COMBOS [J]!';
+        } else {
+          this.el.bossStatus.textContent = b.vulnerableTimer > 0
+            ? `VULNERABLE (${Math.ceil(b.vulnerableTimer)}s) • ${Math.ceil(b.hp)}/${b.maxHp}`
+            : `${Math.ceil(b.hp)}/${b.maxHp}`;
+        }
+
+        if (this.el.bossShieldWrap) {
+          const showShield = b.invincibleTimer > 0;
+          this.el.bossShieldWrap.classList.toggle('hidden', !showShield);
+          if (showShield) {
+            const pct = clamp((b.invincibleTimer / b.maxInvincible) * 100, 0, 100);
+            this.el.bossShieldFill.style.width = `${pct}%`;
+            this.el.bossShieldFill.classList.toggle('draining', b.rooftopChaseActive);
+            this.el.bossShieldLabel.textContent = b.rooftopChaseActive
+              ? `ROOFTOP CHASE DRAINING SHIELD (${b.invincibleTimer.toFixed(1)}s)`
+              : `SYMBIOTE INVINCIBILITY — LURE TO ROOFTOPS (${b.invincibleTimer.toFixed(1)}s)`;
+          }
+        }
       }
     }
 

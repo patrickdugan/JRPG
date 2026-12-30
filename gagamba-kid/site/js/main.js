@@ -197,14 +197,14 @@ function processGameEvents() {
     if (ev.type === 'web_attach') {
       audio.playThwip();
       spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [1, 1, 1, 0.95], 5, 0.14, 0.35);
-      if (ev.dualOverlap) {
-        hud.flashTrick('DUAL-WEB ELASTIC!', Math.max(2, ev.conveyorChain));
+      if (ev.webCount === 2) {
+        hud.flashTrick('MUTUAL ANCHOR 2/2!', 2);
       } else if (ev.conveyorChain > 1) {
-        hud.flashTrick('ELASTIC CHAIN!', ev.conveyorChain);
+        hud.flashTrick('WEB CHAIN 1/2!', ev.conveyorChain);
       }
     } else if (ev.type === 'dual_web_fire') {
       audio.playThwip();
-      hud.flashTrick('DUAL-WEB SLINGSHOT!', 2);
+      hud.flashTrick('MUTUAL WEB 2/2!', 2);
       spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 10, [0.7, 0.95, 1, 0.95], 6, 0.15, 0.38);
     } else if (ev.type === 'wall_faceplant') {
       audio.playFaceplant();
@@ -305,6 +305,17 @@ function processGameEvents() {
       audio.playBossRoar();
       camShake = 0.6;
       spawnParticles(ev.x, ev.y, ev.z, 30, [0.95, 0.14, 0.2, 1], 11, 0.28, 0.75);
+    } else if (ev.type === 'boss_invincible_deflect') {
+      audio.playTingle();
+      spawnParticles(ev.x, ev.y, ev.z, 14, [1.0, 0.35, 0.35, 1], 8, 0.18, 0.38);
+      hud.flashTrick('INVINCIBLE — LURE TO ROOFTOPS!', 1);
+    } else if (ev.type === 'boss_invincible' || ev.type === 'boss_predate_start') {
+      audio.playBossRoar();
+      if (ev.x !== undefined) spawnParticles(ev.x, ev.y, ev.z, 22, [0.96, 0.12, 0.22, 1], 9, 0.24, 0.6);
+    } else if (ev.type === 'boss_shield_break') {
+      audio.playCheckpoint();
+      camShake = 0.45;
+      spawnParticles(ev.x, ev.y, ev.z, 28, [0.35, 0.92, 1.0, 1], 10, 0.22, 0.65);
     } else if (ev.type === 'boss_defeated') {
       audio.playVictory();
       camShake = 0.8;
@@ -397,15 +408,16 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Primary + Secondary Elastic Building Web Lines!
-  if (player.mode === 'swing' && player.anchor) {
-    const hand = toto.getWebHandWorldPos(player.swingHand);
-    const stretchTint = player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98];
-    drawWebStrand(prim, hand, player.anchor, clamp(player.webShootProgress, 0.08, 1), stretchTint);
-
-    if (player.secondAnchor && player.secondWebTimer > 0) {
-      const offHand = toto.getWebHandWorldPos(-player.swingHand);
-      drawWebStrand(prim, offHand, player.secondAnchor, 1.0, [0.78, 0.96, 1.0, 0.92]);
+  // 2. Active Building Web Lines (1-at-a-time, strict 2-web mutual-anchoring limit!)
+  if (player.mode === 'swing' && player.webs.length > 0) {
+    for (let i = 0; i < player.webs.length; i++) {
+      const w = player.webs[i];
+      const hand = toto.getWebHandWorldPos(w.hand);
+      const isSecond = player.webs.length === 2 && i === 0;
+      const tint = isSecond
+        ? [0.80, 0.96, 1.0, 0.94]
+        : (player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98]);
+      drawWebStrand(prim, hand, w.anchor, clamp(w.shootProgress, 0.08, 1), tint);
     }
   }
 
@@ -549,13 +561,17 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 4. Neighborhood Pedestrians
+  // 4. Neighborhood Pedestrians (collapse briefly if predated by El Berdugo!)
   for (const ped of city.pedestrians) {
     if (Math.abs(ped.x - player.pos.x) > 105 || Math.abs(ped.z - player.pos.z) > 105) continue;
     const sc = ped.isKid ? 0.78 : 1.0;
     const m = m4Create();
     m4Translate(m, ped.x, 0, ped.z);
     m4RotateY(m, ped.yaw);
+    if ((ped.predatedTimer || 0) > 0) {
+      m4RotateX(m, Math.PI * 0.45);
+      m4Translate(m, 0, -0.5, 0.4);
+    }
     m4Scale(m, sc, sc, sc);
 
     const legM = new Float32Array(m);
@@ -622,12 +638,14 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Render El Berdugo Boss OR Street Patrol Enemies
+  // Always render El Berdugo whenever he is roaming/climbing/swinging across the skyline (Stages 1..3!)
+  if (missions.boss && !missions.boss.defeated) {
+    renderElBerdugoBoss(renderer, missions.boss, timeSec);
+  }
+
+  // Render Street Patrol Enemies
   for (const e of missions.enemies) {
-    if (e.isBoss) {
-      renderElBerdugoBoss(renderer, e, timeSec);
-      continue;
-    }
+    if (e.isBoss) continue;
     const em = m4Create();
     m4Translate(em, e.pos.x, e.pos.y, e.pos.z);
     m4RotateY(em, e.yaw);

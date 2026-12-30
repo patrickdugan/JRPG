@@ -465,10 +465,9 @@ export function getSurfaceBelow(city, x, z, maxY) {
   return { y: bestY, building: bestBuilding };
 }
 
-// Authentic Treyarch Spider-Man 2 Real-Building Anchor Finder:
-// Strictly finds a REAL, unobstructed attachment point on an actual skyscraper wall or cornice!
-// Returns anchor coordinates + exact exterior wall normal (so web-splats lie flush on the wall!)
-// and verifies line-of-sight so webs never pass through intervening buildings.
+// Authentic Treyarch Spider-Man 2 Real-Building Corner Anchor Finder:
+// Strictly finds a REAL, unobstructed attachment point on an actual skyscraper wall or corner!
+// Auto-targets crisp building corners/cornices facing Toto and returns exact exterior normals.
 export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeBuildingId = 0, strictExclude = false) {
   const mLen = Math.hypot(moveDir.x, moveDir.z);
   const fwd = mLen > 0.01 ? { x: moveDir.x / mLen, y: 0, z: moveDir.z / mLen } : { x: 0, y: 0, z: -1 };
@@ -488,95 +487,100 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
     const approxDist = Math.hypot(dxCenter, dzCenter) - Math.max(b.sx, b.sz) * 0.7;
     if (approxDist > 90) continue;
 
-    // Lead point ahead along forward travel direction, projected strictly onto building exterior wall!
-    const leadDist = 24;
-    const leadX = pos.x + fwd.x * leadDist;
-    const leadZ = pos.z + fwd.z * leadDist;
-    let ax = clamp(leadX, b.minX, b.maxX);
-    let az = clamp(leadZ, b.minZ, b.maxZ);
-
-    // Determine exact wall face normal on the building facade facing Toto
-    let nx = 0, ny = 0, nz = 0;
-    const dMinX = Math.abs(ax - b.minX);
-    const dMaxX = Math.abs(b.maxX - ax);
-    const dMinZ = Math.abs(az - b.minZ);
-    const dMaxZ = Math.abs(b.maxZ - az);
-
-    if (ax > b.minX && ax < b.maxX && az > b.minZ && az < b.maxZ) {
-      // Snap out to nearest wall face
-      const m = Math.min(dMinX, dMaxX, dMinZ, dMaxZ);
-      if (m === dMinX) { ax = b.minX; nx = -1; }
-      else if (m === dMaxX) { ax = b.maxX; nx = 1; }
-      else if (m === dMinZ) { az = b.minZ; nz = -1; }
-      else { az = b.maxZ; nz = 1; }
-    } else {
-      if (dMinX < 0.02) nx = -1;
-      else if (dMaxX < 0.02) nx = 1;
-      else if (dMinZ < 0.02) nz = -1;
-      else if (dMaxZ < 0.02) nz = 1;
-    }
-
-    // Ideal anchor height 15..38m above Toto, clamped strictly inside real facade height
+    // Auto-target crisp exterior building CORNERS & cornices ahead of Toto!
     const targetY = clamp(pos.y + 24, minHeight, b.maxY - 0.35);
     const ay = Math.min(targetY, b.maxY);
 
-    const vx = ax - origin.x;
-    const vy = ay - origin.y;
-    const vz = az - origin.z;
-    const dist = Math.hypot(vx, vy, vz);
-    if (dist < 10 || dist > 92) continue;
-
-    const invD = 1 / dist;
-    const dirX = vx * invD, dirY = vy * invD, dirZ = vz * invD;
-    if (dirY < 0.22) continue;
-
-    const forwardAlign = dirX * fwd.x + dirZ * fwd.z;
-    if (forwardAlign < 0.08) continue;
-
-    const sideProj = vx * right.x + vz * right.z;
-    const absSide = Math.abs(sideProj);
-    const sideBonus = absSide >= 5 && absSide <= 28 ? 16 : (absSide < 5 ? -9 : -absSide * 0.28);
-    const handBonus = preferSide !== 0 && Math.sign(sideProj) === preferSide ? 6.5 : 0;
-    // Conveyor bonus: prefer fresh building down the avenue when chaining!
-    const freshBonus = excludeBuildingId && b.id !== excludeBuildingId ? 10 : 0;
-    const distScore = -Math.abs(dist - 33) * 0.6;
-    const elevScore = -Math.abs(dirY - 0.62) * 30;
-    const score = forwardAlign * 46 + distScore + elevScore + sideBonus + handBonus + freshBonus;
-
-    if (score <= bestScore) continue;
-
-    // Verify real raycast line-of-sight to building wall (if another building blocks the ray, attach to that front wall instead!)
-    const rayHit = raycastCity(city, origin, { x: dirX, y: dirY, z: dirZ }, dist + 0.5);
-    let finalX = ax, finalY = ay, finalZ = az;
-    let finalNx = nx, finalNy = ny, finalNz = nz;
-    let finalBId = b.id;
-    let finalDist = dist;
-
-    if (rayHit && rayHit.building) {
-      if (rayHit.t < 9.5 || rayHit.y < minHeight - 2.0) continue;
-      finalX = rayHit.x;
-      finalY = rayHit.y;
-      finalZ = rayHit.z;
-      finalNx = rayHit.nx;
-      finalNy = rayHit.ny;
-      finalNz = rayHit.nz;
-      finalBId = rayHit.building.id;
-      finalDist = rayHit.t;
+    // Evaluate all 4 vertical corner edges of the building + closest wall projection and pick the best corner!
+    const corners = [
+      { x: b.minX, z: b.minZ, nx: -1, nz: 0, isCorner: true },
+      { x: b.maxX, z: b.minZ, nx: 1,  nz: 0, isCorner: true },
+      { x: b.minX, z: b.maxZ, nx: -1, nz: 0, isCorner: true },
+      { x: b.maxX, z: b.maxZ, nx: 1,  nz: 0, isCorner: true },
+    ];
+    // Also add forward-lead wall point as fallback
+    const leadX = pos.x + fwd.x * 24;
+    const leadZ = pos.z + fwd.z * 24;
+    let lx = clamp(leadX, b.minX, b.maxX);
+    let lz = clamp(leadZ, b.minZ, b.maxZ);
+    let lnx = 0, lnz = 0;
+    const dMinX = Math.abs(lx - b.minX), dMaxX = Math.abs(b.maxX - lx);
+    const dMinZ = Math.abs(lz - b.minZ), dMaxZ = Math.abs(b.maxZ - lz);
+    if (lx > b.minX && lx < b.maxX && lz > b.minZ && lz < b.maxZ) {
+      const m = Math.min(dMinX, dMaxX, dMinZ, dMaxZ);
+      if (m === dMinX) { lx = b.minX; lnx = -1; }
+      else if (m === dMaxX) { lx = b.maxX; lnx = 1; }
+      else if (m === dMinZ) { lz = b.minZ; lnz = -1; }
+      else { lz = b.maxZ; lnz = 1; }
+    } else {
+      if (dMinX < 0.02) lnx = -1;
+      else if (dMaxX < 0.02) lnx = 1;
+      else if (dMinZ < 0.02) lnz = -1;
+      else if (dMaxZ < 0.02) lnz = 1;
     }
+    corners.push({ x: lx, z: lz, nx: lnx, nz: lnz, isCorner: false });
 
-    bestScore = score;
-    best = {
-      x: finalX,
-      y: finalY,
-      z: finalZ,
-      nx: finalNx,
-      ny: finalNy,
-      nz: finalNz,
-      dist: finalDist,
-      buildingId: finalBId,
-      side: Math.sign(sideProj) || 1,
-      kind: 'building',
-    };
+    for (const c of corners) {
+      const vx = c.x - origin.x;
+      const vy = ay - origin.y;
+      const vz = c.z - origin.z;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 10 || dist > 92) continue;
+
+      const invD = 1 / dist;
+      const dirX = vx * invD, dirY = vy * invD, dirZ = vz * invD;
+      if (dirY < 0.22) continue;
+
+      const forwardAlign = dirX * fwd.x + dirZ * fwd.z;
+      if (forwardAlign < 0.12) continue;
+
+      const sideProj = vx * right.x + vz * right.z;
+      const absSide = Math.abs(sideProj);
+      const sideBonus = absSide >= 5 && absSide <= 28 ? 16 : (absSide < 5 ? -8 : -absSide * 0.28);
+      const handBonus = preferSide !== 0 && Math.sign(sideProj) === preferSide ? 7.5 : 0;
+      const cornerBonus = c.isCorner ? 9.5 : 0; // Strong crisp auto-targeting to building corners!
+      const freshBonus = excludeBuildingId && b.id !== excludeBuildingId ? 10 : 0;
+      const distScore = -Math.abs(dist - 32) * 0.58;
+      const elevScore = -Math.abs(dirY - 0.62) * 28;
+      const score = forwardAlign * 46 + distScore + elevScore + sideBonus + handBonus + cornerBonus + freshBonus;
+
+      if (score <= bestScore) continue;
+
+      // Verify clean unobstructed raycast to that corner/wall
+      const rayHit = raycastCity(city, origin, { x: dirX, y: dirY, z: dirZ }, dist + 0.6);
+      let finalX = c.x, finalY = ay, finalZ = c.z;
+      let finalNx = c.nx, finalNy = 0, finalNz = c.nz;
+      let finalBId = b.id;
+      let finalDist = dist;
+
+      if (rayHit && rayHit.building) {
+        if (rayHit.t < 9.5 || rayHit.y < minHeight - 2.0) continue;
+        if (strictExclude && excludeBuildingId && rayHit.building.id === excludeBuildingId) continue;
+        finalX = rayHit.x;
+        finalY = rayHit.y;
+        finalZ = rayHit.z;
+        finalNx = rayHit.nx;
+        finalNy = rayHit.ny;
+        finalNz = rayHit.nz;
+        finalBId = rayHit.building.id;
+        finalDist = rayHit.t;
+      }
+
+      bestScore = score;
+      best = {
+        x: finalX,
+        y: finalY,
+        z: finalZ,
+        nx: finalNx,
+        ny: finalNy,
+        nz: finalNz,
+        dist: finalDist,
+        buildingId: finalBId,
+        side: Math.sign(sideProj) || 1,
+        isCorner: c.isCorner,
+        kind: 'building',
+      };
+    }
   }
 
   return best;

@@ -6,6 +6,7 @@
 // Plus 18 collectible Skyscraper Tokens & dynamic neighborhood chatter!
 
 import { clamp, v3Dist } from './math.js';
+import { getSurfaceBelow } from './city.js';
 import { applyBossDamage, BOSS_TAUNTS, createElBerdugoBoss, updateElBerdugoBoss } from './boss.js';
 
 export const MISSION_TYPES = {
@@ -33,7 +34,12 @@ export function createMissionManager(city) {
     completedTypes: new Set(),
     enemies: [],
     boss: null,
-    chatterText: 'Welcome to Kalye Skyline! Hold SHIFT to Web-Swing off real buildings, SPACE to Charge-Jump!',
+    // Organic Villain Build-Up Over Time (0: peaceful -> 1: skyline rumors -> 2: avenue NPC predation prowl -> 3: rooftop chase showdown -> 4: defeated)
+    villainArc: {
+      stage: 0,
+      timer: 0,
+    },
+    chatterText: 'Hold SHIFT/RMB to shoot corner webs (1 at a time, max 2 mutual anchors!). Watch the skyline for rumors...',
     chatterTimer: 7.0,
     bannerText: '',
     bannerSub: '',
@@ -59,9 +65,76 @@ function showChatter(mm, text, duration = 4.2) {
   mm.chatterTimer = duration;
 }
 
+export function advanceVillainArc(mm, player, forceStage = null) {
+  const arc = mm.villainArc;
+  const targetStage = forceStage !== null ? forceStage : Math.min(3, arc.stage + 1);
+  if (targetStage <= arc.stage && mm.boss && !mm.boss.defeated) return;
+  arc.stage = targetStage;
+  arc.timer = 0;
+
+  if (targetStage === 1) {
+    // Stage 1: Rumors & Distant Skyline Sighting (~125m away on a tall skyscraper!)
+    const sx = 88, sz = -88;
+    const sy = getSurfaceBelow(mm.city, sx, sz, 130).y;
+    mm.boss = createElBerdugoBoss(sx, sy, sz);
+    mm.boss.state = 'prowl';
+    showBanner(mm, 'SKYLINE RUMORS...', 'A massive black symbiote was spotted climbing Makati towers!', 3.6);
+    showChatter(mm, BOSS_TAUNTS.rumor, 5.5);
+    mm.events.push({ type: 'boss_rumor' });
+  } else if (targetStage === 2) {
+    // Stage 2: Prowl & NPC Predation ~48m away on a nearby avenue (NOT dropped raw on Toto's face!)
+    if (!mm.boss || mm.boss.defeated) {
+      const px = clamp(player.pos.x + 42, -160, 160);
+      const pz = clamp(player.pos.z - 32, -160, 160);
+      const py = getSurfaceBelow(mm.city, px, pz, 120).y;
+      mm.boss = createElBerdugoBoss(px, py, pz);
+    }
+    mm.boss.state = 'hunt_npc';
+    if (!mm.enemies.includes(mm.boss)) mm.enemies.push(mm.boss);
+    showBanner(mm, 'EL BERDUGO ON THE PROWL!', 'He is hunting civilians to become INVINCIBLE — pull him up to the rooftops!', 4.0);
+    showChatter(mm, BOSS_TAUNTS.prowl, 5.5);
+    mm.events.push({ type: 'boss_prowl' });
+  } else if (targetStage === 3) {
+    // Stage 3: Full City-Wide Rooftop Chase & Boss Showdown!
+    if (!mm.boss || mm.boss.defeated) {
+      const px = clamp(player.pos.x + 46, -160, 160);
+      const pz = clamp(player.pos.z - 30, -160, 160);
+      const py = getSurfaceBelow(mm.city, px, pz, 120).y;
+      mm.boss = createElBerdugoBoss(px, py, pz);
+    }
+    if (mm.boss.state === 'prowl') mm.boss.state = 'hunt_npc';
+    if (!mm.enemies.includes(mm.boss)) mm.enemies.push(mm.boss);
+    mm.active = {
+      type: MISSION_TYPES.BOSS,
+      title: 'HUNT: EL BERDUGO!',
+      subtitle: 'He feeds on NPCs for INVINCIBILITY! Get chase distance UP ON ROOFTOPS to shatter his shield!',
+      phase: 'boss',
+      timer: 210,
+      maxTimer: 210,
+      reward: 1500,
+    };
+    mm.beacon = { x: mm.boss.pos.x, y: mm.boss.pos.y + 2.5, z: mm.boss.pos.z, color: [0.96, 0.14, 0.22, 1], label: 'EL BERDUGO' };
+    showBanner(mm, 'EL BERDUGO GIVES CHASE!!', 'Draw him UP ON ROOFTOPS to burn his Invincibility Shield, then strike!', 4.2);
+    showChatter(mm, BOSS_TAUNTS.intro, 5.5);
+    mm.events.push({ type: 'mission_start', mission: MISSION_TYPES.BOSS });
+  }
+}
+
 export function startMission(mm, type, player) {
-  mm.enemies.length = 0;
-  mm.boss = null;
+  if (type === MISSION_TYPES.BOSS) {
+    // Advance villain story escalation cleanly rather than dropping him raw on Toto's face!
+    if (mm.villainArc.stage < 2 || !mm.boss || mm.boss.defeated) {
+      mm.villainArc.stage = 0;
+      mm.boss = null;
+      advanceVillainArc(mm, player, 2);
+      advanceVillainArc(mm, player, 3);
+    } else {
+      advanceVillainArc(mm, player, 3);
+    }
+    return;
+  }
+
+  mm.enemies = mm.enemies.filter((e) => e.isBoss && !e.defeated);
   mm.balloonObj = null;
   mm.rings = [];
   mm.deliveryTargets = [];
@@ -191,31 +264,6 @@ export function startMission(mm, type, player) {
     showBanner(mm, 'BARANGAY PATROL!', 'Watch for Gagamba-Sense tingles and web-wrap the troublemakers!', 3.6);
     showChatter(mm, 'Sari-Sari Owner: "Tulong! Those street goons & their drone are blocking the avenue!"', 5.0);
     mm.events.push({ type: 'mission_start', mission: type });
-  } else if (type === MISSION_TYPES.BOSS) {
-    // EL BERDUGO — IRON-FIST SYMBIOTE BOSS SHOWDOWN in Barangay Central Plaza!
-    const boss = createElBerdugoBoss(0, -10);
-    mm.boss = boss;
-    mm.enemies.push(boss);
-    // Bring Toto right into the plaza arena if far away!
-    if (player && Math.hypot(player.pos.x, player.pos.z) > 36) {
-      player.pos.x = 0; player.pos.y = 0.06; player.pos.z = 9;
-      player.vel.x = player.vel.y = player.vel.z = 0;
-      player.mode = 'ground';
-      player.yaw = Math.PI;
-    }
-    mm.active = {
-      type,
-      title: 'BOSS: EL BERDUGO!',
-      subtitle: 'Fist-fight the Iron-Fist Symbiote! [J/Punch] 4-Hit Combo • [K/Web] Blind Guard • [L/Dodge] Counter!',
-      phase: 'boss',
-      timer: 150,
-      maxTimer: 150,
-      reward: 1500,
-    };
-    mm.beacon = { x: boss.pos.x, y: 1.5, z: boss.pos.z, color: [0.96, 0.14, 0.22, 1], label: 'EL BERDUGO' };
-    showBanner(mm, 'EL BERDUGO APPROACHES!!', 'IRON-FIST SYMBIOTE SHOWDOWN — DODGE, WEB-BLIND & PUNCH!', 3.8);
-    showChatter(mm, BOSS_TAUNTS.intro, 5.5);
-    mm.events.push({ type: 'mission_start', mission: type });
   }
 }
 
@@ -230,16 +278,18 @@ export function handleCombatEvents(mm, player) {
       if (e) {
         const dmg = ev.heavy ? 36 : (ev.comboStep === 4 ? 34 : (ev.comboStep === 3 ? 24 : 18));
         if (e.isBoss) {
-          const ko = applyBossDamage(e, dmg, false, emitBossEv);
-          const dx = e.pos.x - player.pos.x;
-          const dz = e.pos.z - player.pos.z;
-          const d = Math.hypot(dx, dz) || 1;
-          e.vel.x += (dx / d) * (ev.comboStep >= 3 ? 7 : 3.5);
-          e.vel.z += (dz / d) * (ev.comboStep >= 3 ? 7 : 3.5);
-          player.heroPoints += 45;
-          player.reflex = Math.min(player.maxReflex, player.reflex + 12);
+          const ko = applyBossDamage(e, dmg, false, emitBossEv, player.pos.y);
+          if (e.invincibleTimer <= 0) {
+            const dx = e.pos.x - player.pos.x;
+            const dz = e.pos.z - player.pos.z;
+            const d = Math.hypot(dx, dz) || 1;
+            e.vel.x += (dx / d) * (ev.comboStep >= 3 ? 7 : 3.5);
+            e.vel.z += (dz / d) * (ev.comboStep >= 3 ? 7 : 3.5);
+            player.heroPoints += 45;
+            player.reflex = Math.min(player.maxReflex, player.reflex + 12);
+          }
           if (ko) {
-            mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: 1.5, z: e.pos.z });
+            mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z });
           }
           continue;
         }
@@ -265,8 +315,8 @@ export function handleCombatEvents(mm, player) {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
         if (e.isBoss) {
-          applyBossDamage(e, 14, true, emitBossEv);
-          player.heroPoints += 50;
+          applyBossDamage(e, 14, true, emitBossEv, player.pos.y);
+          if (e.invincibleTimer <= 0) player.heroPoints += 50;
           continue;
         }
         e.webbed += 1;
@@ -319,9 +369,69 @@ export function updateMissions(mm, player, dt) {
   // Process combat hits from player this frame
   handleCombatEvents(mm, player);
 
+  // === ORGANIC VILLAIN BUILD-UP OVER TIME (No raw drop-in!) ===
+  const arc = mm.villainArc;
+  arc.timer += dt;
+  if (arc.stage === 0 && (arc.timer >= 14.0 || player.heroPoints >= 180)) {
+    advanceVillainArc(mm, player, 1);
+  } else if (arc.stage === 1 && mm.boss) {
+    const dBoss = v3Dist(player.pos, mm.boss.pos);
+    if (arc.timer >= 16.0 || dBoss < 88) {
+      advanceVillainArc(mm, player, 2);
+    }
+  } else if (arc.stage === 2 && mm.boss) {
+    const dBoss = v3Dist(player.pos, mm.boss.pos);
+    if (dBoss < 56 && (!mm.active || mm.active.type === MISSION_TYPES.BOSS)) {
+      advanceVillainArc(mm, player, 3);
+    }
+  }
+
+  // Always simulate living city boss whenever he exists in Stages 1..3!
+  if (mm.boss && !mm.boss.defeated) {
+    const boss = mm.boss;
+    const showdownActive = arc.stage >= 2;
+    updateElBerdugoBoss(boss, player, mm.city, dt, (type, data = {}) => {
+      if (type === 'boss_phase2') {
+        showBanner(mm, 'PHASE 2: IRON-FIST RAGE!!', 'Watch out for Ground Crusher shockwaves!', 3.2);
+        if (data.text) showChatter(mm, data.text, 4.5);
+      } else if (type === 'boss_predate_start') {
+        showBanner(mm, 'NPC PREDATION!!', 'El Berdugo is feeding on a civilian to turn INVINCIBLE!', 2.6);
+        if (data.text) showChatter(mm, data.text, 4.2);
+      } else if (type === 'boss_invincible') {
+        showBanner(mm, 'EL BERDUGO INVINCIBLE!!', 'Get chase distance UP ON ROOFTOPS to burn out his shield!', 3.2);
+        if (data.text) showChatter(mm, data.text, 4.8);
+      } else if (type === 'boss_shield_break') {
+        showBanner(mm, 'SHIELD SHATTERED ON ROOFTOPS!!', 'El Berdugo is VULNERABLE — hit him with Fist Combos now!', 3.0);
+        if (data.text) showChatter(mm, data.text, 4.5);
+      } else if (type === 'boss_taunt' && data.text) {
+        showChatter(mm, data.text, 3.6);
+      }
+      mm.events.push({ type, ...data });
+    }, showdownActive);
+  }
+
+  // Award Boss KO victory cleanly even when defeated directly inside handleCombatEvents!
+  if (mm.boss && mm.boss.defeated && arc.stage !== 4) {
+    arc.stage = 4;
+    if (mm.active?.type === MISSION_TYPES.BOSS) {
+      completeMission(mm, player, 'EL BERDUGO DEFEATED!!', 'Crowd: "MABUHAY SI GAGAMBA KID!! NEW MANILA IS FREE!!"');
+    } else {
+      player.heroPoints += 1500;
+      showBanner(mm, 'EL BERDUGO DEFEATED!!', '+1500 HERO POINTS!', 3.8);
+    }
+  }
+
   if (!mm.active) {
-    // Default beacon points to Kalye Spire or nearest uncollected token
-    mm.beacon = null;
+    // Show subtle distant crimson beacon during Stage 1/2 villain build-up so you can track him across the skyline!
+    if (mm.boss && !mm.boss.defeated && arc.stage >= 1) {
+      mm.beacon = {
+        x: mm.boss.pos.x, y: mm.boss.pos.y + 2.5, z: mm.boss.pos.z,
+        color: [0.96, 0.14, 0.22, 1],
+        label: arc.stage === 1 ? 'SHADOW SIGHTING' : 'EL BERDUGO PROWL',
+      };
+    } else {
+      mm.beacon = null;
+    }
     return;
   }
 
@@ -481,19 +591,12 @@ export function updateMissions(mm, player, dt) {
     }
   } else if (m.type === MISSION_TYPES.BOSS && mm.boss) {
     const boss = mm.boss;
-    updateElBerdugoBoss(boss, player, mm.city, dt, (type, data = {}) => {
-      if (type === 'boss_phase2') {
-        showBanner(mm, 'PHASE 2: IRON-FIST RAGE!!', 'Watch out for Ground Crusher shockwaves & Iron Guard!', 3.2);
-        if (data.text) showChatter(mm, data.text, 4.5);
-      } else if (type === 'boss_taunt' && data.text) {
-        showChatter(mm, data.text, 3.6);
-      }
-      mm.events.push({ type, ...data });
-    });
-    if (boss.defeated) {
-      completeMission(mm, player, 'EL BERDUGO DEFEATED!!', 'Crowd: "MABUHAY SI GAGAMBA KID!! NEW MANILA IS FREE!!"');
-    } else {
-      mm.beacon = { x: boss.pos.x, y: boss.pos.y + 2.4, z: boss.pos.z, color: [0.96, 0.14, 0.22, 1], label: 'EL BERDUGO' };
+    if (!boss.defeated) {
+      mm.beacon = {
+        x: boss.pos.x, y: boss.pos.y + 2.5, z: boss.pos.z,
+        color: boss.invincibleTimer > 0 ? [1.0, 0.22, 0.3, 1] : [0.25, 0.95, 0.55, 1],
+        label: boss.invincibleTimer > 0 ? 'INVINCIBLE — LURE TO ROOFS!' : 'VULNERABLE — STRIKE!',
+      };
     }
   }
 }

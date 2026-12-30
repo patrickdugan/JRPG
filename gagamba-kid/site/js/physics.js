@@ -40,23 +40,24 @@ export function createPlayerState() {
     chargeJump: 0,
     chargeHolding: false,
 
-    // Realistic Viscoelastic Pendulum + Dual-Web Elastic Slingshot!
-    anchor: null,       // Primary web { x, y, z, nx, ny, nz, buildingId, side }
-    secondAnchor: null, // Secondary elastic web (dual-web slingshot OR lingering transition whip!)
+    // Realistic 1-at-a-time, 2-Limit Mutual-Anchoring Web-Slinging!
+    webs: [],           // Active anchored webs (strict max length 2): [{ anchor, restLen, targetRestLen, hand, shootProgress, stretch, age }]
+    anchor: null,       // Mirror of primary/newest web anchor for HUD & telemetry
+    secondAnchor: null, // Mirror of mutual partner web anchor when webs.length === 2
     secondRopeLen: 20,
-    secondWebTimer: 0,  // Remaining overlap duration during fast two-web transitions
+    secondWebTimer: 0,
     previewAnchor: null,
     ropeLen: 22,
     targetRopeLen: 22,
-    webStretch: 0,      // Current elastic stretch delta (meters > 0 when pulling taut!)
+    webStretch: 0,      // Peak elastic stretch delta across active webs
     webTension: 0,      // Normalized 0..1 tension for audio/HUD
-    swingHand: 1,       // -1 left, +1 right
+    swingHand: 1,       // -1 left, +1 right (alternates on each single web shot)
     swingTime: 0,
     webShootProgress: 1,
     conveyorGlideTimer: 0,
     conveyorChain: 0,
     lastAnchorBuildingId: 0,
-    lastReleaseTime: 10, // Seconds since last web release (for rapid two-web transition detection)
+    lastReleaseTime: 10,
     lastReleasedAnchor: null,
     lastReleasedRopeLen: 20,
     swingBoostCooldown: 0,
@@ -141,18 +142,64 @@ function pushEvent(p, type, data = {}) {
   p.events.push({ type, ...data });
 }
 
-function attachWebSwing(p, anchor, isChain = false) {
-  // If Toto fires a new web very quickly after releasing the previous web (< 0.42s),
-  // keep a brief lingering elastic overlap from the previous web so rapid two-web transitions
-  // produce real elastic slingshot OR bad-angle lateral whip!
-  if (p.lastReleasedAnchor && p.lastReleaseTime < 0.42 && p.lastReleasedAnchor.buildingId !== anchor.buildingId) {
-    p.secondAnchor = { ...p.lastReleasedAnchor };
-    p.secondRopeLen = Math.max(8, p.lastReleasedRopeLen * 0.96);
-    p.secondWebTimer = 0.28;
-  } else {
+function syncWebMirrors(p) {
+  if (p.webs.length === 0) {
+    p.anchor = null;
     p.secondAnchor = null;
     p.secondWebTimer = 0;
+  } else if (p.webs.length === 1) {
+    p.anchor = p.webs[0].anchor;
+    p.ropeLen = p.webs[0].restLen;
+    p.targetRopeLen = p.webs[0].targetRestLen;
+    p.webShootProgress = p.webs[0].shootProgress;
+    p.swingHand = p.webs[0].hand;
+    p.secondAnchor = null;
+    p.secondWebTimer = 0;
+  } else {
+    // webs[0] = older mutual anchor, webs[1] = newest anchor (strict max 2!)
+    p.anchor = p.webs[1].anchor;
+    p.ropeLen = p.webs[1].restLen;
+    p.targetRopeLen = p.webs[1].targetRestLen;
+    p.webShootProgress = p.webs[1].shootProgress;
+    p.swingHand = p.webs[1].hand;
+    p.secondAnchor = p.webs[0].anchor;
+    p.secondRopeLen = p.webs[0].restLen;
+    p.secondWebTimer = 1.0;
   }
+}
+
+function clearAllWebs(p) {
+  if (p.webs.length > 0) {
+    const last = p.webs[p.webs.length - 1];
+    p.lastReleasedAnchor = { ...last.anchor };
+    p.lastReleasedRopeLen = last.restLen;
+    p.lastReleaseTime = 0;
+  }
+  p.webs.length = 0;
+  p.webStretch = 0;
+  p.webTension = 0;
+  syncWebMirrors(p);
+}
+
+// Shoot strictly ONE web at a time; enforces hard 2-web mutual-anchoring limit (3rd shot drops oldest web!)
+function shootSingleWeb(p, anchor, isChain = false) {
+  const dist = v3Dist(p.pos, anchor);
+  const hand = p.webs.length > 0 ? -p.webs[p.webs.length - 1].hand : (anchor.side < 0 ? -1 : 1);
+  const newWeb = {
+    anchor: { ...anchor },
+    restLen: clamp(dist * 0.985, 8.5, 78),
+    targetRestLen: clamp(dist * 0.88, 12.5, 34),
+    hand,
+    shootProgress: 0.08,
+    stretch: 0,
+    age: 0,
+  };
+
+  // Hard 2-web limit: firing a 3rd web detaches the oldest web cleanly!
+  if (p.webs.length >= 2) {
+    p.webs.shift();
+  }
+  p.webs.push(newWeb);
 
   p.mode = 'swing';
   p.perched = false;
@@ -160,20 +207,11 @@ function attachWebSwing(p, anchor, isChain = false) {
   p.chargeJump = 0;
   p.chargeHolding = false;
   p.wallBuilding = null;
-  p.anchor = { ...anchor };
   p.lastAnchorBuildingId = anchor.buildingId || 0;
-  p.swingHand = anchor.side < 0 ? -1 : 1;
   p.swingTime = 0;
-  p.webShootProgress = 0.08;
-  p.webStretch = 0;
-  p.webTension = 0;
   p.conveyorGlideTimer = 0;
-  p.conveyorChain = isChain ? Math.min(p.conveyorChain + 1, 12) : 1;
-
-  const dist = v3Dist(p.pos, p.anchor);
-  // Real natural rest length starts slightly below current distance so silk pulls taut organically
-  p.ropeLen = clamp(dist * 0.985, 8.5, 76);
-  p.targetRopeLen = clamp(dist * 0.88, 12.5, 34);
+  p.conveyorChain = isChain ? Math.min(p.conveyorChain + 1, 12) : Math.max(1, p.webs.length);
+  syncWebMirrors(p);
 
   if (p.pendingStyle > 0) {
     const banked = Math.round(p.pendingStyle * (1 + Math.min(p.styleCombo, 6) * 0.25));
@@ -182,11 +220,13 @@ function attachWebSwing(p, anchor, isChain = false) {
     pushEvent(p, 'style_bank', { points: banked, combo: p.styleCombo });
     p.pendingStyle = 0;
   }
+
   pushEvent(p, 'web_attach', {
-    anchor: { ...p.anchor },
-    hand: p.swingHand,
+    anchor: { ...anchor },
+    hand,
+    webCount: p.webs.length,
     conveyorChain: p.conveyorChain,
-    dualOverlap: !!p.secondAnchor,
+    dualOverlap: p.webs.length === 2,
   });
 }
 
@@ -289,13 +329,12 @@ function checkVehicleBumpAndCatch(p, city) {
     const lateral = dx * rx + dz * rz;
 
     if (Math.abs(lateral) <= v.halfW + 0.92 && along >= -v.halfL * 0.75 && along <= v.halfL + 1.55) {
+      clearAllWebs(p);
       p.mode = 'car_catch';
       p.perched = false;
       p.diving = false;
       p.chargeJump = 0;
       p.chargeHolding = false;
-      p.anchor = null;
-      p.secondAnchor = null;
       p.caughtVehicle = v;
       p.carCatchTimer = 0;
       p.carCatchDuration = 1.32;
@@ -337,10 +376,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   if (p.swingBoostCooldown > 0) p.swingBoostCooldown = Math.max(0, p.swingBoostCooldown - dt);
   if (p.swingReleaseGrace > 0) p.swingReleaseGrace = Math.max(0, p.swingReleaseGrace - dt);
   if (p.conveyorGlideTimer > 0) p.conveyorGlideTimer = Math.max(0, p.conveyorGlideTimer - dt);
-  if (p.secondWebTimer > 0) {
-    p.secondWebTimer = Math.max(0, p.secondWebTimer - dt);
-    if (p.secondWebTimer <= 0) p.secondAnchor = null;
-  }
   if (p.wallCooldown > 0) p.wallCooldown = Math.max(0, p.wallCooldown - dt);
   if (p.wallJumpFlipTimer > 0) p.wallJumpFlipTimer = Math.max(0, p.wallJumpFlipTimer - dt);
   if (p.carCatchCooldown > 0) p.carCatchCooldown = Math.max(0, p.carCatchCooldown - dt);
@@ -618,17 +653,15 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   }
 
-  // === DUAL-WEB ELASTIC SLINGSHOT (Press K/Web while swinging -> fire SECOND elastic web!) OR COMBAT WEB-SHOT ===
+  // === 1-AT-A-TIME SECOND WEB SHOT (Press K/Web while swinging -> connects 2nd mutual anchor, strict max 2!) ===
   if (input.webShotPressed && p.webShotCooldown <= 0) {
-    if (p.mode === 'swing' && p.anchor) {
-      // Fire a REAL SECOND elastic web-line strictly to a DIFFERENT skyscraper for dual-web elastic slingshot!
-      const second = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.anchor.buildingId, true);
+    if (p.mode === 'swing' && p.webs.length > 0) {
+      const latest = p.webs[p.webs.length - 1];
+      const second = findBestSwingAnchor(city, p.pos, travelDir, -latest.hand, latest.anchor.buildingId, true);
       if (second) {
-        p.secondAnchor = { ...second };
-        p.secondRopeLen = clamp(v3Dist(p.pos, second) * 0.86, 9, 44);
-        p.secondWebTimer = 0.65;
-        p.webShotCooldown = 0.45;
-        pushEvent(p, 'dual_web_fire', { anchor: { ...second } });
+        shootSingleWeb(p, second, true);
+        p.webShotCooldown = 0.28;
+        pushEvent(p, 'dual_web_fire', { anchor: { ...second }, webCount: p.webs.length });
       }
     } else {
       p.webShotTimer = 0.22;
@@ -657,9 +690,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
 
   // === WEB-ZIP TO PERCH / ROOFTOP LEDGE ===
   if (input.zipPressed && p.previewZip && p.mode !== 'zip') {
+    clearAllWebs(p);
     p.mode = 'zip';
-    p.anchor = null;
-    p.secondAnchor = null;
     p.diving = false;
     p.chargeJump = 0;
     p.chargeHolding = false;
@@ -693,7 +725,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.vel.x += travelDir.x * 6.0;
         p.vel.z += travelDir.z * 6.0;
       }
-      attachWebSwing(p, p.previewAnchor, p.conveyorChain > 0 && p.mode === 'air');
+      shootSingleWeb(p, p.previewAnchor, p.conveyorChain > 0 && p.mode === 'air');
     }
   }
 
@@ -726,19 +758,19 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   } else if (p.mode === 'swing') {
     p.swingTime += dt;
-    p.webShootProgress = Math.min(1, p.webShootProgress + dt * 13.0);
+    for (const w of p.webs) {
+      w.age += dt;
+      w.shootProgress = Math.min(1, w.shootProgress + dt * 13.5);
+    }
 
-    // Manual release swing -> preserves real elastic & pendulum launch momentum!
-    if (!input.swingHeld || !p.anchor) {
-      p.lastReleasedAnchor = p.anchor ? { ...p.anchor } : null;
-      p.lastReleasedRopeLen = p.ropeLen;
-      p.lastReleaseTime = 0;
+    // Manual release swing -> detaches active webs cleanly and launches Toto with elastic + pendulum momentum!
+    if (!input.swingHeld || p.webs.length === 0) {
       p.mode = 'air';
       p.swingReleaseGrace = 0.25;
       const spd = v3Len(p.vel);
       if (p.vel.y > -2.5 && spd > 10) {
-        const elasticBonus = clamp(p.webStretch * 3.2, 0, 5.5);
-        const boost = clamp(spd * 0.22 + elasticBonus, 3.0, 12.0);
+        const elasticBonus = clamp(p.webStretch * 3.4, 0, 5.8);
+        const boost = clamp(spd * 0.22 + elasticBonus, 3.0, 12.2);
         p.vel.y += boost * 0.88;
         const hSpd = Math.hypot(p.vel.x, p.vel.z) || 1;
         p.vel.x += (p.vel.x / hSpd) * (boost * 0.42);
@@ -748,18 +780,17 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       } else {
         pushEvent(p, 'web_release');
       }
-      p.anchor = null;
-      p.secondAnchor = null;
-      p.webStretch = 0;
-      p.webTension = 0;
+      clearAllWebs(p);
     } else {
-      // Mid-swing Web-Boost (Space tap -> reels silk forcefully!)
+      const newest = p.webs[p.webs.length - 1];
+
+      // Mid-swing Web-Boost (Space tap -> reels active web lines!)
       if (input.jumpPressed && p.swingBoostCooldown <= 0) {
         p.swingBoostCooldown = 0.85;
         const toA = {
-          x: p.anchor.x - p.pos.x,
-          y: p.anchor.y - p.pos.y,
-          z: p.anchor.z - p.pos.z,
+          x: newest.anchor.x - p.pos.x,
+          y: newest.anchor.y - p.pos.y,
+          z: newest.anchor.z - p.pos.z,
         };
         const rLen = v3Len(toA) || 1;
         const radial = { x: toA.x / rLen, y: toA.y / rLen, z: toA.z / rLen };
@@ -771,33 +802,41 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.vel.x += (tx / tl) * 13.5;
         p.vel.y += (ty / tl) * 13.5 + 2.8;
         p.vel.z += (tz / tl) * 13.5;
-        p.ropeLen = Math.max(8, p.ropeLen - 2.4);
-        p.targetRopeLen = Math.max(9, p.targetRopeLen - 2.4);
+        for (const w of p.webs) {
+          w.restLen = Math.max(8, w.restLen - 2.4);
+          w.targetRestLen = Math.max(9, w.targetRestLen - 2.4);
+        }
         pushEvent(p, 'swing_boost');
       }
 
-      // 2 substeps for numerically rock-solid Hooke's-law viscoelastic pendulum integration!
+      // 2 substeps for numerically stable MUTUAL ANCHORING Hooke's-law physics (1 or 2 webs!)
       const subSteps = 2;
       const sdt = dt / subSteps;
       let peakStretch = 0;
 
       for (let s = 0; s < subSteps; s++) {
-        // Real gravity + subtle athletic knee-pump at bottom of pendulum arc!
         p.vel.y += GRAVITY * sdt;
 
-        // Smooth ground-clearance reel so low dive swings skim traffic instead of dragging pavement
         const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 1.5);
         const minSwingY = surf.y + 2.4;
-        const groundSafeRope = Math.max(8.5, p.anchor.y - minSwingY);
-        const desiredRope = Math.min(p.targetRopeLen, groundSafeRope);
-        if (p.ropeLen > desiredRope) {
-          p.ropeLen = damp(p.ropeLen, desiredRope, 4.2, sdt);
+        for (const w of p.webs) {
+          const groundSafeRope = Math.max(8.5, w.anchor.y - minSwingY);
+          const desiredRope = Math.min(w.targetRestLen, groundSafeRope);
+          if (w.restLen > desiredRope) {
+            w.restLen = damp(w.restLen, desiredRope, 4.2, sdt);
+          }
         }
 
-        // Compute true pendulum tangent for player's athletic swing-pump steering
-        const rx = p.pos.x - p.anchor.x;
-        const ry = p.pos.y - p.anchor.y;
-        const rz = p.pos.z - p.anchor.z;
+        // Compute effective mutual anchor center (single anchor for 1 web, true midpoint for 2 mutually anchored webs!)
+        let effAx = 0, effAy = 0, effAz = 0;
+        for (const w of p.webs) {
+          effAx += w.anchor.x; effAy += w.anchor.y; effAz += w.anchor.z;
+        }
+        effAx /= p.webs.length; effAy /= p.webs.length; effAz /= p.webs.length;
+
+        const rx = p.pos.x - effAx;
+        const ry = p.pos.y - effAy;
+        const rz = p.pos.z - effAz;
         const d = Math.hypot(rx, ry, rz) || 1;
         const rnx = rx / d, rny = ry / d, rnz = rz / d;
 
@@ -810,14 +849,12 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         const tl = Math.hypot(tx, ty, tz) || 1;
         tx /= tl; ty /= tl; tz /= tl;
 
-        // Realistic pendulum pumping: strongest near the bottom of the arc (-rny close to 1)
         const nadirFactor = clamp(-rny * 1.15, 0.25, 1.0);
         const pumpAccel = (hasMove ? 18.5 : 6.0) * nadirFactor;
         p.vel.x += tx * pumpAccel * sdt;
         p.vel.y += ty * pumpAccel * sdt;
         p.vel.z += tz * pumpAccel * sdt;
 
-        // Quadratic aerodynamic drag
         const sp = v3Len(p.vel);
         if (sp > 1) {
           const drag = AIR_DRAG_QUAD * sp;
@@ -826,23 +863,20 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           p.vel.z -= p.vel.z * drag * sdt;
         }
 
-        // Integrate position
         p.pos.x += p.vel.x * sdt;
         p.pos.y += p.vel.y * sdt;
         p.pos.z += p.vel.z * sdt;
 
-        // Apply Hooke's law viscoelastic silk tension on primary web + optional overlapping second web!
-        const st1 = applyElasticTether(p, p.anchor, p.ropeLen, sdt, 1.0);
-        let st2 = 0;
-        if (p.secondAnchor && p.secondWebTimer > 0) {
-          const w2 = clamp(p.secondWebTimer / 0.28, 0.25, 0.95);
-          st2 = applyElasticTether(p, p.secondAnchor, p.secondRopeLen, sdt, w2);
+        // Apply true mutual viscoelastic tension from EVERY connected anchor (1 or 2 max!)
+        for (const w of p.webs) {
+          w.stretch = applyElasticTether(p, w.anchor, w.restLen, sdt, 1.0);
+          if (w.stretch > peakStretch) peakStretch = w.stretch;
         }
-        peakStretch = Math.max(peakStretch, st1, st2);
       }
 
       p.webStretch = peakStretch;
       p.webTension = clamp(peakStretch / 2.0, 0, 1);
+      syncWebMirrors(p);
 
       const prevYaw = p.yaw;
       if (Math.hypot(p.vel.x, p.vel.z) > 1.5) {
@@ -850,22 +884,25 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       }
       p.turnRate = clamp((p.yaw - prevYaw) / Math.max(dt, 0.001), -6, 6);
 
-      // Smooth conveyor auto-chain at upswing apex when holding Swing continuously down avenues
-      const rx = p.pos.x - p.anchor.x;
-      const rz = p.pos.z - p.anchor.z;
-      const dist = v3Dist(p.pos, p.anchor) || 1;
+      // If swinging past the oldest anchor's upswing apex while holding Swing,
+      // detach that oldest web cleanly (1-at-a-time handoff) so momentum carries smoothly forward!
+      const oldest = p.webs[0];
+      const orx = p.pos.x - oldest.anchor.x;
+      const orz = p.pos.z - oldest.anchor.z;
+      const odist = v3Dist(p.pos, oldest.anchor) || 1;
       const hLen = Math.hypot(p.vel.x, p.vel.z) || 1;
-      const pastHoriz = (rx * (p.vel.x / hLen) + rz * (p.vel.z / hLen)) / dist;
-      const pastApex = (p.swingTime > 0.55 && pastHoriz > 0.48 && p.vel.y > 4.2) || (p.pos.y > p.anchor.y + 1.8);
+      const pastHoriz = (orx * (p.vel.x / hLen) + orz * (p.vel.z / hLen)) / odist;
+      const pastApex = (oldest.age > 0.55 && pastHoriz > 0.48 && p.vel.y > 4.2) || (p.pos.y > oldest.anchor.y + 1.8);
       if (pastApex) {
-        const nextAnchor = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.lastAnchorBuildingId);
-        if (nextAnchor || p.pos.y > p.anchor.y + 3.5) {
-          p.lastReleasedAnchor = { ...p.anchor };
-          p.lastReleasedRopeLen = p.ropeLen;
-          p.lastReleaseTime = 0;
+        const nextAnchor = findBestSwingAnchor(city, p.pos, travelDir, -newest.hand, newest.anchor.buildingId, true);
+        if (p.webs.length === 2) {
+          // Drop oldest anchor and keep swinging smoothly on the newer web!
+          p.webs.shift();
+          syncWebMirrors(p);
+          pushEvent(p, 'conveyor_release', { chain: p.conveyorChain, speed: v3Len(p.vel) });
+        } else if (nextAnchor || p.pos.y > oldest.anchor.y + 3.5) {
+          clearAllWebs(p);
           p.mode = 'air';
-          p.anchor = null;
-          p.secondAnchor = null;
           p.conveyorGlideTimer = 0.13;
           p.vel.y = Math.max(p.vel.y + 2.8, 8.5);
           p.styleCombo = Math.min(p.styleCombo + 1, 8);
@@ -1086,9 +1123,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     p.pos.y = 0;
     p.vel.y = 0;
     if (p.mode !== 'ground') {
+      clearAllWebs(p);
       p.mode = 'ground';
-      p.anchor = null;
-      p.secondAnchor = null;
       p.diving = false;
       pushEvent(p, 'land', { impactSpeed });
     }
@@ -1117,9 +1153,8 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
       p.pos.y = b.maxY;
       p.vel.y = 0;
       if (p.mode === 'air' || p.mode === 'swing') {
+        clearAllWebs(p);
         p.mode = 'ground';
-        p.anchor = null;
-        p.secondAnchor = null;
         p.diving = false;
         pushEvent(p, 'land', { impactSpeed, building: b.id });
       }
@@ -1167,9 +1202,8 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
       const minFaceplantSpeed = elasticWhip ? 10.5 : 13.5;
       const minHeadOnCos = elasticWhip ? 0.52 : 0.62;
       if ((p.mode === 'swing' || p.mode === 'air') && p.pos.y > 1.2 && vPerp >= minFaceplantSpeed && cosAngle >= minHeadOnCos) {
+        clearAllWebs(p);
         p.mode = 'faceplant';
-        p.anchor = null;
-        p.secondAnchor = null;
         p.diving = false;
         p.webStretch = 0;
         p.webTension = 0;
@@ -1202,9 +1236,8 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
       const pushingIntoWall = hasMove && (moveX * wallN.x + moveZ * wallN.z < -0.28);
       const wantsWallStick = p.wallCooldown <= 0 && b.maxY > 4 && (pushingIntoWall || (p.mode === 'air' && (input.swingHeld || p.vel.y > -8)));
       if (wantsWallStick && (p.mode !== 'swing' || (pushingIntoWall && p.swingTime > 0.25))) {
+        clearAllWebs(p);
         p.mode = 'wall';
-        p.anchor = null;
-        p.secondAnchor = null;
         p.diving = false;
         p.wallNormal = wallN;
         p.wallBuilding = b;

@@ -377,6 +377,17 @@ html, body {
 .boss-fill {
   background: linear-gradient(90deg, #7f1d1d 0%, #dc2626 55%, #f97316 100%);
 }
+.shield-track {
+  margin-top: 4px;
+  height: 14px;
+  border-color: rgba(250, 204, 21, 0.7);
+}
+.shield-fill {
+  background: linear-gradient(90deg, #b91c1c 0%, #ef4444 55%, #fca5a5 100%);
+}
+.shield-fill.draining {
+  background: linear-gradient(90deg, #0284c7 0%, #38bdf8 60%, #a5f3fc 100%);
+}
 
 /* Top-Right Circular Radar Minimap */
 #hud-top-right {

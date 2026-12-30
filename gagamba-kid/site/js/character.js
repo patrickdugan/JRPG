@@ -355,7 +355,7 @@ export class TotoCharacter {
           shZ = -0.78;
           elbX = -0.82;
         }
-      } else if (state.mode === 'swing' && (state.swingHand === side || (state.secondAnchor && state.secondWebTimer > 0))) {
+      } else if (state.mode === 'swing' && (state.swingHand === side || (state.webs && state.webs.length >= 2))) {
         shX = -2.85;
         shZ = side * 0.18;
         elbX = -0.12;
