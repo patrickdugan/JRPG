@@ -132,11 +132,16 @@ export class HUD {
     // State Badge
     let badgeText = 'GROUND';
     let badgeCls = 'state-badge';
-    if (player.mode === 'swing') {
-      badgeText = player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING';
+    if (player.mode === 'car_catch') {
+      badgeText = 'CAR CATCH!!';
+      badgeCls = 'state-badge swinging';
+    } else if (player.mode === 'swing') {
+      badgeText = player.conveyorChain > 1
+        ? `CONVEYOR x${player.conveyorChain}`
+        : (player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING');
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'wall') {
-      badgeText = 'WALL-RUN';
+      badgeText = player.chargeJump > 0.05 ? `WALL CHARGE ${Math.round(player.chargeJump * 100)}%` : 'WALL-RUN • [SPACE] JUMP';
       badgeCls = 'state-badge wall';
     } else if (player.mode === 'zip') {
       badgeText = 'WEB-ZIP!';
@@ -150,7 +155,7 @@ export class HUD {
     } else if (player.perched) {
       badgeText = 'PERCHED';
     } else if (player.mode === 'air') {
-      badgeText = 'AIRBORNE';
+      badgeText = player.wallJumpChain > 0 ? `WALL-JUMP x${player.wallJumpChain}` : 'AIRBORNE';
     }
     this.el.stateBadge.textContent = badgeText;
     this.el.stateBadge.className = badgeCls;

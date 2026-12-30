@@ -32,10 +32,12 @@ function test(name, fn) {
 
 const city = generateCity();
 
-test('City builds dense New Manila vertical skyline, Kalye Spire, jeepneys, pedestrians, and 18 tokens', () => {
+test('City builds dense New Manila vertical skyline, Kalye Spire, 20 cars/jeepneys, pedestrians, and 18 tokens', () => {
   assert.ok(city.buildings.length >= 70, `Expected >= 70 buildings, got ${city.buildings.length}`);
   assert.ok(city.spirePos.y >= 115, `Expected Kalye Spire >= 115m, got ${city.spirePos.y}`);
-  assert.equal(city.jeepneys.length, 14);
+  assert.equal(city.jeepneys.length, 20);
+  assert.ok(city.jeepneys.some((v) => v.kind === 'car'), 'Should include street cars/taxis');
+  assert.ok(city.jeepneys.some((v) => v.kind === 'jeepney'), 'Should include jeepneys');
   assert.equal(city.pedestrians.length, 28);
   assert.equal(city.tokens.length, 18);
   // Living actors update cleanly
@@ -213,6 +215,100 @@ test('All 4 PS2 Missions (Balloon, Pandesal, Rings, Street Patrol) can be starte
   assert.equal(mm.active, null, 'All enemies web-wrapped should complete Barangay Street Patrol');
   assert.ok(mm.completedTypes.has(MISSION_TYPES.CRIME));
   assert.ok(p.heroPoints > 2500, `Expected substantial Hero Points after 4 missions, got ${p.heroPoints}`);
+});
+
+test('Smooth Conveyor Web-Swinging visibly shoots onto real buildings and auto-chains down avenues', () => {
+  const freshCity = generateCity();
+  const p = createPlayerState();
+  // Start mid-air cruising down the East Avenue (+29m) heading North (-Z)
+  p.pos = { x: 29, y: 26, z: 80 };
+  p.vel = { x: 0, y: 0, z: -24 };
+  p.mode = 'air';
+
+  const anchorBuildingIds = new Set();
+  let sawShootOutProgress = false;
+  let sawConveyorRelease = false;
+  let maxChain = 0;
+
+  for (let i = 0; i < 240; i++) {
+    stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, swingJustPressed: i === 0 }), freshCity, Math.PI, -0.08, 0.016);
+    if (p.mode === 'swing') {
+      if (p.webShootProgress > 0 && p.webShootProgress < 0.9) sawShootOutProgress = true;
+      if (p.anchor?.buildingId) anchorBuildingIds.add(p.anchor.buildingId);
+      if (p.conveyorChain > maxChain) maxChain = p.conveyorChain;
+    }
+    if (p.events.some((e) => e.type === 'conveyor_release')) sawConveyorRelease = true;
+  }
+
+  assert.ok(sawShootOutProgress, 'Web should visibly shoot out from wrist to building wall');
+  assert.ok(sawConveyorRelease, 'Holding swing should smoothly conveyor-release at upswing sweet-spot');
+  assert.ok(maxChain >= 2, `Expected multi-building conveyor chain >= 2, got ${maxChain}`);
+  assert.ok(anchorBuildingIds.size >= 2, `Expected web to attach across >= 2 real skyscrapers, got ${anchorBuildingIds.size}`);
+  assert.ok(p.pos.z < 0, `Conveyor swinging should carry Toto rapidly down the avenue (z=${p.pos.z.toFixed(1)})`);
+});
+
+test('Wall-Jumping supports both Charged Wall-Launch and Mid-Air Proximity Wall-Kicks', () => {
+  const freshCity = generateCity();
+  const b = freshCity.buildings.find((x) => x.maxY >= 18 && x.maxY <= 45 && Math.abs(x.cx) < 120);
+  assert.ok(b);
+
+  // 1. Mid-air proximity Wall-Kick right next to a skyscraper facade
+  const pAir = createPlayerState();
+  pAir.pos = { x: b.cx, y: 10, z: b.maxZ + 0.9 };
+  pAir.vel = { x: 0, y: -3, z: -2 };
+  pAir.mode = 'air';
+  stepPlayerPhysics(pAir, blankInput({ jumpPressed: true }), freshCity, Math.PI, 0, 0.016);
+  assert.ok(pAir.events.some((e) => e.type === 'wall_jump'), 'Tapping Space near a building wall should trigger mid-air wall_jump');
+  assert.ok(pAir.vel.z > 8 && pAir.vel.y > 14, `Wall-kick should launch outward & upward (vz=${pAir.vel.z.toFixed(1)}, vy=${pAir.vel.y.toFixed(1)})`);
+  assert.ok(pAir.wallJumpFlipTimer > 0.3, 'Wall-jump should trigger acrobatic flip animation');
+
+  // 2. Charged Wall-Jump from Wall-Cling
+  const pWall = createPlayerState();
+  pWall.pos = { x: b.cx, y: 8, z: b.maxZ + 0.42 };
+  pWall.mode = 'wall';
+  pWall.wallBuilding = b;
+  pWall.wallNormal = { x: 0, y: 0, z: 1 };
+  for (let i = 0; i < 40; i++) {
+    stepPlayerPhysics(pWall, blankInput({ jumpHeld: true }), freshCity, Math.PI, 0, 0.016);
+  }
+  assert.ok(pWall.chargeJump > 0.7, `Expected wall-jump charge > 0.7, got ${pWall.chargeJump}`);
+  stepPlayerPhysics(pWall, blankInput({ jumpHeld: false }), freshCity, Math.PI, 0, 0.016);
+  assert.equal(pWall.mode, 'air');
+  assert.ok(pWall.vel.z > 18 && pWall.vel.y > 24, `Charged wall-jump should launch forcefully (vz=${pWall.vel.z.toFixed(1)}, vy=${pWall.vel.y.toFixed(1)})`);
+});
+
+test('Oncoming car bumping into Toto triggers Heroic One-Arm Catch Stance, Skid-Stop, and Car Crash', () => {
+  const freshCity = generateCity();
+  const car = freshCity.jeepneys.find((v) => v.kind === 'car');
+  assert.ok(car, 'Should have a street car in city traffic');
+
+  const p = createPlayerState();
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  // Stand right in front of the oncoming car!
+  p.pos = { x: car.x + fx * (car.halfL + 0.6), y: 0, z: car.z + fz * (car.halfL + 0.6) };
+  p.mode = 'ground';
+
+  stepPlayerPhysics(p, blankInput(), freshCity, Math.PI, 0, 0.016);
+  assert.equal(p.mode, 'car_catch', 'Car bumping into Toto should enter heroic car_catch stance');
+  assert.equal(car.caughtByPlayer, true);
+  assert.ok(p.events.some((e) => e.type === 'car_catch_start'), 'Should emit car_catch_start event');
+
+  let sawSkid = false;
+  let sawCrash = false;
+  for (let i = 0; i < 60; i++) {
+    stepPlayerPhysics(p, blankInput(), freshCity, Math.PI, 0, 0.016);
+    if (p.events.some((e) => e.type === 'car_skid')) sawSkid = true;
+    if (p.events.some((e) => e.type === 'car_crash')) sawCrash = true;
+  }
+
+  assert.ok(sawSkid, 'Catching car should emit asphalt skid-stop events');
+  assert.ok(sawCrash, 'Car catch should culminate in car_crash impact event');
+  assert.equal(car.crashed, true, 'Caught car should now be in crashed wreck state');
+  assert.equal(car.speed, 0, 'Crashed car must come to a dead stop');
+  assert.equal(car.crumple, 1.0, 'Crashed car hood should be visibly crumpled');
+  assert.equal(p.carStopCount, 1);
+  assert.ok(p.heroPoints >= 200, `Stopping & crashing car should award >= 200 Hero Points (got ${p.heroPoints})`);
+  assert.equal(p.mode, 'ground', 'Toto should return cleanly to player control after crashing the car');
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

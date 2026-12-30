@@ -34,6 +34,7 @@ let camPitch = -0.18;
 let camFov = 60;
 let camPos = { x: 0, y: 3.4, z: 12.2 };
 let camTarget = { x: 0, y: 1.5, z: 6 };
+let camShake = 0;
 let isDraggingMouse = false;
 let pointerLocked = false;
 
@@ -296,7 +297,36 @@ function processGameEvents() {
   for (const ev of player.events) {
     if (ev.type === 'web_attach') {
       audio.playThwip();
-      spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 6, [1, 1, 1, 0.9], 4, 0.14, 0.35);
+      spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [1, 1, 1, 0.95], 5, 0.14, 0.35);
+      if (ev.conveyorChain > 1) {
+        hud.flashTrick(`CONVEYOR SWING!`, ev.conveyorChain);
+      }
+    } else if (ev.type === 'conveyor_release') {
+      audio.playSwingBoost();
+      spawnParticles(player.pos.x, player.pos.y + 0.8, player.pos.z, 8, [0.6, 0.92, 1, 0.9], 6, 0.14, 0.35);
+    } else if (ev.type === 'wall_jump') {
+      audio.playWallJump(ev.chain || 1);
+      hud.flashTrick(ev.chain > 1 ? 'ALLEY WALL-JUMP!' : 'WALL-JUMP!', ev.chain || 1);
+      spawnParticles(ev.x, ev.y, ev.z, 12, [0.95, 0.95, 0.92, 0.9], 6.5, 0.17, 0.42);
+    } else if (ev.type === 'car_catch_start') {
+      audio.playCarSkid();
+      camShake = 0.25;
+      spawnParticles(ev.x, 0.25, ev.z, 14, [1.0, 0.78, 0.22, 1], 7, 0.15, 0.4);
+    } else if (ev.type === 'car_skid') {
+      if (Math.random() < 0.85) {
+        spawnParticles(ev.x, 0.18, ev.z, 3, [1.0, 0.72, 0.18, 1], 7.5, 0.12, 0.28);
+        spawnParticles(ev.x - ev.fx * 1.4, 0.22, ev.z - ev.fz * 1.4, 2, [0.85, 0.85, 0.88, 0.65], 3.2, 0.22, 0.45);
+      }
+    } else if (ev.type === 'car_crash') {
+      audio.playCarCrash();
+      camShake = 0.65;
+      spawnParticles(ev.x, ev.y, ev.z, 26, [1.0, 0.62, 0.14, 1], 11, 0.22, 0.65);
+      spawnParticles(ev.x, ev.y + 0.4, ev.z, 16, [0.35, 0.36, 0.4, 0.85], 5.5, 0.34, 0.9);
+      missions.bannerText = ev.kind === 'jeepney' ? 'JEEPNEY STOPPED!!' : 'CAR CRASHED & STOPPED!!';
+      missions.bannerSub = 'One-Arm Hero Catch! +200 HERO PTS';
+      missions.bannerTimer = 2.8;
+      missions.chatterText = 'Bystander: "GRABE!! TOTO CAUGHT THAT CAR WITH ONE ARM AND CRUSHED THE HOOD!!"';
+      missions.chatterTimer = 4.5;
     } else if (ev.type === 'swing_boost') {
       audio.playSwingBoost();
       spawnParticles(player.pos.x, player.pos.y + 0.8, player.pos.z, 10, [0.5, 0.9, 1, 0.9], 8, 0.16, 0.4);
@@ -383,16 +413,33 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Active Taut 3D Pendulum Web Line (from Toto's wrist directly to real building anchor!)
+  // 2. Active Taut 3D Pendulum Web Line (visibly shoots out from Toto's wrist onto real skyscraper facade!)
   if (player.mode === 'swing' && player.anchor) {
     const hand = toto.getWebHandWorldPos(player.swingHand);
-    const webM = m4FromSegment(hand, player.anchor, 0.045);
-    renderer.drawUnlit(prim.cyl, webM, [0.96, 0.99, 1.0, 0.95], { depthWrite: true });
-    // Anchor splat glow on building wall
-    const splatM = m4Create();
-    m4Translate(splatM, player.anchor.x, player.anchor.y, player.anchor.z);
-    m4Scale(splatM, 0.65, 0.65, 0.65);
-    renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.9], { additive: true });
+    const prog = clamp(player.webShootProgress, 0.08, 1);
+    const tip = {
+      x: lerp(hand.x, player.anchor.x, prog),
+      y: lerp(hand.y, player.anchor.y, prog),
+      z: lerp(hand.z, player.anchor.z, prog),
+    };
+    const webM = m4FromSegment(hand, tip, 0.048);
+    renderer.drawUnlit(prim.cyl, webM, [0.97, 0.99, 1.0, 0.96], { depthWrite: true });
+
+    // Multi-spoke white web-splat anchored flush on the real building wall!
+    if (prog > 0.9) {
+      const ax = player.anchor.x + (player.anchor.nx || 0) * 0.08;
+      const ay = player.anchor.y + (player.anchor.ny || 0) * 0.08;
+      const az = player.anchor.z + (player.anchor.nz || 0) * 0.08;
+      const splatM = m4Create();
+      m4Translate(splatM, ax, ay, az);
+      m4Scale(splatM, 0.72, 0.72, 0.72);
+      renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.92], { additive: true });
+      const ringM = m4Create();
+      m4Translate(ringM, ax, ay, az);
+      if (Math.abs(player.anchor.nx || 0) > 0.5) m4RotateY(ringM, Math.PI * 0.5);
+      m4Scale(ringM, 0.95, 0.95, 0.2);
+      renderer.drawUnlit(prim.ring, ringM, [0.94, 0.98, 1, 0.85], { additive: true, cull: false });
+    }
   }
 
   // Active Web-Zip dual lines
@@ -409,52 +456,130 @@ function renderDynamicWorld(dt) {
     renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.055), [0.96, 0.99, 1, b.life / 0.25], { additive: true });
   }
 
-  // 3. 14 Festive Philippine Jeepneys cruising New Manila avenues!
+  // 3. 20 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys (with real Catch & Crash Crumple!)
   for (const j of city.jeepneys) {
     if (Math.abs(j.x - player.pos.x) > 190 || Math.abs(j.z - player.pos.z) > 190) continue;
     const base = m4Create();
-    m4Translate(base, j.x, 0, j.z);
+    m4Translate(base, j.x, j.y || 0, j.z);
     m4RotateY(base, j.yaw);
+    if (j.pitch) m4RotateX(base, j.pitch);
+    if (j.roll) m4RotateZ(base, j.roll);
 
-    // Main passenger body (festive striped livery!)
-    const body = new Float32Array(base);
-    m4Translate(body, 0, 1.35, -0.3);
-    m4Scale(body, 2.1, 1.65, 4.4);
-    renderer.drawMesh(prim.box, body, { texId: TEX.JEEPNEY_LIVERY, tint: [1, 1, 1, 1], rim: 0.3 });
+    const crumple = j.crumple || 0;
+    const hazardBlink = j.crashed && Math.sin(timeSec * 14) > 0;
 
-    // Iconic chrome-trimmed Jeepney front hood!
-    const hood = new Float32Array(base);
-    m4Translate(hood, 0, 1.0, 2.45);
-    m4Scale(hood, 1.85, 1.05, 1.45);
-    renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
-
-    // Roof cap & silver bumper
-    const roof = new Float32Array(base);
-    m4Translate(roof, 0, 2.24, -0.2);
-    m4Scale(roof, 2.16, 0.16, 4.6);
-    renderer.drawMesh(prim.box, roof, { texId: TEX.WHITE, tint: [0.95, 0.96, 0.98, 1] });
-
-    const grille = new Float32Array(base);
-    m4Translate(grille, 0, 0.92, 3.2);
-    m4Scale(grille, 1.65, 0.55, 0.12);
-    renderer.drawMesh(prim.box, grille, { texId: TEX.WHITE, tint: [0.85, 0.88, 0.92, 1], rim: 0.6 });
-
-    // 4 wheels
-    for (const wx of [-1.05, 1.05]) {
-      for (const wz of [-1.7, 2.1]) {
-        const w = new Float32Array(base);
-        m4Translate(w, wx, 0.44, wz);
-        m4RotateZ(w, Math.PI * 0.5);
-        m4Scale(w, 0.82, 0.28, 0.82);
-        renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.14, 0.15, 0.18, 1], castShadow: false });
-      }
+    // Emit rising radiator smoke plumes from crashed cars/jeepneys!
+    if (j.crashed && Math.random() < 0.35) {
+      const fx = Math.sin(j.yaw), fz = Math.cos(j.yaw);
+      particles.push({
+        x: j.x + fx * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
+        y: 1.35 + (j.y || 0),
+        z: j.z + fz * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: 2.6 + Math.random() * 1.8,
+        vz: (Math.random() - 0.5) * 1.1,
+        life: 0.95,
+        maxLife: 0.95,
+        size: 0.42,
+        color: [0.32, 0.34, 0.38, 0.72],
+      });
     }
-    // Warm headlights
-    for (const hx of [-0.62, 0.62]) {
-      const hl = new Float32Array(base);
-      m4Translate(hl, hx, 1.05, 3.24);
-      m4Scale(hl, 0.24, 0.24, 0.1);
-      renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: [1, 0.94, 0.65, 1], emissive: 0.9, castShadow: false });
+
+    if (j.kind === 'car') {
+      // Sleek Manila Sedan / Yellow Taxi!
+      const chassis = new Float32Array(base);
+      m4Translate(chassis, 0, 0.78, -0.1);
+      m4Scale(chassis, 1.92, 0.76, 4.15 - crumple * 0.38);
+      renderer.drawMesh(prim.box, chassis, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
+
+      // Tilted/crumpled front hood when caught & crashed by Toto!
+      const hood = new Float32Array(base);
+      m4Translate(hood, 0, 1.04 + crumple * 0.22, 1.38 - crumple * 0.22);
+      if (crumple > 0.05) m4RotateX(hood, -crumple * 0.48);
+      m4Scale(hood, 1.78, 0.24, 1.35);
+      renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.5 });
+
+      // Glass cabin
+      const cabin = new Float32Array(base);
+      m4Translate(cabin, 0, 1.42, -0.25);
+      m4Scale(cabin, 1.66, 0.66, 2.05);
+      renderer.drawMesh(prim.box, cabin, { texId: TEX.WHITE, tint: [0.18, 0.26, 0.36, 1], rim: 0.55 });
+      const roofCap = new Float32Array(base);
+      m4Translate(roofCap, 0, 1.77, -0.25);
+      m4Scale(roofCap, 1.6, 0.09, 1.88);
+      renderer.drawMesh(prim.box, roofCap, { texId: TEX.WHITE, tint: j.color });
+
+      // Manila Taxi roof sign on yellow/white cars
+      if (j.id % 3 === 1) {
+        const sign = new Float32Array(base);
+        m4Translate(sign, 0, 1.94, -0.15);
+        m4Scale(sign, 0.62, 0.24, 0.28);
+        renderer.drawMesh(prim.box, sign, { texId: TEX.WHITE, tint: [1, 0.9, 0.25, 1], emissive: 0.85, castShadow: false });
+      }
+
+      // Chrome bumper (bent inward on crash)
+      const bump = new Float32Array(base);
+      m4Translate(bump, 0, 0.58, 2.05 - crumple * 0.28);
+      m4Scale(bump, 1.86, 0.28, 0.16);
+      renderer.drawMesh(prim.box, bump, { texId: TEX.WHITE, tint: [0.76, 0.8, 0.86, 1] });
+
+      // 4 wheels
+      for (const wx of [-0.95, 0.95]) {
+        for (const wz of [-1.25, 1.32]) {
+          const w = new Float32Array(base);
+          m4Translate(w, wx, 0.38, wz);
+          m4RotateZ(w, Math.PI * 0.5);
+          m4Scale(w, 0.72, 0.26, 0.72);
+          renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.16, 1], castShadow: false });
+        }
+      }
+      // Headlights / blinking amber crash hazards
+      for (const hx of [-0.66, 0.66]) {
+        const hl = new Float32Array(base);
+        m4Translate(hl, hx, 0.82, 2.02 - crumple * 0.26);
+        m4Scale(hl, 0.28, 0.2, 0.1);
+        const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.68, 1];
+        renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.95, castShadow: false });
+      }
+    } else {
+      // Festive Philippine Jeepney!
+      const body = new Float32Array(base);
+      m4Translate(body, 0, 1.35, -0.3);
+      m4Scale(body, 2.1, 1.65, 4.4);
+      renderer.drawMesh(prim.box, body, { texId: TEX.JEEPNEY_LIVERY, tint: [1, 1, 1, 1], rim: 0.3 });
+
+      const hood = new Float32Array(base);
+      m4Translate(hood, 0, 1.0 + crumple * 0.18, 2.45 - crumple * 0.25);
+      if (crumple > 0.05) m4RotateX(hood, -crumple * 0.42);
+      m4Scale(hood, 1.85, 1.05, 1.45 - crumple * 0.25);
+      renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
+
+      const roof = new Float32Array(base);
+      m4Translate(roof, 0, 2.24, -0.2);
+      m4Scale(roof, 2.16, 0.16, 4.6);
+      renderer.drawMesh(prim.box, roof, { texId: TEX.WHITE, tint: [0.95, 0.96, 0.98, 1] });
+
+      const grille = new Float32Array(base);
+      m4Translate(grille, 0, 0.92, 3.2 - crumple * 0.35);
+      m4Scale(grille, 1.65, 0.55, 0.12);
+      renderer.drawMesh(prim.box, grille, { texId: TEX.WHITE, tint: [0.85, 0.88, 0.92, 1], rim: 0.6 });
+
+      for (const wx of [-1.05, 1.05]) {
+        for (const wz of [-1.7, 2.1]) {
+          const w = new Float32Array(base);
+          m4Translate(w, wx, 0.44, wz);
+          m4RotateZ(w, Math.PI * 0.5);
+          m4Scale(w, 0.82, 0.28, 0.82);
+          renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.14, 0.15, 0.18, 1], castShadow: false });
+        }
+      }
+      for (const hx of [-0.62, 0.62]) {
+        const hl = new Float32Array(base);
+        m4Translate(hl, hx, 1.05, 3.24 - crumple * 0.35);
+        m4Scale(hl, 0.24, 0.24, 0.1);
+        const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.65, 1];
+        renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.9, castShadow: false });
+      }
     }
   }
 
@@ -648,25 +773,34 @@ function updateCamera(dt) {
     return;
   }
 
+  // Dramatic low heroic side-angle framing during One-Arm Car Catch!
+  if (player.mode === 'car_catch') {
+    const heroYaw = player.yaw + 0.92;
+    camYaw = dampAngle(camYaw, heroYaw, 8, dt);
+    camFov = damp(camFov, 52, 8, dt);
+  }
+
   // Gentle auto-follow camera behind Toto's swing velocity when player isn't dragging mouse
   const hSpd = Math.hypot(player.vel.x, player.vel.z);
-  if (!pointerLocked && !isDraggingMouse && !mouseRmbDown && hSpd > 6.5 && !keys.has('KeyQ') && !keys.has('KeyZ') && !keys.has('ArrowLeft') && !keys.has('ArrowRight')) {
+  if (player.mode !== 'car_catch' && !pointerLocked && !isDraggingMouse && !mouseRmbDown && hSpd > 6.5 && !keys.has('KeyQ') && !keys.has('KeyZ') && !keys.has('ArrowLeft') && !keys.has('ArrowRight')) {
     const velYaw = Math.atan2(player.vel.x, player.vel.z);
     camYaw = dampAngle(camYaw, velYaw, player.mode === 'swing' ? 2.4 : 1.5, dt);
   }
 
   // Dynamic FOV & trailing distance punch (authentic Spider-Man 2 speed rush!)
   const speedRatio = clamp(player.speedKph / 130, 0, 1);
-  const desiredFov = 58 + speedRatio * 20 + (player.diving ? 6 : 0);
-  camFov = damp(camFov, desiredFov, 6, dt);
+  if (player.mode !== 'car_catch') {
+    const desiredFov = 58 + speedRatio * 20 + (player.diving ? 6 : 0);
+    camFov = damp(camFov, desiredFov, 6, dt);
+  }
 
-  const desiredDist = (player.mode === 'swing' ? 6.8 : 5.4) + speedRatio * 2.4;
-  const pitchAdj = player.diving ? -0.42 : (player.mode === 'swing' ? -0.06 : 0);
+  const desiredDist = player.mode === 'car_catch' ? 4.4 : ((player.mode === 'swing' ? 6.8 : 5.4) + speedRatio * 2.4);
+  const pitchAdj = player.mode === 'car_catch' ? -0.05 : (player.diving ? -0.42 : (player.mode === 'swing' ? -0.06 : 0));
   const effPitch = clamp(camPitch + pitchAdj, -0.82, 0.72);
 
   const lookTarget = {
     x: player.pos.x + player.vel.x * 0.045,
-    y: player.pos.y + 1.25 + clamp(player.vel.y * 0.03, -0.6, 0.8),
+    y: player.pos.y + 1.15 + clamp(player.vel.y * 0.03, -0.6, 0.8),
     z: player.pos.z + player.vel.z * 0.045,
   };
 
@@ -683,9 +817,13 @@ function updateCamera(dt) {
     finalDist = Math.max(1.6, hit.t - 0.55);
   }
 
+  if (camShake > 0) camShake = Math.max(0, camShake - dt * 1.9);
+  const shakeX = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.55 : 0;
+  const shakeY = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.45 : 0;
+
   const desiredEye = {
-    x: lookTarget.x + dirBack.x * finalDist,
-    y: Math.max(0.55, lookTarget.y + dirBack.y * finalDist),
+    x: lookTarget.x + dirBack.x * finalDist + shakeX,
+    y: Math.max(0.55, lookTarget.y + dirBack.y * finalDist + shakeY),
     z: lookTarget.z + dirBack.z * finalDist,
   };
 

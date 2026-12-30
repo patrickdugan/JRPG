@@ -157,12 +157,17 @@ export class TotoCharacter {
       const wallYaw = Math.atan2(state.wallNormal.x, state.wallNormal.z);
       m4RotateY(root, wallYaw);
       m4RotateX(root, Math.PI * 0.48);
-      m4Translate(root, 0, -0.25, 0.25);
+      m4Translate(root, 0, -0.25 - state.chargeJump * 0.14, 0.25 - state.chargeJump * 0.08);
     } else {
       m4RotateY(root, state.yaw);
     }
 
-    if (state.mode === 'ground') {
+    if (state.mode === 'car_catch') {
+      // Iconic heroic one-arm car-stopping braced stance!
+      crouchY = -0.17;
+      bodyPitch = 0.26;
+      trickYaw = -0.42; // Sideways heroic leverage twist so right arm drives straight into the bumper!
+    } else if (state.mode === 'ground') {
       if (state.chargeJump > 0.02) {
         crouchY = -0.24 * state.chargeJump;
         bodyPitch = 0.55 * state.chargeJump;
@@ -183,6 +188,9 @@ export class TotoCharacter {
     } else if (state.mode === 'air') {
       if (state.diving) {
         bodyPitch = 2.45; // Headfirst Spider-Man 2 dive-bomb!
+      } else if (state.wallJumpFlipTimer > 0) {
+        const p = 1 - state.wallJumpFlipTimer / 0.42;
+        trickPitch = -p * Math.PI * 2; // Snappy acrobatic Wall-Jump flip!
       } else if (state.trickTimer > 0) {
         const p = 1 - state.trickTimer / Math.max(state.trickDuration, 0.01);
         if (state.trickType === 1) trickPitch = -p * Math.PI * 2; // Backflip
@@ -320,7 +328,19 @@ export class TotoCharacter {
 
       let shX = 0, shZ = side * 0.16, elbX = -0.35;
 
-      if (state.mode === 'swing' && state.swingHand === side) {
+      if (state.mode === 'car_catch') {
+        if (side === 1) {
+          // Right arm thrust straight out palm-forward stopping the car hood!
+          shX = -1.78;
+          shZ = -0.22;
+          elbX = -0.05;
+        } else {
+          // Left arm braced back & down for powerful counter-balance stance!
+          shX = 0.62;
+          shZ = -0.68;
+          elbX = -0.55;
+        }
+      } else if (state.mode === 'swing' && state.swingHand === side) {
         // Arm reaches straight UP gripping the web line!
         shX = -2.85;
         shZ = side * 0.15;
@@ -396,7 +416,20 @@ export class TotoCharacter {
 
       let hipX = 0, hipZ = side * 0.05, kneeX = 0.08;
 
-      if (state.mode === 'ground') {
+      if (state.mode === 'car_catch') {
+        // Wide heroic skid-bracing lunge stance!
+        if (side === -1) {
+          // Front leg planted deep ahead
+          hipX = -0.92;
+          hipZ = -0.24;
+          kneeX = 1.18;
+        } else {
+          // Back leg extended behind digging sneakers/tsinelas into asphalt!
+          hipX = 0.65;
+          hipZ = 0.34;
+          kneeX = 0.32;
+        }
+      } else if (state.mode === 'ground') {
         if (state.chargeJump > 0.02 || state.perched) {
           hipX = -1.15; hipZ = side * 0.34; kneeX = 1.65;
         } else if (speedH > 0.5) {

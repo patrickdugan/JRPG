@@ -124,6 +124,25 @@ export class AudioEngine {
     if (charged > 0.4) this._noiseBurst(900, 1.5, 0.14, 0.22);
   }
 
+  playWallJump(chain = 1) {
+    const pitch = 220 + Math.min(chain, 8) * 55;
+    this._noiseBurst(760, 1.4, 0.09, 0.32);
+    this._tone(pitch, pitch * 2.1, 0.15, 'triangle', 0.24);
+  }
+
+  playCarSkid() {
+    this._noiseBurst(2200, 4.2, 0.36, 0.34);
+    this._tone(840, 520, 0.32, 'sawtooth', 0.14);
+  }
+
+  playCarCrash() {
+    // Heavy metallic crunch + deep superhero impact slam!
+    this._noiseBurst(380, 0.7, 0.38, 0.55);
+    this._tone(135, 34, 0.34, 'sawtooth', 0.38);
+    this._tone(210, 52, 0.26, 'square', 0.26);
+    setTimeout(() => this._tone(523.25, 659.25, 0.18, 'triangle', 0.2), 110);
+  }
+
   playTrick(combo = 1) {
     const base = 440 * Math.pow(1.06, Math.min(combo, 8));
     this._tone(base, base * 1.25, 0.12, 'triangle', 0.2);

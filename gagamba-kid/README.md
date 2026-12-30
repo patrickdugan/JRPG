@@ -11,10 +11,10 @@ A standalone **WebGL2** 3D open-world web-swinging action game imitating **Treya
     2. **Barangay Sando & Tsinelas** (white barangay basketball *sando*, bare arms/legs, classic blue rubber *tsinelas* flip-flops)
     3. **Classic Gagamba Street Suit** (red-and-blue homemade hero suit with forehead goggles and open spiky hair)
 - **Authentic Treyarch Spider-Man 2 Mechanics**:
-  - **Real Building-Anchored Pendulum Web-Swinging (`Shift` / `RMB`)**: Webs strictly attach to real skyscraper walls and cornices (never thin air!), with radial pendulum tension, downswing acceleration, sweet-spot upward release launch, and automatic low-altitude street clearance reel-in.
+  - **Real Building-Anchored Conveyor Web-Swinging (`Shift` / `RMB`)**: Webs visibly shoot out from Toto's wrist and splat strictly onto real unobstructed skyscraper walls (never thin air!), with critically-damped pendulum tension, automatic low-altitude street clearance reel-in, and smooth **conveyor auto-chaining** down avenues when holding Swing across consecutive buildings.
   - **Mid-Swing Web-Boost (`Space` while swinging)** & **Dive-Bomb Slingshot (`C` / `Ctrl` mid-air -> catch swing near traffic)**.
-  - **Charge Jump (`Hold Space` on ground or wall)** with PS2 circular charge arc.
-  - **Wall-Crawl, Wall-Run & Rooftop Vault**: Run straight up skyscraper facades and vault seamlessly over cornices.
+  - **Charge Jump (`Hold Space` on ground or wall)** + **Wall-Crawl, Wall-Run, Rooftop Vault, Charged Wall-Jump & Mid-Air Alley Wall-Kick Chains (`Space` near any skyscraper wall)**.
+  - **One-Arm Car & Jeepney Catch + Crash**: Step in front of an oncoming Manila car, taxi, or jeepney and Toto spins into a braced superhero stance, thrusts his arm out against the bumper, skids sparks across the asphalt, and **crashes/crumples** the smoking vehicle to a dead stop (`+200 HERO PTS`, press `Space` mid-crash to backflip off the hood!).
   - **Web-Zip to Perches (`E` / `F`)**: Aim-assisted zip line onto ledges, water towers, basketball hoops, billboards, and the `118m` **Kalye Spire**.
   - **Air Tricks (`1–4` mid-air)**, **Gagamba-Sense Reflex Slow-Mo (`V` / `Tab`)**, and **Acrobatic Web-Combat (`LMB`/`J` Strike, `K`/`R` Web-Wrap, `L`/`Alt` Perfect Dodge)**.
 - **New Manila / Kalye Skyline Open World**:
