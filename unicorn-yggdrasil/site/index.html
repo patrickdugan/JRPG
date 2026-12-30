@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation</title>
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <canvas id="gl-canvas" tabindex="0" aria-label="Yggdrasil Unicorn Forest 3D Micro-Voxel Viewport"></canvas>
@@ -67,7 +67,9 @@
         <button id="btn-randomize" tabindex="-1" class="mini-btn" title="Generate a brand-new randomized Yggdrasil world [N]">🎲 Seed #<span id="hud-seed">2026</span></button>
       </div>
       <div class="world-row"><span class="k">Zone</span><b id="hud-biome">Whispering Unicorn Forest</b></div>
-      <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 7.4m</b></div>
+      <div class="world-row"><span class="k">🧭 Compass</span><b id="hud-compass" class="rainbow-text">Continent NE 140m</b></div>
+      <div class="world-row"><span class="k">Explorer</span><b id="hud-explore">X:0 Z:31 • 0 Isles</b></div>
+      <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 9m zoom</b></div>
       <div class="world-row"><span class="k">Build [5/6/7]</span><b id="hud-build">Cocoa Concrete • C:18 M:12 R:12</b></div>
       <div class="world-row"><span class="k">Magic Turtle</span><b id="hud-surf">Ready [8/J]</b></div>
       <div class="world-row"><span class="k">Weather [L]</span><b id="hud-weather">Sunlit Breeze</b></div>
@@ -131,6 +133,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </body>
 </html>

@@ -11,7 +11,9 @@ pub struct OceanParams {
     pub time: f32,
     pub storm_intensity: f32,    // 0.0 (calm) .. 1.0 (raging rainbow storm!)
     pub surge_strength: f32,     // 0.0 .. 1.0 (regular Rainbow Wave Surge)
-    pub surge_radius: f32,       // radial front distance from island center
+    pub surge_radius: f32,       // radial front distance from surge center
+    pub surge_center_x: f32,     // world X center of Rainbow Wave Surge
+    pub surge_center_z: f32,     // world Z center of Rainbow Wave Surge
     pub tsunami_strength: f32,   // 0.0 .. 1.0 (massive 6.5m-8m Mega-Tsunami wall!)
     pub tsunami_pos: f32,        // signed plane coordinate along tsunami travel axis
     pub tsunami_dir_x: f32,      // unit travel vector X
@@ -25,6 +27,8 @@ impl Default for OceanParams {
             storm_intensity: 0.0,
             surge_strength: 0.0,
             surge_radius: 90.0,
+            surge_center_x: 0.0,
+            surge_center_z: 0.0,
             tsunami_strength: 0.0,
             tsunami_pos: -120.0,
             tsunami_dir_x: 0.6,
@@ -80,11 +84,13 @@ impl Rng {
 
 #[inline]
 pub fn hash3(x: i32, y: i32, z: i32) -> f32 {
-    let mut h = (x.wrapping_mul(374_761_393))
-        .wrapping_add(y.wrapping_mul(668_265_263))
-        .wrapping_add(z.wrapping_mul(2_147_483_647));
-    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
-    let u = (h ^ (h >> 16)) as u32;
+    // Unsigned u32 Murmur/xxHash-style mix -> true uniform [0.0, 1.0)!
+    let mut u = (x as u32)
+        .wrapping_mul(374_761_393)
+        .wrapping_add((y as u32).wrapping_mul(668_265_263))
+        .wrapping_add((z as u32).wrapping_mul(2_246_822_519));
+    u = (u ^ (u >> 13)).wrapping_mul(1_274_126_177);
+    u ^= u >> 16;
     (u >> 8) as f32 * (1.0 / 16_777_216.0)
 }
 
@@ -211,15 +217,17 @@ pub fn sample_ocean_height(x: f32, z: f32, p: &OceanParams) -> f32 {
     let w3 = (x * 0.26 - z * 0.22 + t * 2.45).sin() * 0.10 * chop;
     let w4 = (x * 0.44 + z * 0.37 - t * 3.10).sin() * 0.06 * (0.4 + p.storm_intensity * 1.4);
 
-    let dist = x.hypot(z);
+    let sx = x - p.surge_center_x;
+    let sz = z - p.surge_center_z;
+    let dist = sx.hypot(sz);
     let ring = (dist * 0.20 - t * 1.75).sin() * 0.17 * (1.0 + p.storm_intensity * 0.65);
 
-    // Regular Radial Rainbow Wave Surge (V key)
+    // Regular Radial Rainbow Wave Surge (V key) — radiates from current exploration region!
     let mut surge = 0.0;
     if p.surge_strength > 0.001 {
         let delta = dist - p.surge_radius;
         let env = (-(delta * delta) / 56.0).exp();
-        let angle = z.atan2(x);
+        let angle = sz.atan2(sx);
         surge = env * p.surge_strength * 2.25 * (0.78 + 0.22 * (angle * 6.0 + p.time * 2.2).sin());
     }
 

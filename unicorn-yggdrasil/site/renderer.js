@@ -9,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=7';
+} from './shaders.js?v=9';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,
@@ -126,7 +126,7 @@ export class PhotorealisticVoxelRenderer {
     this.pOcean = this._program(OCEAN_VS, OCEAN_FS);
     this.uOcean = this._uniforms(this.pOcean, [
       'uViewProj', 'uTime', 'uSeaLevel', 'uStormIntensity', 'uLightningFlash',
-      'uSurgeStrength', 'uSurgeRadius',
+      'uSurgeStrength', 'uSurgeRadius', 'uSurgeCenter', 'uOceanOffset',
       'uTsunamiStrength', 'uTsunamiPos', 'uTsunamiDir',
       'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uFogColor', 'uNight',
       'uRippleCount', 'uRipples',
@@ -156,15 +156,15 @@ export class PhotorealisticVoxelRenderer {
   }
 
   _initOceanMesh() {
-    // High-density concentric radial ocean mesh around the bigger 128m archipelago out to 344m horizon!
+    // High-density camera-following concentric radial ocean mesh (r = 0..480m!) -> seamless INFINITE Rainbow Sea!
     const gl = this.gl;
-    const rings = 136;
-    const sectors = 144;
+    const rings = 148;
+    const sectors = 152;
     const verts = new Float32Array((rings + 1) * (sectors + 1) * 2);
     let vi = 0;
     for (let r = 0; r <= rings; r++) {
       const t = r / rings;
-      const radius = 14.0 + Math.pow(t, 1.72) * 330.0;
+      const radius = Math.pow(t, 1.85) * 480.0;
       for (let s = 0; s <= sectors; s++) {
         const a = (s / sectors) * Math.PI * 2;
         verts[vi++] = Math.cos(a) * radius;
@@ -388,14 +388,14 @@ export class PhotorealisticVoxelRenderer {
     }
   }
 
-  /// Incrementally uploads ONLY chunks whose version changed (1-4 chunks during hoof digging/water flow!),
-  /// or performs a clean full refresh when the player generates a new randomized world (`N` key).
+  /// Incrementally uploads ONLY slots whose version changed (both live edits AND newly streamed islands/continent!),
+  /// dynamically growing the slot array without flushing existing VAOs, and freeing VAOs for evicted far chunks!
   syncWorldChunks() {
     const w = this.wasm;
     const genId = w.world_gen_id();
     const total = w.chunk_count();
 
-    if (genId !== this.worldGenId || this.chunkSlots.length !== total) {
+    if (genId !== this.worldGenId) {
       for (const slot of this.chunkSlots) {
         if (slot && slot.mesh) this._destroyVoxelVao(slot.mesh);
       }
@@ -403,11 +403,13 @@ export class PhotorealisticVoxelRenderer {
         if (cached && cached.mesh) this._destroyVoxelVao(cached.mesh);
       }
       this.unicornMeshes.clear();
-      this.chunkSlots = new Array(total);
-      for (let i = 0; i < total; i++) {
-        this.chunkSlots[i] = { mesh: null, version: 0 };
-      }
+      this.chunkSlots = [];
+      this.activeChunks.length = 0;
       this.worldGenId = genId;
+    }
+
+    while (this.chunkSlots.length < total) {
+      this.chunkSlots.push({ mesh: null, version: 0 });
     }
 
     let anyChanged = false;
@@ -415,7 +417,10 @@ export class PhotorealisticVoxelRenderer {
       const ver = w.chunk_version(cid);
       const slot = this.chunkSlots[cid];
       if (slot.version !== ver) {
-        if (slot.mesh) this._destroyVoxelVao(slot.mesh);
+        if (slot.mesh) {
+          this._destroyVoxelVao(slot.mesh);
+          slot.mesh = null;
+        }
         slot.mesh = this._createVoxelVaoFromWasm(
           w.chunk_vbo_ptr(cid), w.chunk_vbo_bytes(cid),
           w.chunk_ibo_ptr(cid), w.chunk_ibo_len(cid)
@@ -481,6 +486,10 @@ export class PhotorealisticVoxelRenderer {
     const tsunamiPos = globals[96] || -120.0;
     const tsunamiDirX = globals[97] || 1.0;
     const tsunamiDirZ = globals[98] || 0.0;
+    const surgeCenterX = globals[99] || 0.0;
+    const surgeCenterZ = globals[100] || 0.0;
+    const oceanOffsetX = globals[101] || 0.0;
+    const oceanOffsetZ = globals[102] || 0.0;
 
     const cmdCount = w.draw_cmds_count();
     const cmds = cmdCount > 0 ? new Float32Array(mem, w.draw_cmds_ptr(), cmdCount * 20) : null;
@@ -664,6 +673,8 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform1f(this.uOcean.uLightningFlash, lightningFlash);
     gl.uniform1f(this.uOcean.uSurgeStrength, surgeStrength);
     gl.uniform1f(this.uOcean.uSurgeRadius, surgeRadius);
+    gl.uniform2f(this.uOcean.uSurgeCenter, surgeCenterX, surgeCenterZ);
+    gl.uniform2f(this.uOcean.uOceanOffset, oceanOffsetX, oceanOffsetZ);
     gl.uniform1f(this.uOcean.uTsunamiStrength, tsunamiStrength);
     gl.uniform1f(this.uOcean.uTsunamiPos, tsunamiPos);
     gl.uniform2f(this.uOcean.uTsunamiDir, tsunamiDirX, tsunamiDirZ);

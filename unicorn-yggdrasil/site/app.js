@@ -2,8 +2,8 @@
 // binds 100% keyboard controls + Scroll-to-Zoom + Drag-Orbit + Minecraft Poop-to-Build Concrete/Meta-Metal/Rainbow Bricks,
 // Magic Sea Turtle Wave Surfing, Storms & Lightning, 7m Mega-Tsunamis, Hoof Digging, Water Physics, and 7-Theme Randomizer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=7';
-import { Soundscape } from './audio.js?v=7';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=9';
+import { Soundscape } from './audio.js?v=9';
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -58,13 +58,13 @@ async function boot() {
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=7', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=9', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
   const bytes = await resp.arrayBuffer();
   fillEl.style.width = '68%';
-  statusEl.textContent = 'Generating 58.7M micro-voxel Yggdrasil archipelago, sea islets, lakes & Magic Turtles in Rust…';
+  statusEl.textContent = 'Generating Infinite Yggdrasil Sea, Archipelago Islands & Randomly Generated Continent in Rust…';
 
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
@@ -343,9 +343,18 @@ function updateHudDom(hud, fps = 60) {
   document.getElementById('dseg-apple').style.width = `${Math.round(s[3] * 100)}%`;
   document.getElementById('dseg-kelp').style.width = `${Math.round(s[4] * 100)}%`;
 
-  document.getElementById('hud-theme').textContent = hud.worldTheme;
+  document.getElementById('hud-theme').textContent = hud.region || hud.worldTheme;
   document.getElementById('hud-seed').textContent = `${hud.worldSeed}`;
   document.getElementById('hud-biome').textContent = hud.biome;
+  const compassEl = document.getElementById('hud-compass');
+  if (compassEl) {
+    compassEl.textContent = hud.compass || '';
+  }
+  const exploreEl = document.getElementById('hud-explore');
+  if (exploreEl) {
+    const contTag = hud.continentFound ? '★ Continent Found' : `${hud.islandsFound || 0} Isles`;
+    exploreEl.textContent = `X:${hud.posX ?? 0} Z:${hud.posZ ?? 0} • ${contTag}`;
+  }
   document.getElementById('hud-alt').textContent = `${hud.altitude.toFixed(1)}m • ${hud.zoomDist.toFixed(0)}m zoom`;
   document.getElementById('hud-light').textContent = hud.lighting;
   document.getElementById('hud-cam').textContent = hud.camera;

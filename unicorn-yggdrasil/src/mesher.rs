@@ -1,10 +1,12 @@
-//! Ultra-fast Rust Chunked Greedy Micro-Voxel Mesher (32x32x32 chunks) with Seamless 4-Corner Baked AO!
-//! Enables <1.5ms real-time terrain updates during Hoof Digging, Water Spring Carving, Spire Raising & Flora Blooms!
+//! Ultra-fast Rust Infinite Streaming Greedy Micro-Voxel Mesher (`32x32x32` subchunks) with Seamless 4-Corner Baked AO!
+//! Uses a reusable GPU slot pool so new islands and randomly generated continents stream in at 60 FPS with
+//! bounded VRAM/RAM, while Hoof Digging, Poop Building, and Water Flow re-mesh in <1.5ms anywhere in the infinite world!
 
 use crate::materials::{is_water_voxel, material_def};
-use crate::world::{VoxelWorld, CHUNK_SIZE, HALF_X, HALF_Z, TOTAL_CHUNKS, VOXEL_SIZE};
+use crate::world::{ChunkColumn, VoxelWorld, CHUNKS_Y, CHUNK_SIZE, VOXEL_SIZE};
+use std::collections::HashMap;
 
-/// 24-byte WebGL2-aligned vertex format shared across world chunks, unicorns, and micro-voxel foods.
+/// 24-byte WebGL2-aligned vertex format shared across world chunks, unicorns, turtles, and micro-voxel foods.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct VoxelVertex {
@@ -89,6 +91,154 @@ pub struct ChunkMesh {
     pub version: u32,
 }
 
+/// Zero-copy slot-pooled streaming chunk mesh manager!
+/// Exposes flat `slots` directly to WebGL2 while recycling evicted slots when sailing across infinite oceans.
+pub struct ChunkMeshPool {
+    pub slots: Vec<ChunkMesh>,
+    pub free_slots: Vec<usize>,
+    pub key_to_slot: HashMap<(i32, usize, i32), usize>,
+    pub verts_total: usize,
+    pub tris_total: usize,
+}
+
+impl ChunkMeshPool {
+    pub fn new() -> Self {
+        Self {
+            slots: Vec::with_capacity(1400),
+            free_slots: Vec::with_capacity(256),
+            key_to_slot: HashMap::with_capacity(1400),
+            verts_total: 0,
+            tris_total: 0,
+        }
+    }
+
+    pub fn slot_for_or_alloc(&mut self, key: (i32, usize, i32)) -> usize {
+        if let Some(&sid) = self.key_to_slot.get(&key) {
+            return sid;
+        }
+        let sid = if let Some(reused) = self.free_slots.pop() {
+            reused
+        } else {
+            let idx = self.slots.len();
+            self.slots.push(ChunkMesh::default());
+            idx
+        };
+        self.key_to_slot.insert(key, sid);
+        sid
+    }
+
+    pub fn release_key(&mut self, key: (i32, usize, i32)) {
+        if let Some(sid) = self.key_to_slot.remove(&key) {
+            let slot = &mut self.slots[sid];
+            self.verts_total = self.verts_total.saturating_sub(slot.mesh.vertices.len());
+            self.tris_total = self.tris_total.saturating_sub(slot.mesh.indices.len() / 3);
+            slot.mesh.clear();
+            slot.version = slot.version.wrapping_add(1).max(1);
+            self.free_slots.push(sid);
+        }
+    }
+
+    pub fn remesh_key(&mut self, world: &VoxelWorld, key: (i32, usize, i32)) {
+        let (ccx, cy, ccz) = key;
+        let mut temp = MeshBuffers::default();
+        mesh_subchunk(world, ccx, cy, ccz, &mut temp);
+
+        if temp.indices.is_empty() {
+            // Empty subchunk: release slot if one existed so GPU deletes VAO cleanly!
+            self.release_key(key);
+            return;
+        }
+
+        let sid = self.slot_for_or_alloc(key);
+        let slot = &mut self.slots[sid];
+        self.verts_total = self.verts_total.saturating_sub(slot.mesh.vertices.len());
+        self.tris_total = self.tris_total.saturating_sub(slot.mesh.indices.len() / 3);
+
+        self.verts_total += temp.vertices.len();
+        self.tris_total += temp.indices.len() / 3;
+        slot.mesh = temp;
+        slot.version = slot.version.wrapping_add(1).max(1);
+    }
+
+    /// Re-meshes dirty subchunks closest to `(player_ccx, player_ccz)` first!
+    pub fn remesh_dirty(
+        &mut self,
+        world: &mut VoxelWorld,
+        player_ccx: i32,
+        player_ccz: i32,
+        max_per_frame: usize,
+    ) -> usize {
+        if world.dirty_subchunks.is_empty() {
+            return 0;
+        }
+        let mut list: Vec<(i32, (i32, usize, i32))> = world
+            .dirty_subchunks
+            .iter()
+            .map(|&k| {
+                let d2 = (k.0 - player_ccx) * (k.0 - player_ccx) + (k.2 - player_ccz) * (k.2 - player_ccz);
+                (d2, k)
+            })
+            .collect();
+        list.sort_unstable_by_key(|&(d2, _)| d2);
+
+        let mut rebuilt = 0usize;
+        for (_, key) in list.into_iter().take(max_per_frame) {
+            world.dirty_subchunks.remove(&key);
+            self.remesh_key(world, key);
+            rebuilt += 1;
+        }
+        rebuilt
+    }
+
+    /// Recycles GPU mesh slots & evicts distant unedited procedural columns beyond `unload_radius_cols`!
+    /// Home Yggdrasil columns (`pinned`) and any `player_edited` columns stay preserved in RAM forever
+    /// (their GPU meshes simply re-appear automatically when you sail back!).
+    pub fn evict_far(
+        &mut self,
+        world: &mut VoxelWorld,
+        player_ccx: i32,
+        player_ccz: i32,
+        unload_radius_cols: i32,
+    ) {
+        let r2_mesh = unload_radius_cols * unload_radius_cols;
+        let to_release: Vec<(i32, usize, i32)> = self
+            .key_to_slot
+            .keys()
+            .copied()
+            .filter(|&(ccx, _, ccz)| {
+                let dx = ccx - player_ccx;
+                let dz = ccz - player_ccz;
+                dx * dx + dz * dz > r2_mesh
+            })
+            .collect();
+        for key in to_release {
+            self.release_key(key);
+        }
+
+        let r2_ram = (unload_radius_cols + 4) * (unload_radius_cols + 4);
+        let cols_to_evict: Vec<(i32, i32)> = world
+            .columns
+            .iter()
+            .filter(|&(&(ccx, ccz), col)| {
+                if col.pinned || col.player_edited {
+                    return false;
+                }
+                let dx = ccx - player_ccx;
+                let dz = ccz - player_ccz;
+                dx * dx + dz * dz > r2_ram
+            })
+            .map(|(&k, _)| k)
+            .collect();
+        for ck in cols_to_evict {
+            world.columns.remove(&ck);
+            world.generated_cols.remove(&ck);
+            for cy in 0..CHUNKS_Y {
+                world.dirty_subchunks.remove(&(ck.0, cy, ck.1));
+            }
+        }
+    }
+}
+
 #[inline]
 fn f_to_u8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
@@ -115,25 +265,28 @@ fn is_opaque(world: &VoxelWorld, x: i32, y: i32, z: i32) -> bool {
     m != 0 && !is_water_voxel(m)
 }
 
-/// Greedy-meshes a single 32x32x32 chunk seamlessly across world boundaries in ~0.8ms!
-pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut MeshBuffers) {
+/// Greedy-meshes a single `32x32x32` subchunk `(ccx, cy, ccz)` seamlessly across infinite column boundaries!
+pub fn mesh_subchunk(world: &VoxelWorld, ccx: i32, cy: usize, ccz: i32, out: &mut MeshBuffers) {
     out.clear();
 
-    let x0 = (cx * CHUNK_SIZE) as i32;
-    let y0 = (cy * CHUNK_SIZE) as i32;
-    let z0 = (cz * CHUNK_SIZE) as i32;
+    let Some(col) = world.columns.get(&(ccx, ccz)) else {
+        return;
+    };
+    let y0_u = cy * CHUNK_SIZE;
+    if y0_u >= col.alloc_y {
+        return;
+    }
 
-    // Fast emptiness check (skips >55% of air/underground chunks in microseconds!)
+    // Fast emptiness check inside this column's 32^3 subchunk slab!
     let mut any_non_air = false;
-    'scan: for y in y0..(y0 + CHUNK_SIZE as i32) {
-        for z in z0..(z0 + CHUNK_SIZE as i32) {
-            let row_start = VoxelWorld::idx(x0 as usize, y as usize, z as usize);
-            let slice = &world.voxels[row_start..row_start + CHUNK_SIZE];
-            for &b in slice {
-                if b != 0 {
-                    any_non_air = true;
-                    break 'scan;
-                }
+    let y_end_u = (y0_u + CHUNK_SIZE).min(col.alloc_y);
+    'scan: for y in y0_u..y_end_u {
+        let base = ChunkColumn::lidx(0, y, 0);
+        let slice = &col.voxels[base..base + CHUNK_SIZE * CHUNK_SIZE];
+        for &b in slice {
+            if b != 0 {
+                any_non_air = true;
+                break 'scan;
             }
         }
     }
@@ -141,7 +294,11 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
         return;
     }
 
+    let x0 = ccx * (CHUNK_SIZE as i32);
+    let y0 = y0_u as i32;
+    let z0 = ccz * (CHUNK_SIZE as i32);
     let origin = [x0, y0, z0];
+
     let mut mask = [0u32; CHUNK_SIZE * CHUNK_SIZE];
     let mut ao_buf = [[255u8; 4]; CHUNK_SIZE * CHUNK_SIZE];
 
@@ -154,11 +311,11 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
         for back_face in [false, true] {
             let normal_id: u8 = match (d, back_face) {
                 (0, false) => 0,
-                (0, true)  => 1,
+                (0, true) => 1,
                 (1, false) => 2,
-                (1, true)  => 3,
+                (1, true) => 3,
                 (2, false) => 4,
-                _          => 5,
+                _ => 5,
             };
 
             let mut x = [0i32; 3];
@@ -172,7 +329,7 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
                     for i in 0..CHUNK_SIZE {
                         x[u] = origin[u] + i as i32;
 
-                        let cur = world.get(x[0], x[1], x[2]);
+                        let cur = col.get_local((x[0] - x0) as usize, x[1] as usize, (x[2] - z0) as usize);
                         if cur == 0 {
                             continue;
                         }
@@ -183,7 +340,6 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
                             continue;
                         }
                         let nb = world.get(nx, ny, nz);
-                        // Show face if neighbor is Air, or if solid meets water (so underwater stones still show nicely)
                         let cur_water = is_water_voxel(cur);
                         let nb_water = is_water_voxel(nb);
                         if nb != 0 && !(nb_water && !cur_water) {
@@ -283,11 +439,7 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
                         dv_vec[v] = h as f32;
 
                         let to_world = |p: [f32; 3]| -> [f32; 3] {
-                            [
-                                p[0] * VOXEL_SIZE - HALF_X,
-                                p[1] * VOXEL_SIZE,
-                                p[2] * VOXEL_SIZE - HALF_Z,
-                            ]
+                            [p[0] * VOXEL_SIZE, p[1] * VOXEL_SIZE, p[2] * VOXEL_SIZE]
                         };
 
                         let c00 = to_world(base_pos);
@@ -331,27 +483,7 @@ pub fn mesh_chunk(world: &VoxelWorld, cx: usize, cy: usize, cz: usize, out: &mut
     }
 }
 
-/// Meshes all dirty chunks (on initial generation, meshes the entire archipelago; during live play,
-/// re-meshes only the 1-4 chunks touched by hoof digging or water transforms in ~1-2ms!).
-pub fn remesh_dirty_chunks(world: &mut VoxelWorld, chunks: &mut [ChunkMesh], max_per_frame: usize) -> usize {
-    let mut rebuilt = 0usize;
-    for cid in 0..TOTAL_CHUNKS {
-        if !world.dirty_chunks[cid] {
-            continue;
-        }
-        let (cx, cy, cz) = VoxelWorld::chunk_coords(cid);
-        mesh_chunk(world, cx, cy, cz, &mut chunks[cid].mesh);
-        chunks[cid].version = chunks[cid].version.wrapping_add(1).max(1);
-        world.dirty_chunks[cid] = false;
-        rebuilt += 1;
-        if rebuilt >= max_per_frame {
-            break;
-        }
-    }
-    rebuilt
-}
-
-/// Compact micro-voxel sculptor grid for articulated unicorn parts & fine food models.
+/// Compact micro-voxel sculptor grid for articulated unicorn parts, Magic Sea Turtles & fine food models.
 #[derive(Clone, Copy)]
 pub struct MicroVoxelCell {
     pub solid: bool,

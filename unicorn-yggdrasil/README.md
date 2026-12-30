@@ -4,9 +4,10 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 
 ## Highlights
 
-- **Expanded Randomized Chunked Micro-Voxel World (`58,720,256` micro-voxels at `0.25m`, `128m × 56m × 128m`, `1,792` `32³` chunks)**:
-  - **7 Randomized World Themes** (`N` key, HUD dice button, or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*.
-  - Towering braided **Yggdrasil World-Tree**, walkable Hollow Heart Sanctuary Arch, 4–6 outer satellite sea-stack islets, floating sky-crystal islets, 3 subterranean Crystal Grottos, coastal sea-arches, 2–4 waterfalls, 3 breachable elevated mountain lakes, and a starter South Concrete/Meta-Metal Surf Pier.
+- **Infinite Streaming Micro-Voxel World (Zero Barriers, Zero End-of-World Fall-Off, `32×224×32` dynamic chunks at `0.25m`)**:
+  - **7 Home World Themes** (`N` key, HUD dice button, or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*.
+  - **Endless Archipelago Islands**: Surf, fly, swim, or bridge beyond Yggdrasil in ANY direction to discover procedurally generated islands across 6 archetypes (*Cocoa Volcano Atoll*, *Rainbow Cereal Coral Isle*, *Sakura Blossom Isle*, *Amethyst Crystal Isle*, *Aurora Frost Glacier Isle*, and *Ancient Meta-Ruin Isle*).
+  - **Randomly Generated Continent (`~380m × 300m` primary discovery continent + infinite far continents)**: Every seed places a sprawling multi-biome continent across the Rainbow Ocean with golden beaches, emerald wildlands, cocoa savannahs, sakura highlands, inland rivers/lakes, 40m crystal/snow mountain ranges, wild exotic unicorns, and live HUD compass tracking (`🧭 Compass`).
 - **Minecraft-Style Poop-to-Build Concrete, Meta-Alloy Metal & Rainbow-Puff Bricks**:
   - Eating **Cocoa Puffs** (`1` -> `F`) stocks **Cocoa Concrete (+5)** & **Meta-Alloy Metal (+3)**; eating **Rainbow Cereal** (`2` -> `F`) stocks **Rainbow-Puff Bricks (+5)** & **Metal (+2)**; digging Crystal Geodes yields **+4 Meta-Metal**.
   - **`5` / `K` (Poop Build)**: Tail-lift squat drops a sculpted `4×4×4` micro-voxel (`1.0m`) Minecraft block with bevelled trim snapped cleanly to the 1m build grid behind your unicorn, auto-stacking upward to build forts, piers, ramps, and dams!

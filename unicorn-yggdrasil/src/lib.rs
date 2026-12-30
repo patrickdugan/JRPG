@@ -116,7 +116,7 @@ pub extern "C" fn tick(dt: f32) {
     with_engine_mut(|e| e.tick(dt));
 }
 
-// --- Chunked Micro-Voxel World Zero-Copy Pointers ---
+// --- Infinite Streaming Chunked Micro-Voxel World Zero-Copy Pointers ---
 #[no_mangle]
 pub extern "C" fn world_gen_id() -> u32 {
     with_engine(|e| e.world_gen_id)
@@ -124,18 +124,19 @@ pub extern "C" fn world_gen_id() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn chunk_count() -> usize {
-    with_engine(|e| e.chunks.len())
+    with_engine(|e| e.mesh_pool.slots.len())
 }
 
 #[no_mangle]
 pub extern "C" fn chunk_version(cid: usize) -> u32 {
-    with_engine(|e| e.chunks.get(cid).map(|c| c.version).unwrap_or(0))
+    with_engine(|e| e.mesh_pool.slots.get(cid).map(|c| c.version).unwrap_or(0))
 }
 
 #[no_mangle]
 pub extern "C" fn chunk_vbo_ptr(cid: usize) -> *const u8 {
     with_engine(|e| {
-        e.chunks
+        e.mesh_pool
+            .slots
             .get(cid)
             .map(|c| c.mesh.vertices.as_ptr() as *const u8)
             .unwrap_or(std::ptr::null())
@@ -145,7 +146,8 @@ pub extern "C" fn chunk_vbo_ptr(cid: usize) -> *const u8 {
 #[no_mangle]
 pub extern "C" fn chunk_vbo_bytes(cid: usize) -> usize {
     with_engine(|e| {
-        e.chunks
+        e.mesh_pool
+            .slots
             .get(cid)
             .map(|c| c.mesh.vertices.len() * std::mem::size_of::<VoxelVertex>())
             .unwrap_or(0)
@@ -155,7 +157,8 @@ pub extern "C" fn chunk_vbo_bytes(cid: usize) -> usize {
 #[no_mangle]
 pub extern "C" fn chunk_ibo_ptr(cid: usize) -> *const u32 {
     with_engine(|e| {
-        e.chunks
+        e.mesh_pool
+            .slots
             .get(cid)
             .map(|c| c.mesh.indices.as_ptr())
             .unwrap_or(std::ptr::null())
@@ -164,7 +167,7 @@ pub extern "C" fn chunk_ibo_ptr(cid: usize) -> *const u32 {
 
 #[no_mangle]
 pub extern "C" fn chunk_ibo_len(cid: usize) -> usize {
-    with_engine(|e| e.chunks.get(cid).map(|c| c.mesh.indices.len()).unwrap_or(0))
+    with_engine(|e| e.mesh_pool.slots.get(cid).map(|c| c.mesh.indices.len()).unwrap_or(0))
 }
 
 // --- Articulated Unicorn Mesh Pointers ---
@@ -398,12 +401,13 @@ mod tests {
         assert!(vis && (sx - 0.5).abs() < 0.04 && (sy - 0.5).abs() < 0.04);
 
         println!(
-            "Bigger 512x224x512 Archipelago ({} seed #{}): {} verts, {} tris across {} chunks ({} islets, {} turtles)",
+            "Infinite Streaming Micro-Voxel World ({} seed #{} -> Continent '{}'): {} verts, {} tris across {} active mesh slots ({} home islets, {} turtles)",
             eng.world.theme.label(),
             eng.world_seed,
+            eng.world.continent.name,
             eng.world_verts_total,
             eng.world_tris_total,
-            eng.chunks.len(),
+            eng.mesh_pool.slots.len(),
             eng.world.islet_centers.len(),
             eng.turtles.len()
         );
@@ -412,17 +416,57 @@ mod tests {
         assert_eq!(eng.turtles.len(), 3);
         assert!(eng.turtle_meshes.shell_body.vertices.len() > 800);
 
+        // Verify distant Archipelago Islands & Randomly Generated Continent exist and generate real solid micro-voxels!
+        let mut found_outer_islands = 0usize;
+        for sz in -2..=2 {
+            for sx in -2..=2 {
+                if let Some(isl) = eng.world.island_in_sector(sx, sz) {
+                    let (ih, _, _) = eng.world.sample_outer_terrain(isl.center_x, isl.center_z);
+                    if ih > SEA_LEVEL + 3.0 {
+                        found_outer_islands += 1;
+                    }
+                }
+            }
+        }
+        assert!(found_outer_islands >= 4, "Expected >= 4 discoverable outer islands, got {}", found_outer_islands);
+
+        let cx = eng.world.continent.center_x;
+        let cz = eng.world.continent.center_z;
+        let (ch, ckind, _) = eng.world.sample_outer_terrain(cx, cz);
+        assert_eq!(ckind, 10, "Continent center should register as continent terrain");
+        assert!(ch > SEA_LEVEL + 4.0, "Continent center should rise high above sea level, got {}", ch);
+
+        // Test ZERO BARRIER & ZERO FALL-OFF: travel straight onto the distant Randomly Generated Continent (~295m away!),
+        // verify streaming generates real voxel columns, triggers continent discovery, and Poop-Building works there!
+        eng.unicorns[0].pos = crate::math::Vec3::new(cx, ch + 1.0, cz);
+        eng.unicorns[0].vel = crate::math::Vec3::new(0.0, 0.0, 0.0);
+        for _ in 0..12 {
+            eng.tick(1.0 / 60.0);
+        }
+        assert!(eng.unicorns[0].pos.x.hypot(eng.unicorns[0].pos.z) > 180.0, "Player must NOT be clamped back to 62m!");
+        assert!(eng.unicorns[0].pos.y > SEA_LEVEL, "Player must NOT fall off the world on the Continent!");
+        assert!(eng.continent_discovered, "Landing on the Continent should trigger continent discovery!");
+        let built_before = eng.total_blocks_built;
+        eng.trigger_action(ACT_POOP_BUILD);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.total_blocks_built, built_before + 1, "Poop-Building should work anywhere on the distant Continent!");
+
+        // Return home to test remaining home interactions
+        let home_y = eng.world.query_ground_height(0.0, 31.0, 15.0);
+        eng.unicorns[0].pos = crate::math::Vec3::new(0.0, home_y, 31.0);
+        eng.tick(1.0 / 60.0);
+
         // 1. Test Minecraft-style Poop-to-Build Concrete, Meta-Metal & Rainbow-Puff Brick + Blueprint Stamp!
         let start_concrete = eng.stock_concrete;
         eng.trigger_action(ACT_POOP_BUILD);
         eng.tick(1.0 / 60.0);
         assert_eq!(eng.stock_concrete, start_concrete - 1);
-        assert_eq!(eng.total_blocks_built, 1);
+        assert!(eng.total_blocks_built >= 2);
 
         eng.trigger_action(ACT_CYCLE_BUILD_MAT); // -> Meta-Alloy Metal
         eng.trigger_action(ACT_STAMP_BLUEPRINT); // Builds 5x3 Seawall!
         eng.tick(1.0 / 60.0);
-        assert!(eng.total_blocks_built >= 16, "Blueprint seawall should place 15 blocks");
+        assert!(eng.total_blocks_built >= 17, "Blueprint seawall should place 15 blocks");
 
         // 2. Test Hoof Digging, Water Spring, Spire Raise & Flora Bloom!
         eng.trigger_action(ACT_HOOF_DIG);
@@ -440,12 +484,15 @@ mod tests {
         assert!(eng.tsunami_active);
         assert_eq!(eng.total_tsunamis_seen, 1);
 
-        // 4. Test Magic Sea Turtle Surfing & Wave-Launch Jump!
+        // 4. Test Magic Sea Turtle Surfing past old 86m barrier & Wave-Launch Jump!
         eng.trigger_action(ACT_SURF_TURTLE);
         assert!(eng.riding_turtle.is_some(), "Should mount Magic Sea Turtle");
+        let ti = eng.riding_turtle.unwrap();
+        eng.turtles[ti].pos = crate::math::Vec3::new(0.0, SEA_LEVEL + 0.5, 110.0);
         eng.set_keys(KEY_FORWARD | KEY_SPRINT | KEY_JUMP);
         for _ in 0..25 { eng.tick(1.0 / 60.0); }
         eng.set_keys(0);
+        assert!(eng.turtles[ti].pos.x.hypot(eng.turtles[ti].pos.z) > 90.0, "Magic Turtle must surf freely past old 86m barrier!");
         assert!(eng.ripples.len() >= 1);
         eng.trigger_action(ACT_SURF_TURTLE); // Dismount
         assert!(eng.riding_turtle.is_none());
@@ -470,9 +517,10 @@ mod tests {
         eng.trigger_action(ACT_RAINBOW_WAVE);
         eng.trigger_action(ACT_CYCLE_LIGHTING);
         eng.trigger_action(ACT_CYCLE_CAMERA);
+        let prev_u = eng.unicorns.len();
         eng.unicorns[1].pos = eng.unicorns[0].pos;
         eng.trigger_action(ACT_BREED);
-        assert_eq!(eng.unicorns.len(), 11);
+        assert_eq!(eng.unicorns.len(), prev_u + 1);
         eng.trigger_action(ACT_SWITCH_UNICORN);
 
         let old_seed = eng.world_seed;
@@ -480,6 +528,37 @@ mod tests {
         assert_ne!(eng.world_seed, old_seed);
         assert_eq!(eng.world_gen_id, 2);
         assert!(eng.hud_json.contains("\"stockConcrete\":"));
-        assert!(eng.hud_json.contains("\"ridingTurtle\":"));
+        assert!(eng.hud_json.contains("\"continentName\":"));
+        assert!(eng.hud_json.contains("\"compass\":"));
+    }
+
+    #[test]
+    fn test_continent_decorations() {
+        let mut world = crate::world::VoxelWorld::generate(2026);
+        let cx = world.continent.center_x;
+        let cz = world.continent.center_z;
+        let (ccx0, ccz0) = crate::world::VoxelWorld::world_to_col(cx, cz);
+        let mut counts = [0usize; 42];
+        let mut total_foods = 0usize;
+        for dz in -3..=3 {
+            for dx in -3..=3 {
+                let f = world.generate_streaming_column(ccx0 + dx, ccz0 + dz);
+                total_foods += f.foods.len();
+                if let Some(col) = world.columns.get(&(ccx0 + dx, ccz0 + dz)) {
+                    for &m in &col.voxels {
+                        if (m as usize) < 42 { counts[m as usize] += 1; }
+                    }
+                }
+            }
+        }
+        let (h0, k0, iw0) = world.sample_outer_terrain(cx, cz);
+        let n0 = crate::math::fbm_2d(cx * 0.11, cz * 0.11, 2, world.noise_seed + 521);
+        let b0 = crate::math::fbm_2d(cx * 0.015, cz * 0.015, 2, world.noise_seed + 887);
+        let r0 = crate::math::hash3((cx / 0.25) as i32, (h0 / 0.25) as i32, (cz / 0.25) as i32);
+        println!("DEBUG sample({:.1},{:.1}): h={:.2} kind={} iw={} n_col={:.3} biome_n={:.3} hash3={:.3} noise_seed={}",
+            cx, cz, h0, k0, iw0, n0, b0, r0, world.noise_seed);
+        println!("Continent ({:.0},{:.0}) col({},{}) foods={} EmeraldGrass={} ForestMoss={} PineNeedle={} BlossomPetal={} CocoaPuff={} ShroomCap={}",
+            cx, cz, ccx0, ccz0, total_foods, counts[6], counts[5], counts[16], counts[18], counts[21], counts[24]);
+        assert!(counts[16] + counts[18] + counts[21] + counts[24] > 50, "Continent MUST have lush trees/bushes/shrooms!");
     }
 }

@@ -362,13 +362,13 @@ void main() {
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Micro-voxel cell coordinate (0.25m for expanded 512x224x512 world -> 4x4x4 = 1m Minecraft build blocks, 0.056m for entities!)
+  // Micro-voxel cell coordinate (0.25m infinite world grid -> 4x4x4 = 1m Minecraft blocks everywhere, 0.056m for entities!)
   int flagBits = int(floor(vFlags + 0.5));
   bool isEntity = (flagBits & 1) != 0;
   bool isFlowWater = (flagBits & 2) != 0;
   vec3 cellPos = isEntity
     ? (vLocalPos / 0.056)
-    : ((vWorldPos + vec3(64.0, 0.0, 64.0)) / 0.25);
+    : (vWorldPos / 0.25);
 
   vec3 cellId = floor(cellPos - N * 0.02);
   vec3 f = fract(cellPos);
@@ -492,11 +492,11 @@ void main() {
 
   vec3 color = direct + ambient + localLights + emissive;
 
-  // Photorealistic Aerial Perspective + Misty Ocean / Storm Height Fog
+  // Photorealistic Aerial Perspective + Distant Horizon Clarity (so Islands & Continent Peaks beckon across the sea!)
   float dist = length(uCamPos - vWorldPos);
-  float fogDensity = 0.0056 + uStormIntensity * 0.0032;
+  float fogDensity = 0.0038 + uStormIntensity * 0.0028;
   float distFog = 1.0 - exp(-pow(dist * fogDensity, 1.45));
-  float heightMist = exp(-max(vWorldPos.y - uSeaLevel, 0.0) * 0.14) * (0.20 + uStormIntensity * 0.16) * smoothstep(14.0, 75.0, dist);
+  float heightMist = exp(-max(vWorldPos.y - uSeaLevel, 0.0) * 0.14) * (0.18 + uStormIntensity * 0.16) * smoothstep(24.0, 120.0, dist);
   float fogAmt = clamp(distFog + heightMist, 0.0, 0.88);
   vec3 fogTarget = mix(uFogColor, uSunColor * 1.05, pow(max(dot(-V, L), 0.0), 5.0) * 0.42 * (1.0 - uStormIntensity * 0.6));
   color = mix(color, pow(clamp(fogTarget, 0.0, 1.5), vec3(2.2)), fogAmt);
@@ -515,6 +515,8 @@ uniform float uSeaLevel;
 uniform float uStormIntensity;
 uniform float uSurgeStrength;
 uniform float uSurgeRadius;
+uniform vec2 uSurgeCenter;
+uniform vec2 uOceanOffset;
 uniform float uTsunamiStrength;
 uniform float uTsunamiPos;
 uniform vec2 uTsunamiDir;
@@ -525,7 +527,7 @@ out float vWaveCrest;
 out float vSurgeMask;
 out float vTsunamiMask;
 
-// Matched 100% identically to Rust sample_ocean_height() in src/math.rs!
+// Matched 100% identically to Rust sample_ocean_height() in src/math.rs — Infinite Seamless Ocean!
 float waveHeight(vec2 p, out float surgeOut, out float tsunamiOut) {
   float chop = 1.0 + uStormIntensity * 1.45;
   float spd = 1.0 + uStormIntensity * 0.42;
@@ -536,14 +538,15 @@ float waveHeight(vec2 p, out float surgeOut, out float tsunamiOut) {
   float w3 = sin(p.x * 0.26 - p.y * 0.22 + t * 2.45) * 0.10 * chop;
   float w4 = sin(p.x * 0.44 + p.y * 0.37 - t * 3.10) * 0.06 * (0.4 + uStormIntensity * 1.4);
 
-  float dist = length(p);
+  vec2 sd = p - uSurgeCenter;
+  float dist = length(sd);
   float ring = sin(dist * 0.20 - t * 1.75) * 0.17 * (1.0 + uStormIntensity * 0.65);
 
   float surge = 0.0;
   if (uSurgeStrength > 0.001) {
     float delta = dist - uSurgeRadius;
     float env = exp(-(delta * delta) / 56.0);
-    float ang = atan(p.y, p.x);
+    float ang = atan(sd.y, sd.x);
     surge = env * uSurgeStrength * 2.25 * (0.78 + 0.22 * sin(ang * 6.0 + uTime * 2.2));
   }
 
@@ -566,14 +569,15 @@ float waveHeight(vec2 p, out float surgeOut, out float tsunamiOut) {
 }
 
 void main() {
+  vec2 worldXZ = aXZ + uOceanOffset;
   float s0, sx, sz, t0, tx, tz;
-  float h0 = waveHeight(aXZ, s0, t0);
+  float h0 = waveHeight(worldXZ, s0, t0);
   float eps = 0.45;
-  float hx = waveHeight(aXZ + vec2(eps, 0.0), sx, tx);
-  float hz = waveHeight(aXZ + vec2(0.0, eps), sz, tz);
+  float hx = waveHeight(worldXZ + vec2(eps, 0.0), sx, tx);
+  float hz = waveHeight(worldXZ + vec2(0.0, eps), sz, tz);
 
   vec3 n = normalize(vec3(h0 - hx, eps, h0 - hz));
-  vec3 wp = vec3(aXZ.x, h0, aXZ.y);
+  vec3 wp = vec3(worldXZ.x, h0, worldXZ.y);
 
   vWorldPos = wp;
   vNormal = n;
@@ -647,14 +651,16 @@ void main() {
   float NdotV = max(dot(N, V), 0.02);
   float fresnel = pow(1.0 - NdotV, 4.2);
 
-  float distFromCenter = length(vWorldPos.xz);
-  float swirl = sin(vWorldPos.x * 0.038 + uTime * 0.22) * 0.28 + cos(vWorldPos.z * 0.034 - uTime * 0.18) * 0.24;
-  float specPhase = sqrt(distFromCenter) * 0.34 - uTime * 0.18 + swirl + (N.x + N.z) * 0.85 + fresnel * 0.72 + vTsunamiMask * 0.55;
+  float camDist = length(uCamPos - vWorldPos);
+  float distFromHome = length(vWorldPos.xz);
+  float swirl = sin(vWorldPos.x * 0.036 + uTime * 0.22) * 0.32 + cos(vWorldPos.z * 0.032 - uTime * 0.18) * 0.28;
+  float waveBand = sin(vWorldPos.x * 0.014 - vWorldPos.z * 0.016 + uTime * 0.14) * 1.15;
+  float specPhase = waveBand - uTime * 0.16 + swirl + (N.x + N.z) * 0.90 + fresnel * 0.72 + vTsunamiMask * 0.55;
   vec3 prismBand = rainbow(specPhase);
   vec3 deepOcean = mix(vec3(0.03, 0.17, 0.34), vec3(0.02, 0.07, 0.19), max(uNight, uStormIntensity * 0.65));
   vec3 shallowTeal = vec3(0.10, 0.66, 0.78);
-  float shoreProx = 1.0 - smoothstep(34.0, 56.0, distFromCenter);
-  float horizonCalm = smoothstep(240.0, 56.0, distFromCenter);
+  float shoreProx = 1.0 - smoothstep(34.0, 56.0, distFromHome);
+  float horizonCalm = smoothstep(320.0, 56.0, camDist);
 
   // Blend deep jewel ocean -> luminous rainbow wave swells -> towering Mega-Tsunami emerald-rainbow translucent wall!
   vec3 waterBody = mix(deepOcean, shallowTeal, shoreProx * 0.62);
@@ -669,10 +675,10 @@ void main() {
   float sunGlint = pow(max(dot(N, H), 0.0), 340.0) * 6.5 + pow(max(dot(N, H), 0.0), 36.0) * 0.55;
   vec3 glintCol = mix(uSunColor, prismBand * 1.4, 0.38 + vSurgeMask * 0.45 + vTsunamiMask * 0.3);
 
-  // Sparkling coastal surf foam, storm whitecaps, Rainbow Surge crest & colossal Mega-Tsunami wall foam!
+  // Sparkling coastal surf foam, open-sea wave whitecaps, Rainbow Surge crest & colossal Mega-Tsunami wall foam!
   float foamNoise = 0.5 + 0.5 * sin(vWorldPos.x * 1.85 + sin(vWorldPos.z * 1.55 + uTime * 2.5) * 2.4);
-  float coastalFoam = smoothstep(46.0, 35.5, distFromCenter) * smoothstep(0.38, 0.82, foamNoise + sin(distFromCenter * 1.3 - uTime * 3.0) * 0.35);
-  float stormWhitecap = uStormIntensity * smoothstep(0.55, 1.35, vWaveCrest) * (0.45 + 0.55 * foamNoise);
+  float coastalFoam = smoothstep(46.0, 35.5, distFromHome) * smoothstep(0.38, 0.82, foamNoise + sin(distFromHome * 1.3 - uTime * 3.0) * 0.35);
+  float stormWhitecap = (0.12 + uStormIntensity * 0.88) * smoothstep(0.62, 1.35, vWaveCrest) * (0.45 + 0.55 * foamNoise);
   float crestFoam = smoothstep(0.42, 1.05, vSurgeMask) * (0.55 + 0.45 * foamNoise);
   float tsunamiFoam = smoothstep(0.45, 1.35, vTsunamiMask) * (0.65 + 0.35 * foamNoise);
   float foam = clamp(coastalFoam * 0.82 + stormWhitecap * 0.85 + crestFoam * 1.15 + tsunamiFoam * 1.35 + splashFoam * 0.95, 0.0, 1.0);
@@ -685,9 +691,8 @@ void main() {
   col += prismBand * (vSurgeMask * 1.20 + vTsunamiMask * 0.95 + splashFoam * 0.92);
   col = mix(col, foamCol * (1.28 - uNight * 0.32), foam);
 
-  // Horizon aerial fog blend
-  float camDist = length(uCamPos - vWorldPos);
-  float fog = clamp(1.0 - exp(-pow(camDist * (0.0056 + uStormIntensity * 0.0028), 1.55)), 0.0, 0.96);
+  // Horizon aerial fog blend (matches distant island & continent clarity!)
+  float fog = clamp(1.0 - exp(-pow(camDist * (0.0038 + uStormIntensity * 0.0026), 1.55)), 0.0, 0.96);
   col = mix(col, pow(clamp(uFogColor, 0.0, 1.5), vec3(2.2)), fog);
 
   float alpha = clamp(0.78 + (1.0 - shoreProx) * 0.20 + foam * 0.20 + fresnel * 0.18 + vTsunamiMask * 0.22, 0.74, 0.99);

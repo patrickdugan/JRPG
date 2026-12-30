@@ -338,7 +338,7 @@ html, body {
 @media (max-width: 1020px) {
   .banner {
     top: auto;
-    bottom: 94px;
+    bottom: 134px;
     max-width: min(640px, 90vw);
   }
 }

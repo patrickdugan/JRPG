@@ -17,13 +17,16 @@ use crate::math::{
     project_point, rainbow_spectral, sample_ocean_height, sample_ocean_height_and_normal, Mat4,
     OceanParams, Rng, Vec3, SEA_LEVEL,
 };
-use crate::mesher::{remesh_dirty_chunks, ChunkMesh};
+use crate::mesher::ChunkMeshPool;
 use crate::voxel_models::{
     build_food_mesh_bank, build_turtle_meshes, build_unicorn_meshes, FoodMeshBank, TurtleMeshes,
     UnicornMeshes,
 };
-use crate::world::{BiomeZone, VoxelWorld, WorldTheme, TOTAL_CHUNKS, VOXEL_SIZE};
-use std::collections::VecDeque;
+use crate::world::{
+    BiomeZone, VoxelWorld, WorldTheme, CHUNKS_Y, CHUNK_SIZE, STREAM_RADIUS_COLS,
+    UNLOAD_RADIUS_COLS, VOXEL_SIZE,
+};
+use std::collections::{HashSet, VecDeque};
 use std::f32::consts::{PI, TAU};
 
 // Keyboard input bitflags
@@ -233,6 +236,7 @@ pub struct MagicTurtle {
     pub airborne: bool,
     pub home_orbit_angle: f32,
     pub home_orbit_radius: f32,
+    pub parked_anchor: Option<(f32, f32)>,
     pub wake_cooldown: f32,
 }
 
@@ -308,11 +312,18 @@ pub const MAX_RIPPLES: usize = 16;
 
 pub struct Engine {
     pub world: VoxelWorld,
-    pub chunks: Vec<ChunkMesh>,
+    pub mesh_pool: ChunkMeshPool,
     pub world_gen_id: u32,
     pub world_seed: u64,
     pub world_verts_total: usize,
     pub world_tris_total: usize,
+    pub evict_timer: f32,
+
+    // Infinite Exploration & Landmass Discovery!
+    pub discovered_islands: HashSet<u64>,
+    pub continent_discovered: bool,
+    pub current_region: String,
+    pub compass_hint: String,
 
     pub food_meshes: FoodMeshBank,
     pub turtle_meshes: TurtleMeshes,
@@ -362,6 +373,8 @@ pub struct Engine {
     pub wave_cooldown: f32,
     pub surge_active: bool,
     pub surge_radius: f32,
+    pub surge_center_x: f32,
+    pub surge_center_z: f32,
     pub surge_strength: f32,
     pub surge_washed_shore: bool,
     pub total_waves_seen: u32,
@@ -369,6 +382,7 @@ pub struct Engine {
     pub tsunami_active: bool,
     pub tsunami_strength: f32,
     pub tsunami_pos: f32,
+    pub tsunami_end_pos: f32,
     pub tsunami_dir_x: f32,
     pub tsunami_dir_z: f32,
     pub tsunami_cooldown: f32,
@@ -406,6 +420,8 @@ impl Engine {
             storm_intensity: self.storm_intensity,
             surge_strength: self.surge_strength,
             surge_radius: self.surge_radius,
+            surge_center_x: self.surge_center_x,
+            surge_center_z: self.surge_center_z,
             tsunami_strength: self.tsunami_strength,
             tsunami_pos: self.tsunami_pos,
             tsunami_dir_x: self.tsunami_dir_x,
@@ -421,9 +437,10 @@ impl Engine {
     ) -> Self {
         let mut rng = Rng::new(seed ^ 0x51A2_BEEF);
         let mut world = VoxelWorld::generate(seed);
-        let mut chunks = vec![ChunkMesh::default(); TOTAL_CHUNKS];
-        remesh_dirty_chunks(&mut world, &mut chunks, TOTAL_CHUNKS);
-        let (world_verts_total, world_tris_total) = Self::sum_chunk_counts(&chunks);
+        let mut mesh_pool = ChunkMeshPool::new();
+        mesh_pool.remesh_dirty(&mut world, 0, 4, 2000);
+        let world_verts_total = mesh_pool.verts_total;
+        let world_tris_total = mesh_pool.tris_total;
 
         let food_meshes = food_meshes_reuse.unwrap_or_else(build_food_mesh_bank);
         let turtle_meshes = turtle_meshes_reuse.unwrap_or_else(build_turtle_meshes);
@@ -523,6 +540,7 @@ impl Engine {
                 airborne: false,
                 home_orbit_angle: PI * 0.48,
                 home_orbit_radius: 52.0,
+                parked_anchor: None,
                 wake_cooldown: 0.0,
             },
             MagicTurtle {
@@ -537,6 +555,7 @@ impl Engine {
                 airborne: false,
                 home_orbit_angle: -0.35,
                 home_orbit_radius: 52.5,
+                parked_anchor: None,
                 wake_cooldown: 0.0,
             },
             MagicTurtle {
@@ -551,31 +570,38 @@ impl Engine {
                 airborne: false,
                 home_orbit_angle: -2.82,
                 home_orbit_radius: 53.0,
+                parked_anchor: None,
                 wake_cooldown: 0.0,
             },
         ];
 
         let start_pos = unicorns[0].pos;
         let theme_name = world.theme.label();
+        let (init_region, _, _, init_compass) = world.explore_status(start_pos.x, start_pos.y, start_pos.z);
         let banner = if world_gen_id == 1 {
             format!(
-                "{} (Seed #{}) — 5/K Poop Build • 7 Blueprint • 8/J Surf Magic Turtle • L Storm • 9 Tsunami • N Random Seed",
-                theme_name, seed
+                "{} (Seed #{}) — Infinite Ocean! Surf [8/J] to discover Islands & {} ({})",
+                theme_name, seed, world.continent.name, init_compass
             )
         } else {
             format!(
-                "New Random World: {} (Seed #{})! Press 8/J to surf the Magic Turtle or 5/K to build!",
-                theme_name, seed
+                "New Random World: {} (Seed #{}) — Discover {} ({})!",
+                theme_name, seed, world.continent.name, init_compass
             )
         };
 
         let mut engine = Self {
             world,
-            chunks,
+            mesh_pool,
             world_gen_id,
             world_seed: seed,
             world_verts_total,
             world_tris_total,
+            evict_timer: 0.0,
+            discovered_islands: HashSet::new(),
+            continent_discovered: false,
+            current_region: init_region,
+            compass_hint: init_compass,
             food_meshes,
             turtle_meshes,
             unicorns,
@@ -617,12 +643,15 @@ impl Engine {
             wave_cooldown: 16.0,
             surge_active: true,
             surge_radius: 74.0,
+            surge_center_x: 0.0,
+            surge_center_z: 0.0,
             surge_strength: 0.92,
             surge_washed_shore: false,
             total_waves_seen: 1,
             tsunami_active: false,
             tsunami_strength: 0.0,
             tsunami_pos: -120.0,
+            tsunami_end_pos: 96.0,
             tsunami_dir_x: 0.55,
             tsunami_dir_z: 0.835,
             tsunami_cooldown: 95.0,
@@ -647,16 +676,6 @@ impl Engine {
             engine.spawn_ambient_particle();
         }
         engine
-    }
-
-    fn sum_chunk_counts(chunks: &[ChunkMesh]) -> (usize, usize) {
-        let mut verts = 0;
-        let mut inds = 0;
-        for c in chunks {
-            verts += c.mesh.vertices.len();
-            inds += c.mesh.indices.len();
-        }
-        (verts, inds / 3)
     }
 
     pub fn regenerate_world(&mut self, new_seed: u64) {
@@ -1020,25 +1039,27 @@ impl Engine {
         self.set_banner(format!("Built Minecraft {} ({} blocks)! Press 7 again for next blueprint.", label, blocks));
     }
 
-    /// [8 / J] Mount, Summon, or Dismount a Magic Sea Turtle to surf Rainbow Waves & Mega-Tsunamis!
+    /// [8 / J] Mount, Summon, or Dismount a Magic Sea Turtle ANYWHERE in the infinite Rainbow Ocean!
     fn action_toggle_surf_turtle(&mut self) {
         if let Some(ti) = self.riding_turtle {
-            // Dismount gracefully with an upward leap!
             self.riding_turtle = None;
             let tpos = self.turtles[ti].pos;
+            self.turtles[ti].parked_anchor = Some((tpos.x, tpos.z));
             let u = &mut self.unicorns[self.active_idx];
-            u.pos = tpos.add(Vec3::new(0.0, 1.3, 0.0));
-            u.vel = Vec3::new(u.yaw.sin() * 4.5, 6.8, u.yaw.cos() * 4.5);
+            u.pos = tpos.add(Vec3::new(0.0, 1.35, 0.0));
+            u.vel = Vec3::new(u.yaw.sin() * 5.2, 7.2, u.yaw.cos() * 5.2);
             u.grounded = false;
             self.audio_events.push(SFX_JUMP);
-            self.set_banner("Leapt off the Magic Sea Turtle back onto shore!");
+            self.set_banner("Leapt off the Magic Sea Turtle onto shore!");
             return;
         }
 
-        let u_pos = self.unicorns[self.active_idx].pos;
-        // Find nearest turtle within 14m; otherwise summon Turtle #0 straight to the nearest Rainbow Ocean surf!
+        let (u_pos, u_yaw) = {
+            let u = &self.unicorns[self.active_idx];
+            (u.pos, u.yaw)
+        };
         let mut best_ti = 0usize;
-        let mut best_d = 999.0f32;
+        let mut best_d = 9999.0f32;
         for (i, t) in self.turtles.iter().enumerate() {
             let d = t.pos.sub(u_pos).len();
             if d < best_d {
@@ -1047,28 +1068,50 @@ impl Engine {
             }
         }
 
-        if best_d > 14.0 {
-            // Summon Magic Turtle #0 into clear open Rainbow Ocean surf pointing outward along the coast!
-            let dir = if u_pos.x.hypot(u_pos.z) > 2.0 {
-                Vec3::new(u_pos.x, 0.0, u_pos.z).norm()
+        if best_d > 16.0 {
+            // Find nearest open ocean water around the player anywhere in the infinite world!
+            let mut found = None;
+            let base_ang = if u_pos.x.hypot(u_pos.z) < 60.0 {
+                // Near Yggdrasil: prefer heading out toward the Continent or closest sea!
+                self.world.continent.dir_angle
             } else {
-                Vec3::new(0.0, 0.0, 1.0)
+                u_yaw
             };
-            let surf_r = u_pos.x.hypot(u_pos.z).max(52.5);
-            let tx = dir.x * surf_r;
-            let tz = dir.z * surf_r;
+            'search: for dist_step in [10.0f32, 16.0, 22.0, 28.0, 36.0] {
+                for dir_i in 0..8 {
+                    let ang = base_ang + (dir_i as f32) * (TAU / 8.0);
+                    let tx = u_pos.x + ang.sin() * dist_step;
+                    let tz = u_pos.z + ang.cos() * dist_step;
+                    let gh = self.world.query_ground_height(tx, tz, SEA_LEVEL + 4.0);
+                    if gh < SEA_LEVEL - 0.15 {
+                        found = Some((tx, tz, ang));
+                        break 'search;
+                    }
+                }
+            }
+
+            let (tx, tz, launch_yaw) = found.unwrap_or_else(|| {
+                let d = if u_pos.x.hypot(u_pos.z) > 2.0 {
+                    Vec3::new(u_pos.x, 0.0, u_pos.z).norm()
+                } else {
+                    Vec3::new(0.0, 0.0, 1.0)
+                };
+                let r = (u_pos.x.hypot(u_pos.z) + 12.0).max(52.5);
+                (d.x * r, d.z * r, d.x.atan2(d.z))
+            });
+
             let op = self.ocean_params();
             let ty = sample_ocean_height(tx, tz, &op);
             best_ti = 0;
             self.turtles[0].pos = Vec3::new(tx, ty, tz);
             self.turtles[0].vel = Vec3::default();
-            self.turtles[0].yaw = dir.x.atan2(dir.z) + 0.42;
+            self.turtles[0].yaw = launch_yaw;
+            self.turtles[0].parked_anchor = Some((tx, tz));
         }
 
         self.riding_turtle = Some(best_ti);
         let tpos = self.turtles[best_ti].pos;
         let tyaw = self.turtles[best_ti].yaw;
-        // Frame camera smoothly behind the Magic Turtle looking out across the Rainbow Ocean surf!
         self.cam_yaw = (tyaw + PI).rem_euclid(TAU);
         self.cam_pitch = 0.20;
         self.add_ripple(tpos.x, tpos.z, 2.2);
@@ -1076,46 +1119,43 @@ impl Engine {
         for k in 0..36 {
             self.spawn_burst_particle(tpos.add(Vec3::new(0.0, 0.8, 0.0)), rainbow_spectral(k as f32 / 36.0), 2.3, 0.11, 5.2);
         }
-        self.set_banner("Surfing the Magic Sea Turtle! WASD carve waves • Shift Turbo • Space Wave-Launch • 9 Mega-Tsunami • 8/J Dismount!");
+        self.set_banner(format!(
+            "Surfing Magic Sea Turtle! Infinite Ocean — {} • Shift Turbo • Space Wave-Launch • 8/J Dismount!",
+            self.compass_hint
+        ));
     }
 
-    /// [9] Trigger a Colossal 7-Meter Rainbow Mega-Tsunami sweeping across the entire archipelago!
+    /// [9] Trigger a Colossal 7-Meter Rainbow Mega-Tsunami sweeping through the player's current infinite-world region!
     pub fn trigger_tsunami(&mut self, by_player: bool) {
-        if by_player {
-            // Aim directly toward the player's side of the archipelago so the towering 7m wall arrives dramatically right in front!
-            let p = self.unicorns[self.active_idx].pos;
-            let r = p.x.hypot(p.z);
-            if r > 4.0 {
-                self.tsunami_dir_x = -p.x / r;
-                self.tsunami_dir_z = -p.z / r;
-                // Start ~32m offshore in front of the player along its travel axis (proj = -r, so start at -r - 28)!
-                self.tsunami_pos = (-r - 26.0).max(-88.0);
-            } else {
-                self.tsunami_dir_x = 0.0;
-                self.tsunami_dir_z = -1.0;
-                self.tsunami_pos = -74.0;
-            }
+        let p = self.unicorns[self.active_idx].pos;
+        let (dx, dz) = if by_player {
+            // Aim straight toward the player from their camera-forward horizon!
+            let fwd_x = -self.cam_yaw.sin();
+            let fwd_z = -self.cam_yaw.cos();
+            (-fwd_x, -fwd_z)
         } else {
             let ang = self.rng.range(0.0, TAU);
-            self.tsunami_dir_x = ang.cos();
-            self.tsunami_dir_z = ang.sin();
-            self.tsunami_pos = -98.0;
-        }
+            (ang.cos(), ang.sin())
+        };
+        let player_proj = p.x * dx + p.z * dz;
+        self.tsunami_dir_x = dx;
+        self.tsunami_dir_z = dz;
+        self.tsunami_pos = player_proj - 36.0;
+        self.tsunami_end_pos = player_proj + 110.0;
         self.tsunami_strength = 1.0;
         self.tsunami_active = true;
         self.tsunami_washed = false;
         self.tsunami_cooldown = 110.0;
         self.total_tsunamis_seen += 1;
-        // Storms often accompany Mega-Tsunamis (never downgrading Electric Storm)!
         if self.weather == WeatherState::Clear {
             self.weather = WeatherState::RainbowSquall;
         }
         self.audio_events.push(SFX_TSUNAMI_SIREN);
         self.audio_events.push(SFX_RAINBOW_WAVE);
         if by_player {
-            self.set_banner("⚠ MEGA-TSUNAMI APPROACHING! Press 8/J to surf the 7m Rainbow Wall on the Magic Turtle or build a 5/7 Seawall!");
+            self.set_banner("⚠ MEGA-TSUNAMI APPROACHING! Press 8/J to surf the 7m Rainbow Wall or 7 to Stamp Seawall!");
         } else {
-            self.set_banner("⚠ OCCASIONAL TSUNAMI ALERT! A colossal 7-meter Rainbow Tsunami is sweeping across the archipelago!");
+            self.set_banner("⚠ OCCASIONAL TSUNAMI ALERT! A colossal 7-meter Rainbow Tsunami is rolling across the sea!");
         }
     }
 
@@ -1828,7 +1868,10 @@ impl Engine {
     }
 
     pub fn trigger_rainbow_wave(&mut self, by_player: bool) {
+        let p = self.unicorns[self.active_idx].pos;
         self.surge_active = true;
+        self.surge_center_x = p.x;
+        self.surge_center_z = p.z;
         self.surge_radius = 96.0;
         self.surge_strength = 1.0;
         self.surge_washed_shore = false;
@@ -1838,8 +1881,205 @@ impl Engine {
         if by_player {
             self.set_banner("Summoned a Luminous Rainbow Wave Surge! Surf it on the Magic Turtle [8/J]!");
         } else {
-            self.set_banner("A Rainbow Tidal Wave is surging across the Rainbow Ocean toward Yggdrasil!");
+            self.set_banner("A Rainbow Tidal Wave is surging across the Infinite Rainbow Sea!");
         }
+    }
+
+    /// Streams procedural distant Archipelago Islands & the Randomly Generated Continent seamlessly around the player!
+    fn stream_world_around_player(&mut self, dt: f32) {
+        let p = self.unicorns[self.active_idx].pos;
+        let (pccx, pccz) = VoxelWorld::world_to_col(p.x, p.z);
+
+        // Spiral outward from player column to generate closest island/continent columns first!
+        let mut generated_land = 0usize;
+        let mut checked_ocean = 0usize;
+        'rings: for rad in 0..=STREAM_RADIUS_COLS {
+            for dz in -rad..=rad {
+                for dx in -rad..=rad {
+                    if dx.abs() != rad && dz.abs() != rad {
+                        continue;
+                    }
+                    let ccx = pccx + dx;
+                    let ccz = pccz + dz;
+                    if !self.world.generated_cols.contains(&(ccx, ccz)) {
+                        let feat = self.world.generate_streaming_column(ccx, ccz);
+                        if self.world.columns.contains_key(&(ccx, ccz)) {
+                            generated_land += 1;
+                            for (fk, fpos) in feat.foods {
+                                if self.foods.len() < 340 {
+                                    self.spawn_dropped_food(fk, fpos);
+                                }
+                            }
+                            for l in feat.lights {
+                                if self.world.lights.len() < 160 {
+                                    self.world.lights.push(l);
+                                }
+                            }
+                            if generated_land >= 4 {
+                                break 'rings;
+                            }
+                        } else {
+                            checked_ocean += 1;
+                            if checked_ocean >= 80 {
+                                break 'rings;
+                            }
+                        }
+                    } else if let Some(col) = self.world.columns.get(&(ccx, ccz)) {
+                        // Re-mesh pinned Home Yggdrasil or player-edited columns when sailing back into range!
+                        if col.alloc_y > 0 {
+                            let max_cy = ((col.alloc_y + CHUNK_SIZE - 1) / CHUNK_SIZE).min(CHUNKS_Y);
+                            let any_meshed = (0..max_cy).any(|cy| self.mesh_pool.key_to_slot.contains_key(&(ccx, cy, ccz)));
+                            if !any_meshed {
+                                for cy in 0..max_cy {
+                                    self.world.dirty_subchunks.insert((ccx, cy, ccz));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Re-mesh closest dirty subchunks (both newly streamed islands/continent AND player edits!)
+        let rebuilt = self.mesh_pool.remesh_dirty(&mut self.world, pccx, pccz, 14);
+        if rebuilt > 0 {
+            self.world_verts_total = self.mesh_pool.verts_total;
+            self.world_tris_total = self.mesh_pool.tris_total;
+        }
+
+        // Periodically recycle GPU meshes & unedited procedural columns beyond UNLOAD_RADIUS_COLS
+        self.evict_timer += dt;
+        if self.evict_timer >= 0.45 {
+            self.evict_timer = 0.0;
+            self.mesh_pool.evict_far(&mut self.world, pccx, pccz, UNLOAD_RADIUS_COLS);
+            self.world_verts_total = self.mesh_pool.verts_total;
+            self.world_tris_total = self.mesh_pool.tris_total;
+
+            // Prune very distant streamed foods (> 220m away from player & > 90m from home) so new lands always get foods!
+            if self.foods.len() > 260 {
+                self.foods.retain(|f| {
+                    let dp = f.pos.sub(p).len();
+                    let dh = f.pos.x.hypot(f.pos.z);
+                    dp < 210.0 || dh < 65.0
+                });
+            }
+        }
+
+        // Update live Exploration Compass & Discovery Events!
+        let (region, island_hit, on_continent, compass) = self.world.explore_status(p.x, p.y, p.z);
+        self.current_region = region;
+        self.compass_hint = compass;
+
+        if on_continent && !self.continent_discovered {
+            self.continent_discovered = true;
+            self.audio_events.push(SFX_NEW_WORLD);
+            self.audio_events.push(SFX_BREED_FOAL);
+            for k in 0..60 {
+                self.spawn_burst_particle(p.add(Vec3::new(0.0, 1.5, 0.0)), rainbow_spectral(k as f32 / 60.0), 2.5, 0.13, 6.5);
+            }
+            let cname = self.world.continent.name.clone();
+            self.set_banner(format!(
+                "★ LANDFALL ON THE CONTINENT: {}! Wild unicorns, mountains, rivers & treasures await!",
+                cname
+            ));
+            self.spawn_wild_discovery_unicorn(p.add(Vec3::new(5.0, 0.0, 4.0)));
+            self.spawn_wild_discovery_unicorn(p.add(Vec3::new(-5.0, 0.0, 6.0)));
+        } else if let Some((isl_id, isl_name)) = island_hit {
+            if self.discovered_islands.insert(isl_id) {
+                self.audio_events.push(SFX_NEW_WORLD);
+                for k in 0..44 {
+                    self.spawn_burst_particle(p.add(Vec3::new(0.0, 1.2, 0.0)), rainbow_spectral(k as f32 / 44.0), 2.2, 0.11, 5.2);
+                }
+                let count = self.discovered_islands.len();
+                self.set_banner(format!(
+                    "★ DISCOVERED ISLAND #{}: {}! Keep surfing to find more islands & {}!",
+                    count, isl_name, self.world.continent.name
+                ));
+                if self.unicorns.len() < 20 {
+                    self.spawn_wild_discovery_unicorn(p.add(Vec3::new(4.0, 0.0, 3.0)));
+                }
+            }
+        }
+    }
+
+    fn spawn_wild_discovery_unicorn(&mut self, near: Vec3) {
+        if self.unicorns.len() >= 24 {
+            return;
+        }
+        let mut g = founder_genomes()[self.rng.range_usize(0, 10)].1.clone();
+        g.coat = [
+            CoatAllele::from_usize(self.rng.range_usize(0, CoatAllele::COUNT)),
+            CoatAllele::from_usize(self.rng.range_usize(0, CoatAllele::COUNT)),
+        ];
+        g.pattern = [
+            PatternAllele::from_usize(self.rng.range_usize(0, PatternAllele::COUNT)),
+            PatternAllele::from_usize(self.rng.range_usize(0, PatternAllele::COUNT)),
+        ];
+        g.sheen = [
+            SheenAllele::from_usize(self.rng.range_usize(0, SheenAllele::COUNT)),
+            SheenAllele::from_usize(self.rng.range_usize(0, SheenAllele::COUNT)),
+        ];
+        g.horn = [
+            HornAllele::from_usize(self.rng.range_usize(0, HornAllele::COUNT)),
+            HornAllele::from_usize(self.rng.range_usize(0, HornAllele::COUNT)),
+        ];
+        g.mane = [
+            ManeAllele::from_usize(self.rng.range_usize(0, ManeAllele::COUNT)),
+            ManeAllele::from_usize(self.rng.range_usize(0, ManeAllele::COUNT)),
+        ];
+        g.wings = [
+            WingAllele::from_usize(self.rng.range_usize(0, WingAllele::COUNT)),
+            WingAllele::from_usize(self.rng.range_usize(0, WingAllele::COUNT)),
+        ];
+        g.diet_affinity = [
+            DietKind::from_usize(self.rng.range_usize(0, DietKind::COUNT)),
+            DietKind::from_usize(self.rng.range_usize(0, DietKind::COUNT)),
+        ];
+        let pheno = g.resolve();
+        let diet = DietProfile::new(pheno.favorite_diet);
+        let sy = self.world.query_ground_height(near.x, near.z, 36.0).max(SEA_LEVEL + 0.5);
+        let pos = Vec3::new(near.x, sy, near.z);
+        let meshes = build_unicorn_meshes(
+            &pheno,
+            diet.shares[DietKind::CocoaPuffs as usize],
+            diet.shares[DietKind::RainbowCereal as usize],
+        );
+        let id = self.next_unicorn_id;
+        self.next_unicorn_id += 1;
+        let name = generate_mythic_name(&mut self.rng);
+        self.unicorns.push(Unicorn {
+            id,
+            name,
+            genome: g,
+            pheno,
+            diet,
+            pos,
+            vel: Vec3::default(),
+            yaw: self.rng.range(0.0, TAU),
+            pitch: 0.0,
+            grounded: true,
+            gait_phase: 0.0,
+            speed_smooth: 0.0,
+            graze_timer: 0.0,
+            dig_timer: 0.0,
+            stomp_timer: 0.0,
+            poop_timer: 0.0,
+            magic_timer: 1.0,
+            call_timer: 0.0,
+            wing_flap_phase: 0.0,
+            splash_cooldown: 0.0,
+            age: 99.0,
+            energy: 100.0,
+            stamina: 100.0,
+            magic: 100.0,
+            bond: 82.0,
+            breed_cooldown: 0.0,
+            ai_target: pos,
+            ai_timer: 3.0,
+            ai_state: "Wild Continental Unicorn",
+            mesh_version: 1,
+            meshes,
+        });
     }
 
     pub fn tick(&mut self, dt_raw: f32) {
@@ -1879,19 +2119,14 @@ impl Engine {
         if self.keys & KEY_CAM_UP != 0 { self.cam_pitch = clamp(self.cam_pitch + 1.15 * dt, 0.02, 1.25); }
         if self.keys & KEY_CAM_DOWN != 0 { self.cam_pitch = clamp(self.cam_pitch - 1.15 * dt, 0.02, 1.25); }
 
-        // Update Magic Sea Turtles & Player (either surfing on a Magic Turtle OR galloping freely on land/water!)
+        // Update Magic Sea Turtles & Player (ZERO world barriers — explore infinitely!)
         self.tick_turtles_and_player(dt);
         self.tick_ai_unicorns(dt);
         self.tick_camera(dt);
         self.tick_particles(dt);
 
-        // Incremental <2ms dirty-chunk re-meshing for live Minecraft building, hoof digging, and flowing water!
-        let rebuilt = remesh_dirty_chunks(&mut self.world, &mut self.chunks, 14);
-        if rebuilt > 0 {
-            let (v, t) = Self::sum_chunk_counts(&self.chunks);
-            self.world_verts_total = v;
-            self.world_tris_total = t;
-        }
+        // Stream distant Islands & the Randomly Generated Continent + <2ms dirty-chunk re-meshing!
+        self.stream_world_around_player(dt);
 
         self.pack_render_frame();
         self.rebuild_hud_json();
@@ -1977,13 +2212,15 @@ impl Engine {
             }
         }
 
-        // 2. Occasional Colossal 7-Meter Rainbow Mega-Tsunami sweeping across the archipelago!
+        // 2. Occasional Colossal 7-Meter Rainbow Mega-Tsunami sweeping through the infinite ocean!
         if self.tsunami_active {
             self.tsunami_pos += dt * 15.5;
-            // Massive prismatic spray curtain along the tsunami crest!
-            if self.tsunami_pos > -70.0 && self.tsunami_pos < 75.0 {
+            let p_pos = self.unicorns[self.active_idx].pos;
+            let p_perp = -p_pos.x * self.tsunami_dir_z + p_pos.z * self.tsunami_dir_x;
+            // Massive prismatic spray curtain along the tsunami crest centered near the player!
+            if self.tsunami_pos < self.tsunami_end_pos {
                 for _ in 0..10 {
-                    let along = self.rng.range(-55.0, 55.0);
+                    let along = p_perp + self.rng.range(-55.0, 55.0);
                     let wx = self.tsunami_dir_x * self.tsunami_pos - self.tsunami_dir_z * along;
                     let wz = self.tsunami_dir_z * self.tsunami_pos + self.tsunami_dir_x * along;
                     let col = rainbow_spectral(along * 0.03 + self.time * 0.4);
@@ -2000,13 +2237,13 @@ impl Engine {
                     self.push_particle(p);
                 }
             }
-            // Wash abundant Rainbow Cereal & Cocoa Puffs high up onto shores when Tsunami hits center!
-            if self.tsunami_pos > 0.0 && !self.tsunami_washed {
+            let p_proj = p_pos.x * self.tsunami_dir_x + p_pos.z * self.tsunami_dir_z;
+            if self.tsunami_pos > p_proj && !self.tsunami_washed {
                 self.tsunami_washed = true;
                 self.audio_events.push(SFX_THUNDER);
                 let beach_len = self.world.beach_points.len();
                 for i in 0..beach_len {
-                    if i % 2 == 0 && self.foods.len() < 255 {
+                    if i % 2 == 0 && self.foods.len() < 290 {
                         let bp = self.world.beach_points[i];
                         let kind = if i % 4 == 0 { DietKind::CocoaPuffs } else { DietKind::RainbowCereal };
                         let ox = self.rng.range(-1.8, 1.8);
@@ -2015,7 +2252,7 @@ impl Engine {
                     }
                 }
             }
-            if self.tsunami_pos > 96.0 {
+            if self.tsunami_pos > self.tsunami_end_pos {
                 self.tsunami_strength = (self.tsunami_strength - dt * 0.6).max(0.0);
                 if self.tsunami_strength <= 0.01 {
                     self.tsunami_active = false;
@@ -2067,8 +2304,8 @@ impl Engine {
                 let wave_boost_add = if slope_mag > 0.08 { slope_mag * 22.0 } else { 0.0 };
                 t.surf_boost = lerp(t.surf_boost, wave_boost_add, clamp(dt * 4.0, 0.0, 1.0));
 
-                let mut max_spd = 13.5 + t.surf_boost;
-                if sprinting { max_spd += 7.5; }
+                let mut max_spd = 16.5 + t.surf_boost;
+                if sprinting { max_spd += 9.5; }
 
                 if has_move {
                     let dir = move_dir.norm();
@@ -2094,17 +2331,17 @@ impl Engine {
                     surf_sprays.push((t.pos, 2.0));
                 }
 
-                // Can surf smoothly out to +/- 85m across the huge Rainbow Ocean & around outer islets!
-                let try_x = clamp(t.pos.x + t.vel.x * dt, -86.0, 86.0);
-                let try_z = clamp(t.pos.z + t.vel.z * dt, -86.0, 86.0);
+                // ZERO WORLD BARRIER! Surf infinitely across the Endless Rainbow Sea to distant islands & the Continent!
+                let try_x = t.pos.x + t.vel.x * dt;
+                let try_z = t.pos.z + t.vel.z * dt;
                 let gx = self.world.query_ground_height(try_x, t.pos.z, t.pos.y + 1.0);
-                if gx <= wave_h + 1.1 || t.airborne {
+                if gx <= wave_h + 1.15 || t.airborne {
                     t.pos.x = try_x;
                 } else {
                     t.vel.x *= -0.35;
                 }
                 let gz = self.world.query_ground_height(t.pos.x, try_z, t.pos.y + 1.0);
-                if gz <= wave_h + 1.1 || t.airborne {
+                if gz <= wave_h + 1.15 || t.airborne {
                     t.pos.z = try_z;
                 } else {
                     t.vel.z *= -0.35;
@@ -2144,18 +2381,32 @@ impl Engine {
                     surf_sprays.push((t.pos, clamp(spd / 12.0, 0.7, 1.8)));
                 }
             } else {
-                // Autonomous peaceful Magic Sea Turtle cruising gracefully around the coastline & islets!
-                t.home_orbit_angle += dt * (0.085 + (ti as f32) * 0.02);
-                let tx = t.home_orbit_angle.cos() * t.home_orbit_radius;
-                let tz = t.home_orbit_angle.sin() * t.home_orbit_radius;
-                let dx = tx - t.pos.x;
-                let dz = tz - t.pos.z;
-                let target_yaw = dx.atan2(dz);
-                let mut diff = (target_yaw - t.yaw + PI).rem_euclid(TAU) - PI;
-                diff = clamp(diff, -2.5 * dt, 2.5 * dt);
-                t.yaw += diff;
-                t.pos.x += dx * clamp(dt * 0.6, 0.0, 1.0);
-                t.pos.z += dz * clamp(dt * 0.6, 0.0, 1.0);
+                // Autonomous Magic Sea Turtle: either gently bobbing where parked on a distant shore, or orbiting Yggdrasil!
+                if let Some((ax, az)) = t.parked_anchor {
+                    t.home_orbit_angle += dt * 0.28;
+                    let tx = ax + t.home_orbit_angle.cos() * 3.5;
+                    let tz = az + t.home_orbit_angle.sin() * 3.5;
+                    let dx = tx - t.pos.x;
+                    let dz = tz - t.pos.z;
+                    let target_yaw = dx.atan2(dz);
+                    let mut diff = (target_yaw - t.yaw + PI).rem_euclid(TAU) - PI;
+                    diff = clamp(diff, -2.5 * dt, 2.5 * dt);
+                    t.yaw += diff;
+                    t.pos.x += dx * clamp(dt * 0.7, 0.0, 1.0);
+                    t.pos.z += dz * clamp(dt * 0.7, 0.0, 1.0);
+                } else {
+                    t.home_orbit_angle += dt * (0.085 + (ti as f32) * 0.02);
+                    let tx = t.home_orbit_angle.cos() * t.home_orbit_radius;
+                    let tz = t.home_orbit_angle.sin() * t.home_orbit_radius;
+                    let dx = tx - t.pos.x;
+                    let dz = tz - t.pos.z;
+                    let target_yaw = dx.atan2(dz);
+                    let mut diff = (target_yaw - t.yaw + PI).rem_euclid(TAU) - PI;
+                    diff = clamp(diff, -2.5 * dt, 2.5 * dt);
+                    t.yaw += diff;
+                    t.pos.x += dx * clamp(dt * 0.6, 0.0, 1.0);
+                    t.pos.z += dz * clamp(dt * 0.6, 0.0, 1.0);
+                }
                 let (wh, wn) = sample_ocean_height_and_normal(t.pos.x, t.pos.z, &op);
                 t.pos.y = lerp(t.pos.y, wh, clamp(dt * 10.0, 0.0, 1.0));
                 let fwd_n = wn.x * t.yaw.sin() + wn.z * t.yaw.cos();
@@ -2296,8 +2547,9 @@ impl Engine {
             }
 
             u.vel.y -= gravity * dt;
-            let try_x = clamp(u.pos.x + u.vel.x * dt, -62.0, 62.0);
-            let try_z = clamp(u.pos.z + u.vel.z * dt, -62.0, 62.0);
+            // ZERO WORLD BARRIER & ZERO FALL-OFF! Run, swim, glide & build infinitely across oceans, islands & continents!
+            let try_x = u.pos.x + u.vel.x * dt;
+            let try_z = u.pos.z + u.vel.z * dt;
             let max_step = if u.grounded { 2.25 } else { 1.4 };
 
             let gx = self.world.query_smooth_ground(try_x, u.pos.z, u.pos.y);
@@ -2484,8 +2736,8 @@ impl Engine {
                     close_to_food = true;
                 }
 
-                let nx = clamp(u.pos.x + u.vel.x * dt, -58.0, 58.0);
-                let nz = clamp(u.pos.z + u.vel.z * dt, -58.0, 58.0);
+                let nx = u.pos.x + u.vel.x * dt;
+                let nz = u.pos.z + u.vel.z * dt;
                 let gy = self.world.query_smooth_ground(nx, nz, u.pos.y);
                 if (gy - u.pos.y).abs() < 1.9 {
                     u.pos.x = nx;
@@ -2538,14 +2790,19 @@ impl Engine {
         let (desired_pos, look_at) = match self.camera_mode {
             CameraMode::YggdrasilVista => {
                 let orbit = self.cam_yaw + 0.35;
-                let dist = clamp(self.cam_dist, 42.0, 92.0);
+                let dist = clamp(self.cam_dist, 42.0, 96.0);
                 let pitch = clamp(self.cam_pitch, 0.14, 1.05);
                 let cp = pitch.cos();
-                let target = Vec3::new(0.0, 22.0, 0.0);
+                // Orbit Yggdrasil when home, OR sweep cinematically over your current island/continent when exploring far!
+                let target = if u.pos.x.hypot(u.pos.z) < 75.0 {
+                    Vec3::new(0.0, 22.0, 0.0)
+                } else {
+                    Vec3::new(u.pos.x, u.pos.y.max(SEA_LEVEL) + 11.0, u.pos.z)
+                };
                 let eye = Vec3::new(
-                    orbit.sin() * cp * dist,
+                    target.x + orbit.sin() * cp * dist,
                     target.y + pitch.sin() * dist * 0.65,
-                    orbit.cos() * cp * dist,
+                    target.z + orbit.cos() * cp * dist,
                 );
                 (eye, target)
             }
@@ -2634,8 +2891,9 @@ impl Engine {
     }
 
     fn spawn_ambient_particle(&mut self) {
+        let focus = self.unicorns.get(self.active_idx).map(|u| u.pos).unwrap_or_default();
         let roll = self.rng.next_f32();
-        if roll < 0.44 {
+        if roll < 0.44 && focus.x.hypot(focus.z) < 85.0 {
             let a = self.rng.range(0.0, TAU);
             let r = self.rng.range(2.0, 24.0);
             let col = if self.rng.chance(0.55) { [0.42, 0.98, 0.80] } else { [1.0, 0.86, 0.34] };
@@ -2650,18 +2908,18 @@ impl Engine {
                 gravity: -0.05,
             };
             self.push_particle(p);
-        } else if roll < 0.76 {
+        } else if roll < 0.82 {
             let a = self.rng.range(0.0, TAU);
-            let r = self.rng.range(10.0, 46.0);
-            let wx = a.cos() * r;
-            let wz = a.sin() * r;
-            let wy = self.world.query_ground_height(wx, wz, 32.0) + self.rng.range(0.6, 4.2);
+            let r = self.rng.range(4.0, 38.0);
+            let wx = focus.x + a.cos() * r;
+            let wz = focus.z + a.sin() * r;
+            let wy = self.world.query_ground_height(wx, wz, 36.0).max(SEA_LEVEL) + self.rng.range(0.6, 4.8);
             let p = Particle {
                 pos: Vec3::new(wx, wy, wz),
                 vel: Vec3::new(self.rng.range(-0.4, 0.4), self.rng.range(-0.15, 0.35), self.rng.range(-0.4, 0.4)),
                 color: rainbow_spectral(self.rng.next_f32()),
                 emissive: 2.1,
-                size: 0.065,
+                size: 0.070,
                 life: self.rng.range(3.0, 6.5),
                 max_life: 6.5,
                 gravity: 0.0,
@@ -2778,15 +3036,23 @@ impl Engine {
 
     pub fn pack_render_frame(&mut self) {
         let aspect = self.viewport_w / self.viewport_h.max(1.0);
-        let proj = mat4_perspective(52.0_f32.to_radians(), aspect, 0.25, 380.0);
+        // Extended far clip (620m) so distant Archipelago Islands & Continent mountain ranges loom across the sea!
+        let proj = mat4_perspective(52.0_f32.to_radians(), aspect, 0.25, 620.0);
         let view = mat4_look_at(self.cam_pos, self.cam_target, Vec3::new(0.0, 1.0, 0.0));
         let view_proj = mat4_mul(&proj, &view);
 
         let (sun_dir, sun_col, sky_zenith, sky_horizon, fog_col, night_factor) = self.compute_sun_and_sky();
 
-        let shadow_eye = sun_dir.scale(88.0).add(Vec3::new(0.0, 16.0, 0.0));
-        let shadow_view = mat4_look_at(shadow_eye, Vec3::new(0.0, 10.0, 2.0), Vec3::new(0.0, 1.0, 0.0));
-        let shadow_proj = mat4_ortho(-62.0, 62.0, -62.0, 62.0, 12.0, 185.0);
+        // Dynamic Shadow Map follows the player seamlessly across the entire infinite world!
+        let p_focus = self.unicorns[self.active_idx].pos;
+        let sc = Vec3::new(
+            (p_focus.x * 0.5).round() * 2.0,
+            clamp(p_focus.y, 6.0, 22.0),
+            (p_focus.z * 0.5).round() * 2.0,
+        );
+        let shadow_eye = sc.add(sun_dir.scale(96.0));
+        let shadow_view = mat4_look_at(shadow_eye, sc, Vec3::new(0.0, 1.0, 0.0));
+        let shadow_proj = mat4_ortho(-76.0, 76.0, -76.0, 76.0, 12.0, 210.0);
         let light_vp = mat4_mul(&shadow_proj, &shadow_view);
 
         let sun_world = self.cam_pos.add(sun_dir.scale(190.0));
@@ -2833,13 +3099,18 @@ impl Engine {
         self.globals_buf[90] = if sun_vis { 1.0 } else { 0.0 };
         self.globals_buf[91] = self.viewport_w;
         self.globals_buf[92] = self.viewport_h;
-        // Storm, Lightning & Mega-Tsunami uniforms!
+        // Storm, Lightning, Mega-Tsunami & Infinite Ocean Streaming Uniforms!
         self.globals_buf[93] = self.storm_intensity;
         self.globals_buf[94] = self.lightning_flash;
         self.globals_buf[95] = self.tsunami_strength;
         self.globals_buf[96] = self.tsunami_pos;
         self.globals_buf[97] = self.tsunami_dir_x;
         self.globals_buf[98] = self.tsunami_dir_z;
+        self.globals_buf[99] = self.surge_center_x;
+        self.globals_buf[100] = self.surge_center_z;
+        // Snap infinite ocean mesh origin to 4m grid around camera -> seamless endless Rainbow Ocean forever!
+        self.globals_buf[101] = (self.cam_pos.x / 4.0).floor() * 4.0;
+        self.globals_buf[102] = (self.cam_pos.z / 4.0).floor() * 4.0;
 
         // Pack live water splash ripple rings
         self.ripples_buf.fill(0.0);
@@ -3073,6 +3344,7 @@ impl Engine {
         self.hud_json.clear();
         self.hud_json.push_str(&format!(
             "{{\"activeIdx\":{},\"herdCount\":{},\"totalBred\":{},\"biome\":\"{}\",\"altitude\":{:.1},\
+\"posX\":{:.0},\"posZ\":{:.0},\"region\":\"{}\",\"compass\":\"{}\",\"islandsFound\":{},\"continentFound\":{},\"continentName\":\"{}\",\
 \"worldSeed\":{},\"worldTheme\":\"{}\",\"dugVoxels\":{},\"transforms\":{},\"blocksBuilt\":{},\"zoomDist\":{:.1},\
 \"buildMat\":\"{}\",\"stockConcrete\":{},\"stockMetal\":{},\"stockRainbow\":{},\
 \"ridingTurtle\":{},\"surfSpeed\":{:.1},\
@@ -3086,6 +3358,8 @@ impl Engine {
 \"worldVerts\":{},\"worldTris\":{},\"particleCount\":{},\"rippleCount\":{},\
 \"herd\":[{}]}}",
             self.active_idx, self.unicorns.len(), self.total_bred, biome.label(), u.pos.y,
+            u.pos.x, u.pos.z, Self::escape_json(&self.current_region), Self::escape_json(&self.compass_hint),
+            self.discovered_islands.len(), self.continent_discovered, Self::escape_json(&self.world.continent.name),
             self.world_seed, Self::escape_json(self.world.theme.label()),
             self.total_dug_voxels, self.total_transforms, self.total_blocks_built, self.cam_dist,
             self.build_mat.label(), self.stock_concrete, self.stock_metal, self.stock_rainbow,
