@@ -97,6 +97,11 @@ export class Soundscape {
       case 15: this._playTurtleMount(); break;
       case 16: this._playThunder(); break;
       case 17: this._playTsunamiSiren(); break;
+      case 18: this._playCandyPickup(); break;
+      case 19: this._playNuclearBuild(); break;
+      case 20: this._playBossRoar(); break;
+      case 21: this._playBossHit(); break;
+      case 22: this._playBossVictory(); break;
     }
   }
 
@@ -244,5 +249,44 @@ export class Soundscape {
     this._noiseBurst(1.4, 310, 0.18, 0.0);
     this._tone(98, 1.35, 'sawtooth', 0.065, 0.0, 146.8);
     this._tone(196, 1.20, 'triangle', 0.055, 0.12, 293.66);
+  }
+
+  _playCandyPickup() {
+    // Sparkling crystalline purple-candy chime arpeggio!
+    [783.99, 1046.5, 1318.5, 1567.98, 2093.0].forEach((f, i) => {
+      this._tone(f, 0.22, 'sine', 0.055, i * 0.036, f * 1.03);
+    });
+  }
+
+  _playNuclearBuild() {
+    // Geiger clicks + resonant nuclear reactor & server rack power-up hum!
+    [0.0, 0.04, 0.09, 0.13].forEach((d) => this._noiseBurst(0.02, 3200, 0.10, d));
+    this._tone(110, 0.55, 'sawtooth', 0.065, 0.08, 220);
+    this._tone(330, 0.48, 'triangle', 0.06, 0.14, 660);
+    this._tone(660, 0.42, 'sine', 0.05, 0.24, 987.77);
+  }
+
+  _playBossRoar() {
+    // Dramatic cyber-synth bass drop + AI Unicorn singularity awakening chord!
+    this._noiseBurst(0.6, 520, 0.18, 0.0);
+    this._tone(82.4, 1.1, 'sawtooth', 0.095, 0.0, 55.0);
+    [220, 277.18, 329.63, 466.16, 659.25].forEach((f, i) => {
+      this._tone(f, 0.85, 'sawtooth', 0.045, 0.06 + i * 0.06, f * 0.94);
+    });
+  }
+
+  _playBossHit() {
+    // Punchy plasma laser strike + reactor overload crunch!
+    this._noiseBurst(0.18, 1600, 0.16, 0.0);
+    this._tone(880, 0.22, 'sawtooth', 0.075, 0.0, 140);
+    this._tone(320, 0.25, 'triangle', 0.07, 0.04, 640);
+  }
+
+  _playBossVictory() {
+    // Glorious polyphonic rainbow-purple boss victory fanfare!
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0].forEach((f, i) => {
+      this._tone(f, 0.72, 'triangle', 0.068, i * 0.07);
+      this._tone(f * 0.5, 0.72, 'sine', 0.045, i * 0.07);
+    });
   }
 }

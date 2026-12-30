@@ -4,6 +4,11 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 
 ## Highlights
 
+- **Purple Sparkles, 5 Thematic Micro-Voxel Castles, Magic Candies, Nuclear Power Plant, AI Data Center & AI Unicorn Final Boss**:
+  - **5 Walkable Thematic Castles** framing Central Yggdrasil (plus procedural castle keeps on outer islands, all charted with `🏰` icons on the Magic Map for instant Sky-Beacon or Bifrost Warp!): **Peppermint Candy Citadel** (red-and-white spiral candy-cane towers), **Rainbow Prism Palace** (prismatic stained glass), **Purple Sparkle Amethyst Keep** (swirling purple sparkles!), **Cocoa Truffle Fortress**, and **Aurora Frost Crystal Palace**.
+  - **Magic Candies → Poop Uranium-235 & AI Cores**: Collect **Peppermint Swirl Candies**, **Purple Sparkle Fizz Stars**, **Rainbow Prism Gummies**, and **Sour Uranium Isotope Pops** inside & around every castle to stock **☢️ Uranium-235** & **🖥️ AI Silicon**.
+  - **Build a Nuclear Power Plant & Hyperscale AI Data Center (`I` key or `6→5` Poop-Build)**: Cycle `6` to poop individual glowing **☢️ Uranium-235 Fuel Rod Blocks** & **🖥️ AI Server Racks** (`5`/`K`), OR press **`I`** to poop-construct full-scale 3-stage micro-voxel mega-structures — *Uranium Containment Dome → Hyperbolic Cooling Tower → 1.21 GW Twin-Core Reactor* + *GPU Server Hall → Liquid-Cooled Tensor Tower → Neural Singularity Spire*!
+  - **Final Boss: 👑 OMEGA-PRISM, THE AI UNICORN**: Completing both Stage 3/3 facilities awakens a giant articulated cyber-mecha AI Unicorn boss (`1000 HP`, 3 phases, plasma orb barrages, purple sparkles & uranium reactor chest). Battle it with **`4` (Rainbow-Purple Horn Beam)**, **`6→5` (Uranium Poop Overload Bomb!)**, **`Y` (Crystal Spire)**, and **`V`/`9` (Coolant Short-Circuit Wave/Tsunami)** to win a friendly playable Baby Cyber-AI Unicorn (`Omega-Mini`) into your herd!
 - **Infinite Streaming Micro-Voxel World (Central Yggdrasil `(0, 0)`, Zero Barriers, Zero End-of-World Fall-Off, `32×224×32` dynamic chunks at `0.25m`)**:
   - **Central Yggdrasil Sanctuary (`(0, 0)`) across 7 Home Themes** (`N` key, HUD dice button, or `?seed=12345`): Yggdrasil Mountain & World-Tree stay permanently anchored dead-center at `(0, 0)` across *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*, encircled by randomized home sea-stacks and floating sky-islets.
   - **Deep Island Generation Randomizations (10 Archetypes × 5 Macro-Shapes)**: Every random seed generates an endless surrounding archipelago combining **10 distinct archetypes** (*Cocoa Volcano Atoll*, *Rainbow Cereal Coral Isle*, *Sakura Blossom Isle*, *Amethyst Crystal Isle*, *Aurora Frost Glacier Isle*, *Ancient Meta-Ruin Isle*, *Floating Sky-Crown Atoll*, *Twin-Spire Canyon Mesa*, *Giant Shroom Grotto Isle*, and *Golden Apple Orchard Isle*) × **5 distinct procedural island silhouettes** (*Volcanic Cone*, *Crescent Lagoon Atoll*, *Twin-Peak Saddle*, *Terraced Ziggurat Mesa*, and *Star Peninsula*) with randomized rotation, elongation, lobes, crater lagoons, and hovering crystal sky-crowns!
@@ -36,8 +41,9 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 | `WASD` / `Arrow Keys` | Run freely across Yggdrasil or carve waves while surfing the Magic Turtle |
 | `Shift` | Gallop / Surf Turbo Boost |
 | `Space` | Jump / Wing-Glide / Magic Turtle Wave-Crest Aerial Launch |
-| `5` / `K` | **Poop Build** — place a `1m` (`4×4×4`) Concrete, Meta-Metal, or Rainbow-Puff Brick block |
-| `6` | Cycle build material (**Cocoa Concrete** / **Meta-Alloy Metal** / **Rainbow-Puff Brick**) |
+| `I` | **Build Nuclear Plant / AI Data Center / Summon AI Boss** — poop-construct next mega-stage (requires 4 ☢️ Uranium or 4 🖥️ AI Cores from Magic Candies!) |
+| `5` / `K` | **Poop Build** — place a `1m` (`4×4×4`) Concrete, Meta-Metal, Rainbow Brick, **☢️ Uranium-235 Rod**, or **🖥️ AI Server Rack** (Uranium near Boss = Critical Overload!) |
+| `6` | Cycle build material (**Cocoa Concrete** / **Meta-Alloy Metal** / **Rainbow-Puff Brick** / **☢️ Uranium-235 Rod** / **🖥️ AI Server Rack**) |
 | `7` | **Blueprint Stamp** — build Seawall, Ocean Arch Bridge, or Prism Watchtower |
 | `8` / `J` | **Surf Magic Sea Turtle** — mount, summon, or dismount |
 | `L` | Cycle Weather (*Sunlit Breeze* / *Rainbow Squall* / *Electric Rainbow Storm*) |

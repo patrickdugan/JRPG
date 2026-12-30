@@ -4,8 +4,8 @@
 // Sky-Beacon Waypoints & Bifrost Horn-Warp!), Minecraft Poop-to-Build, Magic Sea Turtle Surfing,
 // Storms & Lightning, 7m Mega-Tsunamis, Hoof Digging, Water Physics, and Seed Randomizer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=11';
-import { Soundscape } from './audio.js?v=11';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=12';
+import { Soundscape } from './audio.js?v=12';
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -16,19 +16,19 @@ const KEY_BITS = {
   Space: 1 << 5,
   KeyQ: 1 << 6,
   KeyE: 1 << 7,
-  KeyR: 1 << 8, KeyI: 1 << 8,
+  KeyR: 1 << 8,
   KeyZ: 1 << 9,
 };
 
 const ACTION_KEYS = {
-  KeyF: 1, Enter: 1,           // Eat Cocoa Puffs / Rainbow Cereal / Forest forage (restocks Concrete/Metal/Rainbow bricks!)
+  KeyF: 1, Enter: 1,           // Eat Magic Candies / Cocoa Puffs / Rainbow Cereal
   Digit1: 2,                   // Scatter Cocoa Puffs
   Digit2: 3,                   // Scatter Rainbow Cereal
   Digit3: 4,                   // Harmonic Herd Call
-  Digit4: 5,                   // Horn Magic Burst
+  Digit4: 5,                   // Horn Magic Beam (hits AI Unicorn Boss!)
   KeyB: 6,                     // Court & Breed Diploid Foal
   Tab: 7,                      // Switch Active Unicorn
-  KeyV: 8,                     // Summon Rainbow Wave Surge
+  KeyV: 8,                     // Summon Rainbow Wave Surge (coolant short-circuit on Boss!)
   KeyT: 9,                     // Cycle Photorealistic Lighting Preset
   KeyC: 10,                    // Cycle Camera Mode
   KeyX: 11,                    // Hoof Dig crater / trench / breach mountain lakes & dams!
@@ -38,12 +38,13 @@ const ACTION_KEYS = {
   Equal: 16, BracketRight: 16, // Keyboard Zoom In
   Minus: 17, BracketLeft: 17,  // Keyboard Zoom Out
   KeyP: 18, Home: 18,          // Re-Center Camera Directly Behind Player Unicorn!
-  Digit5: 19, KeyK: 19,        // Poop-to-Build Minecraft 1m Block (Cocoa Concrete / Meta-Metal / Rainbow-Puff Brick)!
+  Digit5: 19, KeyK: 19,        // Poop-to-Build Block (Concrete / Metal / Rainbow / Uranium / AI Server Rack!)
   Digit6: 20,                  // Cycle Poop-Build Material
   Digit7: 21,                  // Stamp Minecraft Blueprint (Seawall / Arch Bridge / Beacon Watchtower)!
   Digit8: 22, KeyJ: 22,        // Mount / Summon / Dismount Magic Sea Turtle Surfboard!
   Digit9: 23,                  // Trigger Colossal 7m Rainbow Mega-Tsunami!
   KeyL: 24,                    // Cycle Weather (Clear -> Rainbow Squall -> Electric Rainbow Storm)!
+  KeyI: 25,                    // Poop-Build Nuclear Power Plant / AI Data Center / Summon AI Unicorn Boss!
 };
 
 const decoder = new TextDecoder('utf-8');
@@ -58,6 +59,7 @@ async function boot() {
   const mapModalEl = document.getElementById('magic-map-modal');
   const btnRandomize = document.getElementById('btn-randomize');
   const btnMagicMap = document.getElementById('btn-magic-map');
+  const btnBuildFacility = document.getElementById('btn-build-facility');
   const minimapWrap = document.getElementById('minimap-wrap');
   const minimapCanvas = document.getElementById('minimap-canvas');
   const mapCanvas = document.getElementById('magic-map-canvas');
@@ -75,7 +77,7 @@ async function boot() {
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=11', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=12', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
@@ -192,6 +194,84 @@ async function boot() {
       },
     ];
 
+    if (data.aiBoss && data.aiBoss.active) {
+      list.unshift({
+        kind: 'boss',
+        id: 'ai-boss',
+        name: 'OMEGA-PRISM — AI Unicorn Boss',
+        subtitle: `FINAL BOSS • Phase ${data.aiBoss.phase}/3 • ${data.aiBoss.hp}/${data.aiBoss.maxHp} HP`,
+        archetype: 'Cyber-Mecha AI Unicorn',
+        shape: 'Singularity Final Boss',
+        x: data.aiBoss.x,
+        z: data.aiBoss.z,
+        colorHex: '#d954ff',
+        discovered: true,
+        hasLagoon: false,
+        hasCrown: true,
+        peak: 28,
+        dist: distOf(data.aiBoss.x, data.aiBoss.z),
+      });
+    }
+
+    if (data.nuclearPlant && data.nuclearPlant.built) {
+      list.push({
+        kind: 'facility',
+        id: 'nuclear-plant',
+        name: `Nuclear Power Plant (Stage ${data.nuclearPlant.stage}/3)`,
+        subtitle: 'Pooped Uranium-235 Reactor & Cooling Tower',
+        archetype: 'Nuclear Reactor Facility',
+        shape: data.nuclearPlant.stage >= 3 ? '1.21 GW Online' : 'Under Construction',
+        x: data.nuclearPlant.x,
+        z: data.nuclearPlant.z,
+        colorHex: '#4eff44',
+        discovered: true,
+        hasLagoon: false,
+        hasCrown: false,
+        peak: 15,
+        dist: distOf(data.nuclearPlant.x, data.nuclearPlant.z),
+      });
+    }
+
+    if (data.dataCenter && data.dataCenter.built) {
+      list.push({
+        kind: 'facility',
+        id: 'ai-datacenter',
+        name: `AI Data Center (Stage ${data.dataCenter.stage}/3)`,
+        subtitle: 'Obsidian GPU Server Hall & Neural Singularity Spire',
+        archetype: 'Hyperscale AI Data Center',
+        shape: data.dataCenter.stage >= 3 ? 'AI Unicorn Ready' : 'Training Cluster',
+        x: data.dataCenter.x,
+        z: data.dataCenter.z,
+        colorHex: '#c854ff',
+        discovered: true,
+        hasLagoon: false,
+        hasCrown: true,
+        peak: 18,
+        dist: distOf(data.dataCenter.x, data.dataCenter.z),
+      });
+    }
+
+    if (Array.isArray(data.castles)) {
+      data.castles.forEach((c, ci) => {
+        list.push({
+          kind: 'castle',
+          id: `castle-${ci}`,
+          name: c.name,
+          subtitle: `Thematic Castle • Magic Candies Inside!`,
+          archetype: c.theme,
+          shape: 'Walkable Magic Candy Citadel',
+          x: c.x,
+          z: c.z,
+          colorHex: c.colorHex || '#ff52a8',
+          discovered: true,
+          hasLagoon: false,
+          hasCrown: false,
+          peak: 18,
+          dist: distOf(c.x, c.z),
+        });
+      });
+    }
+
     for (const isl of data.islands) {
       list.push({
         kind: 'island',
@@ -273,6 +353,38 @@ async function boot() {
       miniCtx.beginPath();
       miniCtx.arc(tx, ty, 2.3, 0, Math.PI * 2);
       miniCtx.fill();
+    }
+
+    // Thematic Castles on Mini-Map!
+    if (Array.isArray(data.castles)) {
+      for (const c of data.castles) {
+        const [cx2, cy2] = toPx(c.x, c.z);
+        if (Math.hypot(cx2 - half, cy2 - half) > half - 5) continue;
+        drawCastleIcon(miniCtx, cx2, cy2, 4.0, c.colorHex);
+      }
+    }
+
+    // Nuclear Plant, AI Data Center & AI Unicorn Boss on Mini-Map!
+    if (data.nuclearPlant && data.nuclearPlant.built) {
+      const [nx, ny] = toPx(data.nuclearPlant.x, data.nuclearPlant.z);
+      if (Math.hypot(nx - half, ny - half) <= half - 4) {
+        miniCtx.fillStyle = '#4eff44';
+        miniCtx.fillRect(nx - 3, ny - 3, 6, 6);
+      }
+    }
+    if (data.dataCenter && data.dataCenter.built) {
+      const [dx, dy] = toPx(data.dataCenter.x, data.dataCenter.z);
+      if (Math.hypot(dx - half, dy - half) <= half - 4) {
+        miniCtx.fillStyle = '#c854ff';
+        miniCtx.fillRect(dx - 3, dy - 3, 6, 6);
+      }
+    }
+    if (data.aiBoss && data.aiBoss.active) {
+      const [bx, by] = toPx(data.aiBoss.x, data.aiBoss.z);
+      const bd = Math.hypot(bx - half, by - half);
+      const dbx = bd > half - 9 ? half + ((bx - half) / bd) * (half - 9) : bx;
+      const dby = bd > half - 9 ? half + ((by - half) / bd) * (half - 9) : by;
+      drawStar(miniCtx, dbx, dby, 6, 6.5, 2.8, '#e048ff', '#4eff44');
     }
 
     // Central Yggdrasil (0, 0) Golden Star (clamped to rim if far away so you ALWAYS know where Home is!)
@@ -496,8 +608,51 @@ async function boot() {
       drawStar(atlasCtx, wx, wy, 5, 8.5, 3.6, '#ff6de8', '#ffffff');
     }
 
-    // Active Selected Landmark Label Overlay (for islands)
-    if (selEntry && selEntry.kind === 'island') {
+    // Thematic Castles (Peppermint, Rainbow, Purple Sparkle Amethyst, Cocoa, Frost) on Full Atlas!
+    if (Array.isArray(mapData.castles)) {
+      mapData.castles.forEach((c, ci) => {
+        const [cx2, cy2] = toPx(c.x, c.z);
+        if (cx2 < -18 || cx2 > W + 18 || cy2 < -18 || cy2 > H + 18) return;
+        const isSel = selEntry && selEntry.id === `castle-${ci}`;
+        if (isSel) {
+          atlasCtx.strokeStyle = '#ff9ef8';
+          atlasCtx.lineWidth = 2.2;
+          atlasCtx.beginPath();
+          atlasCtx.arc(cx2, cy2, 10 + pulse * 3.5, 0, Math.PI * 2);
+          atlasCtx.stroke();
+        }
+        drawCastleIcon(atlasCtx, cx2, cy2, isSel ? 6.2 : 5.0, c.colorHex);
+      });
+    }
+
+    // Nuclear Power Plant & AI Data Center Facilities on Full Atlas!
+    if (mapData.nuclearPlant && mapData.nuclearPlant.built) {
+      const [nx, ny] = toPx(mapData.nuclearPlant.x, mapData.nuclearPlant.z);
+      if (nx > -20 && nx < W + 20 && ny > -20 && ny < H + 20) {
+        drawStar(atlasCtx, nx, ny, 3, 7.5, 3.2, '#4eff44', '#083308');
+      }
+    }
+    if (mapData.dataCenter && mapData.dataCenter.built) {
+      const [dx, dy] = toPx(mapData.dataCenter.x, mapData.dataCenter.z);
+      if (dx > -20 && dx < W + 20 && dy > -20 && dy < H + 20) {
+        drawStar(atlasCtx, dx, dy, 4, 7.5, 3.4, '#c854ff', '#1a0638');
+      }
+    }
+    if (mapData.aiBoss && mapData.aiBoss.active) {
+      const [bx, by] = toPx(mapData.aiBoss.x, mapData.aiBoss.z);
+      if (bx > -24 && bx < W + 24 && by > -24 && by < H + 24) {
+        atlasCtx.strokeStyle = '#ff54ea';
+        atlasCtx.lineWidth = 2.6;
+        atlasCtx.beginPath();
+        atlasCtx.arc(bx, by, 13 + pulse * 5, 0, Math.PI * 2);
+        atlasCtx.stroke();
+        drawStar(atlasCtx, bx, by, 6, 10.5, 4.5, '#e048ff', '#4eff44');
+        drawMapLabel(atlasCtx, bx, by - 20, '👑 AI UNICORN BOSS', 'rgba(38, 6, 48, 0.92)', '#ff94f6');
+      }
+    }
+
+    // Active Selected Landmark Label Overlay (for islands, castles, facilities)
+    if (selEntry && (selEntry.kind === 'island' || selEntry.kind === 'castle' || selEntry.kind === 'facility')) {
       const [sx, sy] = toPx(selEntry.x, selEntry.z);
       if (sx > -30 && sx < W + 30 && sy > -30 && sy < H + 30) {
         drawMapLabel(
@@ -561,6 +716,15 @@ async function boot() {
     } else if (sel.kind === 'continent') {
       tags.push(`<span class="map-tag gold">🌍 Randomly Generated Continent</span>`);
       tags.push(`<span class="map-tag ${sel.discovered ? 'disc' : ''}">${sel.discovered ? '★ Explored' : 'Uncharted Coast'}</span>`);
+    } else if (sel.kind === 'castle') {
+      tags.push(`<span class="map-tag gold">🏰 Thematic Castle</span>`);
+      tags.push(`<span class="map-tag">🍬 Magic Candies Inside</span>`);
+    } else if (sel.kind === 'boss') {
+      tags.push(`<span class="map-tag gold">👑 FINAL BOSS LIVE</span>`);
+      tags.push(`<span class="map-tag">⚡ ${sel.subtitle}</span>`);
+    } else if (sel.kind === 'facility') {
+      tags.push(`<span class="map-tag disc">${sel.archetype}</span>`);
+      tags.push(`<span class="map-tag gold">${sel.shape}</span>`);
     } else {
       tags.push(`<span class="map-tag">${sel.archetype}</span>`);
       tags.push(`<span class="map-tag gold">${sel.shape}</span>`);
@@ -595,11 +759,17 @@ async function boot() {
       row.className = `realm-row${i === idx ? ' selected' : ''}`;
       const badge = entry.kind === 'yggdrasil'
         ? '✦'
-        : entry.kind === 'continent'
-          ? '🌍'
-          : entry.discovered
-            ? '★'
-            : '';
+        : entry.kind === 'castle'
+          ? '🏰'
+          : entry.kind === 'boss'
+            ? '👑'
+            : entry.kind === 'facility'
+              ? '⚡'
+              : entry.kind === 'continent'
+                ? '🌍'
+                : entry.discovered
+                  ? '★'
+                  : '';
       row.innerHTML = `
         <span class="realm-swatch" style="background:${entry.colorHex};box-shadow:0 0 7px ${entry.colorHex};"></span>
         <div class="realm-meta">
@@ -760,6 +930,19 @@ async function boot() {
       sound.unlock();
       setMapOpen(!mapOpen);
       btnMagicMap.blur();
+    });
+  }
+
+  if (btnBuildFacility) {
+    btnBuildFacility.addEventListener('click', () => {
+      sound.unlock();
+      wasm.trigger_action(25);
+      latestHud = readHudJson(wasm);
+      updateHudDom(latestHud, fpsDisplay);
+      miniDirtyTerrain = true;
+      refreshMiniMap();
+      btnBuildFacility.blur();
+      canvas.focus();
     });
   }
 
@@ -1184,6 +1367,31 @@ function drawStar(ctx, cx, cy, spikes, outerR, innerR, fill, stroke) {
   ctx.restore();
 }
 
+function drawCastleIcon(ctx, cx, cy, r, color) {
+  ctx.save();
+  ctx.fillStyle = color || '#ff52a8';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.2;
+  // Crisp mini battlement turret silhouette
+  ctx.beginPath();
+  ctx.moveTo(cx - r, cy + r * 0.85);
+  ctx.lineTo(cx - r, cy - r * 0.55);
+  ctx.lineTo(cx - r * 0.52, cy - r * 0.55);
+  ctx.lineTo(cx - r * 0.52, cy - r * 0.15);
+  ctx.lineTo(cx - r * 0.22, cy - r * 0.15);
+  ctx.lineTo(cx - r * 0.22, cy - r * 0.85);
+  ctx.lineTo(cx + r * 0.22, cy - r * 0.85);
+  ctx.lineTo(cx + r * 0.22, cy - r * 0.15);
+  ctx.lineTo(cx + r * 0.52, cy - r * 0.15);
+  ctx.lineTo(cx + r * 0.52, cy - r * 0.55);
+  ctx.lineTo(cx + r, cy - r * 0.55);
+  ctx.lineTo(cx + r, cy + r * 0.85);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawPlayerChevron(ctx, x, y, yaw, size, fill) {
   // World yaw: sin(yaw) = +X (right), cos(yaw) = +Z (down on map)
   const heading = Math.atan2(Math.cos(yaw), Math.sin(yaw));
@@ -1285,6 +1493,47 @@ function updateHudDom(hud, fps = 60) {
   if (buildEl) {
     buildEl.textContent = `${hud.buildMat} • C:${hud.stockConcrete} M:${hud.stockMetal} R:${hud.stockRainbow}`;
   }
+  const candyEl = document.getElementById('hud-candy');
+  if (candyEl) {
+    candyEl.textContent = `${hud.candiesCollected ?? 0} 🍬 • ☢️${hud.stockUranium ?? 0} • 🖥️${hud.stockSilicon ?? 0}`;
+  }
+  const facBtn = document.getElementById('btn-build-facility');
+  if (facBtn) {
+    const ns = hud.nuclearStage ?? 0;
+    const ds = hud.datacenterStage ?? 0;
+    const canNuke = ns < 3 && (hud.stockUranium ?? 0) >= 4;
+    const canDc = ds < 3 && (hud.stockSilicon ?? 0) >= 4;
+    if (hud.bossActive) {
+      facBtn.textContent = `👑 BOSS LIVE! P${hud.bossPhase}/3`;
+      facBtn.classList.add('boss-ready');
+    } else if (ns >= 3 && ds >= 3) {
+      facBtn.textContent = (hud.bossDefeated ?? 0) > 0 ? `👑 Rematch AI Boss [I]` : `👑 Wake AI Boss! [I]`;
+      facBtn.classList.add('boss-ready');
+    } else if (canNuke) {
+      facBtn.textContent = `☢️ Build Nuclear ${ns + 1}/3 [I]`;
+      facBtn.classList.add('boss-ready');
+    } else if (canDc) {
+      facBtn.textContent = `🖥️ Build AI Ctr ${ds + 1}/3 [I]`;
+      facBtn.classList.add('boss-ready');
+    } else {
+      facBtn.textContent = `☢️ ${ns}/3 • 🖥️ ${ds}/3 [I]`;
+      facBtn.classList.remove('boss-ready');
+    }
+  }
+  const bossHud = document.getElementById('boss-hud');
+  const bannerEl = document.getElementById('banner');
+  if (bossHud) {
+    const active = !!hud.bossActive;
+    bossHud.classList.toggle('hidden', !active);
+    bannerEl?.classList.toggle('boss-offset', active);
+    if (active) {
+      const pct = Math.max(0, Math.min(100, ((hud.bossHp ?? 0) / Math.max(1, hud.bossMaxHp ?? 1000)) * 100));
+      document.getElementById('boss-hp-fill').style.width = `${pct}%`;
+      document.getElementById('boss-hp-text').textContent = `${hud.bossHp ?? 0} / ${hud.bossMaxHp ?? 1000} HP`;
+      document.getElementById('boss-phase-pill').textContent = `PHASE ${hud.bossPhase ?? 1}/3`;
+      document.getElementById('boss-attack-hint').textContent = `${hud.bossAttack || ''} • [4] Horn Beam • [6→5] ☢️ Uranium Bomb • [Y] Spire • [V/9] Wave`;
+    }
+  }
   const surfEl = document.getElementById('hud-surf');
   if (surfEl) {
     surfEl.textContent = hud.ridingTurtle
@@ -1297,12 +1546,12 @@ function updateHudDom(hud, fps = 60) {
   document.getElementById('hud-fps').textContent = `${fps} FPS`;
   document.getElementById('hud-tris').textContent = `${Math.round(hud.worldTris / 1000)}k tris • Rust WASM`;
 
-  const bannerEl = document.getElementById('banner');
+  const bannerEl2 = document.getElementById('banner');
   if (hud.bannerTimer > 0.05 && hud.banner) {
-    bannerEl.textContent = hud.banner;
-    bannerEl.classList.add('show');
+    bannerEl2.textContent = hud.banner;
+    bannerEl2.classList.add('show');
   } else {
-    bannerEl.classList.remove('show');
+    bannerEl2.classList.remove('show');
   }
 
   const promptEl = document.getElementById('context-prompt');

@@ -550,14 +550,20 @@ fn build_wings(pheno: &Phenotype) -> (MeshBuffers, MeshBuffers) {
     (make_side(1), make_side(-1))
 }
 
-/// Pre-built ultra-fine micro-voxel meshes for all 5 food types!
-/// Note: Rainbow Cereal has 6 distinct vivid rainbow-glazed micro-voxel torus O-ring variants!
+/// Pre-built ultra-fine micro-voxel meshes for all 5 food types + 4 Magic Candies!
+/// Indices exposed to WebGL2 (`group = 1.0`):
+/// `0` Cocoa Puffs, `1..=6` Rainbow Cereal, `7` Starlight Moss, `8` Yggdrasil Apple, `9` Prism Kelp,
+/// `10` Peppermint Swirl Candy, `11` Purple Sparkle Fizz Star, `12` Rainbow Prism Gummy, `13` Sour Uranium Isotope Pop!
 pub struct FoodMeshBank {
     pub cocoa_puffs: MeshBuffers,
     pub rainbow_cereal: [MeshBuffers; 6],
     pub starlight_moss: MeshBuffers,
     pub yggdrasil_apple: MeshBuffers,
     pub prism_kelp: MeshBuffers,
+    pub candy_peppermint: MeshBuffers,
+    pub candy_purple_sparkle: MeshBuffers,
+    pub candy_rainbow_gummy: MeshBuffers,
+    pub candy_uranium_pop: MeshBuffers,
 }
 
 pub fn build_food_mesh_bank() -> FoodMeshBank {
@@ -574,6 +580,10 @@ pub fn build_food_mesh_bank() -> FoodMeshBank {
         starlight_moss: build_starlight_moss_mesh(),
         yggdrasil_apple: build_yggdrasil_apple_mesh(),
         prism_kelp: build_prism_kelp_mesh(),
+        candy_peppermint: build_candy_peppermint_mesh(),
+        candy_purple_sparkle: build_candy_purple_sparkle_mesh(),
+        candy_rainbow_gummy: build_candy_rainbow_gummy_mesh(),
+        candy_uranium_pop: build_candy_uranium_pop_mesh(),
     }
 }
 
@@ -959,4 +969,453 @@ fn build_turtle_flipper(sign: i32) -> MeshBuffers {
         }
     }
     g.build_mesh([ox as f32 + 0.5, 2.5, 8.0], TURTLE_MICRO_SCALE)
+}
+
+// =============================================================================
+// SCULPTED MICRO-VOXEL MAGIC CANDIES (COLLECT TO POOP URANIUM & AI CORES!)
+// =============================================================================
+
+/// [sub_id 10] Iconic Red-and-White Swirled Peppermint Candy Disc with shiny twisted wrappers!
+fn build_candy_peppermint_mesh() -> MeshBuffers {
+    let mut g = MicroGrid::new(20, 14, 10);
+    for y in 1..13i32 {
+        for x in 1..19i32 {
+            for z in 2..8i32 {
+                let dx = x as f32 - 9.5;
+                let dy = y as f32 - 6.5;
+                let dz = (z as f32 - 4.5) * 1.45;
+                let r = (dx * dx + dy * dy).sqrt();
+                if r <= 5.2 && (r * r / 27.0 + dz * dz / 7.5) <= 1.0 {
+                    let ang = dy.atan2(dx) + r * 0.62;
+                    let stripe = (ang * 3.0).sin() > 0.0;
+                    let col = if stripe { [0.98, 0.14, 0.24] } else { [0.99, 0.98, 1.0] };
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(col),
+                            roughness: 28,
+                            metallic: 24,
+                            emissive: to_u8(0.95 / 3.0),
+                            sss: 145,
+                            rainbow: 35,
+                        },
+                    );
+                } else if dx.abs() > 4.6 && dx.abs() < 8.8 && (dy.abs() <= (dx.abs() - 3.6) * 0.85) && z == 4 || (dx.abs() > 4.6 && dx.abs() < 8.8 && (dy.abs() <= (dx.abs() - 3.6) * 0.75) && z == 5) {
+                    // Flared candy wrapper ends!
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: [255, 224, 240],
+                            roughness: 22,
+                            metallic: 80,
+                            emissive: to_u8(0.75 / 3.0),
+                            sss: 190,
+                            rainbow: 140,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    g.build_mesh([9.5, 1.0, 4.5], 0.056)
+}
+
+/// [sub_id 11] Radiant Purple Sparkle Fizz Star-Gem Candy!
+fn build_candy_purple_sparkle_mesh() -> MeshBuffers {
+    let mut g = MicroGrid::new(16, 16, 16);
+    for y in 1..15i32 {
+        for z in 1..15i32 {
+            for x in 1..15i32 {
+                let dx = (x as f32 - 7.5).abs();
+                let dy = (y as f32 - 7.5).abs();
+                let dz = (z as f32 - 7.5).abs();
+                // Sharp faceted 3D 6-pointed star-octahedron crystal candy!
+                let core = dx + dy + dz <= 7.2;
+                let spike_x = dx <= 6.8 && (dy + dz) <= 2.4;
+                let spike_y = dy <= 6.8 && (dx + dz) <= 2.4;
+                let spike_z = dz <= 6.8 && (dx + dy) <= 2.4;
+                if core || spike_x || spike_y || spike_z {
+                    let edge = (dx + dy + dz) > 5.2 || dx > 4.5 || dy > 4.5 || dz > 4.5;
+                    let col = if edge {
+                        [0.95, 0.56, 1.00]
+                    } else {
+                        [0.58, 0.18, 0.98]
+                    };
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(col),
+                            roughness: 16,
+                            metallic: 96,
+                            emissive: to_u8((if edge { 2.4 } else { 1.55 }) / 3.0),
+                            sss: 195,
+                            rainbow: 155,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    g.build_mesh([7.5, 1.0, 7.5], 0.056)
+}
+
+/// [sub_id 12] Iridescent Layered Rainbow Prism Gummy Gem Candy!
+fn build_candy_rainbow_gummy_mesh() -> MeshBuffers {
+    let mut g = MicroGrid::new(14, 16, 14);
+    for y in 1..15i32 {
+        let t = (y - 1) as f32 / 13.0;
+        let rad = 1.6 + (t * std::f32::consts::PI).sin() * 4.4;
+        for z in 1..13i32 {
+            for x in 1..13i32 {
+                let d = ((x as f32 - 6.5).powi(2) + (z as f32 - 6.5).powi(2)).sqrt();
+                if d <= rad {
+                    let spec = rainbow_spectral(t * 1.15);
+                    let sparkle = hash3(x, y, z) > 0.80;
+                    let col = if sparkle { [1.0, 0.98, 1.0] } else { spec };
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(col),
+                            roughness: 18,
+                            metallic: 55,
+                            emissive: to_u8((if sparkle { 2.3 } else { 1.35 }) / 3.0),
+                            sss: 215,
+                            rainbow: 240,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    g.build_mesh([6.5, 1.0, 6.5], 0.056)
+}
+
+/// [sub_id 13] Electric Neon-Lime Sour Uranium Isotope Candy Pop with Atomic Orbit Rings!
+fn build_candy_uranium_pop_mesh() -> MeshBuffers {
+    let mut g = MicroGrid::new(16, 16, 16);
+    for y in 1..15i32 {
+        for z in 1..15i32 {
+            for x in 1..15i32 {
+                let dx = x as f32 - 7.5;
+                let dy = y as f32 - 7.5;
+                let dz = z as f32 - 7.5;
+                let r = (dx * dx + dy * dy + dz * dz).sqrt();
+                let in_core = r <= 3.6;
+                // Two tilted glowing purple-cyan atomic electron rings around the green uranium core!
+                let ring1 = ((dx.hypot(dz) - 5.8).abs() <= 0.85) && (dy - dx * 0.45).abs() <= 0.85;
+                let ring2 = ((dy.hypot(dz) - 5.8).abs() <= 0.85) && (dx + dy * 0.45).abs() <= 0.85;
+                if in_core {
+                    let bright = r > 2.5;
+                    let col = if bright { [0.46, 1.0, 0.24] } else { [0.18, 0.92, 0.14] };
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(col),
+                            roughness: 18,
+                            metallic: 110,
+                            emissive: to_u8(2.65 / 3.0),
+                            sss: 210,
+                            rainbow: 30,
+                        },
+                    );
+                } else if ring1 || ring2 {
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: [210, 108, 255],
+                            roughness: 16,
+                            metallic: 120,
+                            emissive: to_u8(2.4 / 3.0),
+                            sss: 180,
+                            rainbow: 180,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    g.build_mesh([7.5, 1.0, 7.5], 0.058)
+}
+
+// =============================================================================
+// FINAL BOSS: OMEGA-PRISM, THE CYBER-MECHA AI UNICORN! (Articulated Micro-Voxel)
+// =============================================================================
+
+/// Articulated giant Cyber-Mecha AI Unicorn Final Boss (`group = 3.0`, parts `0..=5`)!
+pub fn build_ai_boss_meshes() -> UnicornMeshes {
+    let armor = |x: i32, y: i32, z: i32, core_glow: bool| -> MicroVoxelCell {
+        if core_glow {
+            // Blazing radioactive Uranium-235 chest reactor core!
+            return MicroVoxelCell {
+                solid: true,
+                rgb: [82, 255, 58],
+                roughness: 14,
+                metallic: 130,
+                emissive: to_u8(2.9 / 3.0),
+                sss: 210,
+                rainbow: 40,
+            };
+        }
+        let circuit = ((x + y * 2 + z) % 5 == 0) && (x % 2 == 0 || z % 3 == 0);
+        if circuit {
+            let violet = (z % 2) == 0;
+            MicroVoxelCell {
+                solid: true,
+                rgb: if violet { [214, 88, 255] } else { [68, 238, 255] },
+                roughness: 16,
+                metallic: 120,
+                emissive: to_u8(2.55 / 3.0),
+                sss: 165,
+                rainbow: 175,
+            }
+        } else {
+            let panel = ((x / 3 + z / 4) % 2) == 0;
+            MicroVoxelCell {
+                solid: true,
+                rgb: if panel { [36, 40, 58] } else { [186, 198, 224] },
+                roughness: if panel { 44 } else { 24 },
+                metallic: 235,
+                emissive: 18,
+                sss: 0,
+                rainbow: 42,
+            }
+        }
+    };
+
+    // 0. Cyber-Mecha Torso with glowing Uranium-235 Chest Reactor & Neural Spine!
+    let torso = {
+        let mut g = MicroGrid::new(14, 14, 26);
+        for z in 2..24i32 {
+            let tz = (z as f32 - 13.0) / 10.5;
+            let rx = 4.5 + 0.7 * (tz * 2.4).cos() - tz * tz * 1.4;
+            let ry = 4.6 + 0.55 * tz - tz * tz * 1.3;
+            let cy = 6.2 + (if tz > 0.3 { (tz - 0.3) * 1.3 } else { 0.0 }) - tz * tz * 0.4;
+            for y in 1..13i32 {
+                for x in 1..13i32 {
+                    let dx = (x as f32 - 6.5) / rx.max(1.2);
+                    let dy = (y as f32 - cy) / ry.max(1.2);
+                    if dx * dx + dy * dy <= 1.0 {
+                        let reactor = z >= 18 && z <= 23 && (x - 6).abs() <= 2 && (y - 6).abs() <= 2;
+                        g.set(x, y, z, armor(x, y, z, reactor));
+                    }
+                }
+            }
+        }
+        // Glowing AI neural spine fins along dorsal back!
+        for z in 6..23i32 {
+            let spec = rainbow_spectral((z - 6) as f32 / 17.0);
+            let fin = MicroVoxelCell {
+                solid: true,
+                rgb: rgb_u8(blend_rgb(spec, [0.80, 0.32, 1.0], 0.55)),
+                roughness: 16,
+                metallic: 120,
+                emissive: to_u8(2.6 / 3.0),
+                sss: 180,
+                rainbow: 210,
+            };
+            g.set(6, 11, z, fin);
+            g.set(7, 11, z, fin);
+            if z % 2 == 0 {
+                g.set(6, 12, z, fin);
+                g.set(7, 12, z, fin);
+            }
+        }
+        g.build_mesh([7.0, 6.0, 13.0], UNICORN_MICRO_SCALE)
+    };
+
+    // 1. Cyber-Head with Glowing Red-Violet Visor & Twin Plasma-Prism AI Laser Horn!
+    let head_neck = {
+        let mut g = MicroGrid::new(18, 34, 26);
+        for step in 0..12i32 {
+            let t = step as f32 / 11.0;
+            let ny = 2.0 + t * 11.5;
+            let nz = 6.0 + t * 4.2;
+            let rx = 2.8 - t * 0.65;
+            let rz = 3.2 - t * 0.75;
+            for y in (ny as i32 - 1)..=(ny as i32 + 1) {
+                for z in (nz as i32 - 4)..=(nz as i32 + 4) {
+                    for x in 5..13i32 {
+                        let dx = (x as f32 - 8.5) / rx;
+                        let dz = (z as f32 - nz) / rz;
+                        if dx * dx + dz * dz <= 1.0 {
+                            g.set(x, y, z, armor(x, y, z, false));
+                        }
+                    }
+                }
+            }
+            // Electric violet server-blade neck mane!
+            let mz = (nz - rz - 0.6).round() as i32;
+            let blade = MicroVoxelCell {
+                solid: true,
+                rgb: [204, 78, 255],
+                roughness: 16,
+                metallic: 110,
+                emissive: to_u8(2.4 / 3.0),
+                sss: 170,
+                rainbow: 195,
+            };
+            g.set(8, ny as i32, mz, blade);
+            g.set(9, ny as i32, mz, blade);
+            g.set(8, ny as i32, mz - 1, blade);
+            g.set(9, ny as i32, mz - 2, blade);
+        }
+        // Angular mecha-equine head
+        for z in 9..22i32 {
+            let tz = (z - 9) as f32 / 12.0;
+            let cy = 15.2 - tz * 3.2;
+            let rx = 2.7 - tz * 1.1;
+            let ry = 2.8 - tz * 1.2;
+            for y in 9..19i32 {
+                for x in 5..13i32 {
+                    let dx = (x as f32 - 8.5) / rx.max(1.0);
+                    let dy = (y as f32 - cy) / ry.max(1.0);
+                    if dx * dx + dy * dy <= 1.0 {
+                        g.set(x, y, z, armor(x, y, z, false));
+                    }
+                }
+            }
+        }
+        // Blazing crimson-magenta AI scanner visor across eyes!
+        let visor = MicroVoxelCell {
+            solid: true,
+            rgb: [255, 52, 168],
+            roughness: 10,
+            metallic: 160,
+            emissive: to_u8(2.95 / 3.0),
+            sss: 180,
+            rainbow: 140,
+        };
+        for x in 5..=12i32 {
+            g.set(x, 15, 15, visor);
+            g.set(x, 14, 16, visor);
+        }
+        // Crown antennae ears
+        for dy in 0..5i32 {
+            let ant = armor(6, 17 + dy, 10, dy == 4);
+            g.set(6, 17 + dy, 10 - dy / 2, ant);
+            g.set(11, 17 + dy, 10 - dy / 2, ant);
+        }
+        // Colossal 16-voxel Plasma Singularity Horn with orbiting purple-green energy!
+        for s in 0..16i32 {
+            let t = s as f32 / 15.0;
+            let hy = 17 + s;
+            let hz = 14 + (s * 2) / 3;
+            let col = if s % 3 == 0 { [0.35, 1.0, 0.25] } else { rainbow_spectral(t * 1.4) };
+            let hc = MicroVoxelCell {
+                solid: true,
+                rgb: rgb_u8(col),
+                roughness: 12,
+                metallic: 150,
+                emissive: to_u8(2.95 / 3.0),
+                sss: 210,
+                rainbow: 230,
+            };
+            g.set(8, hy, hz, hc);
+            g.set(9, hy, hz, hc);
+            if s >= 3 && s <= 11 {
+                let ang = t * std::f32::consts::TAU * 2.0;
+                let ox = (ang.cos() * 1.6).round() as i32;
+                g.set(8 + ox, hy, hz, hc);
+            }
+        }
+        g.build_mesh([8.5, 2.0, 6.0], UNICORN_MICRO_SCALE)
+    };
+
+    // 2. Armored Cyber-Leg with Neon-Green Uranium Plasma Hoof!
+    let leg = {
+        let mut g = MicroGrid::new(5, 15, 5);
+        for y in 0..14i32 {
+            let is_hoof = y <= 2;
+            for z in 1..4i32 {
+                for x in 1..4i32 {
+                    if !is_hoof && y < 9 && (x == 1 || x == 3) && (z == 1 || z == 3) {
+                        continue;
+                    }
+                    g.set(x, y, z, armor(x, y, z, is_hoof));
+                }
+            }
+        }
+        g.build_mesh([2.5, 13.5, 2.5], UNICORN_MICRO_SCALE)
+    };
+
+    // 3. Plasma Fiber-Optic AI Tail!
+    let tail = {
+        let mut g = MicroGrid::new(7, 15, 14);
+        for s in 0..13i32 {
+            let t = s as f32 / 12.0;
+            let z = 12 - s;
+            let y = 13 - ((t * t * 11.0).round() as i32);
+            let col = blend_rgb([0.82, 0.28, 1.0], rainbow_spectral(t), 0.50);
+            let cell = MicroVoxelCell {
+                solid: true,
+                rgb: rgb_u8(col),
+                roughness: 16,
+                metallic: 120,
+                emissive: to_u8(2.6 / 3.0),
+                sss: 190,
+                rainbow: 215,
+            };
+            g.set(3, y, z, cell);
+            if s > 2 && s < 10 {
+                g.set(2, y, z, cell);
+                g.set(4, y, z, cell);
+            }
+        }
+        g.build_mesh([3.5, 13.0, 12.5], UNICORN_MICRO_SCALE)
+    };
+
+    // 4 & 5. Massive Cyber-Hologram Alicorn Energy Wings!
+    let make_cyber_wing = |sign: i32| -> MeshBuffers {
+        let mut g = MicroGrid::new(20, 16, 16);
+        let ox = if sign > 0 { 1 } else { 18 };
+        for s in 0..18i32 {
+            let t = s as f32 / 17.0;
+            let x = ox + sign * s;
+            let arch_y = 6 + ((t * std::f32::consts::PI * 0.72).sin() * 8.0).round() as i32;
+            let lead_z = 13 - (s * 3) / 5;
+            let span_z = (9 - s / 3).max(3);
+            for dz in 0..span_z {
+                if dz == span_z - 1 && s % 2 == 1 {
+                    continue;
+                }
+                let is_spar = dz == 0;
+                let cell = if is_spar {
+                    armor(x, arch_y, lead_z, false)
+                } else {
+                    let ft = dz as f32 / span_z as f32;
+                    let col = if ft > 0.65 {
+                        [0.32, 1.0, 0.28]
+                    } else {
+                        blend_rgb([0.78, 0.26, 1.0], [0.22, 0.92, 1.0], ft)
+                    };
+                    MicroVoxelCell {
+                        solid: true,
+                        rgb: rgb_u8(col),
+                        roughness: 14,
+                        metallic: 110,
+                        emissive: to_u8(2.65 / 3.0),
+                        sss: 220,
+                        rainbow: 225,
+                    }
+                };
+                g.set(x, arch_y - dz / 3, lead_z - dz, cell);
+            }
+        }
+        g.build_mesh([ox as f32 + 0.5, 6.5, 11.5], UNICORN_MICRO_SCALE)
+    };
+
+    UnicornMeshes {
+        torso,
+        head_neck,
+        leg,
+        tail,
+        wing_left: make_cyber_wing(1),
+        wing_right: make_cyber_wing(-1),
+    }
 }

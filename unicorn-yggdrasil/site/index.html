@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23102042' stroke='%23ffd859' stroke-width='2'/><text x='16' y='22' text-anchor='middle' font-size='18'>🦄</text></svg>" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <canvas id="gl-canvas" tabindex="0" aria-label="Yggdrasil Unicorn Forest 3D Micro-Voxel Viewport"></canvas>
@@ -90,6 +90,11 @@
       <div class="world-row"><span class="k">Explorer</span><b id="hud-explore">X:0 Z:31 • 0 Isles</b></div>
       <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 9m zoom</b></div>
       <div class="world-row"><span class="k">Build [5/6/7]</span><b id="hud-build">Cocoa Concrete • C:14 M:12 R:12</b></div>
+      <div class="world-row"><span class="k">🍬 Candies / ☢️ / 🖥️</span><b id="hud-candy" class="purple-glow">0 🍬 • ☢️2 • 🖥️2</b></div>
+      <div class="world-row quest-row">
+        <span class="k">⚡ AI Boss Quest</span>
+        <button id="btn-build-facility" tabindex="-1" class="mini-btn nuke-btn" title="Poop-construct Nuclear Plant & AI Data Center to create & battle the AI Unicorn Final Boss [I]">☢️ 0/3 • 🖥️ 0/3 [I]</button>
+      </div>
       <div class="world-row"><span class="k">Magic Turtle</span><b id="hud-surf">Ready [8/J]</b></div>
       <div class="world-row"><span class="k">Weather [L]</span><b id="hud-weather">Clear Sunbeams</b></div>
       <div class="world-row"><span class="k">Ocean [V/9]</span><b id="hud-wave" class="rainbow-text">Surge Incoming!</b></div>
@@ -97,6 +102,16 @@
       <div class="world-row"><span class="k">Build / Dig</span><b id="hud-sculpt">0 built • 0 dug</b></div>
       <div class="world-row"><span class="k">Herd &amp; Foals</span><b id="hud-herd">10 Unicorns (0 bred)</b></div>
       <div class="world-row engine-stats"><span id="hud-fps">60 FPS</span> • <span id="hud-tris">Rust WASM</span></div>
+    </div>
+
+    <!-- Top-Center Final Boss Health Bar (Visible when OMEGA-PRISM AI Unicorn awakens!) -->
+    <div id="boss-hud" class="boss-hud hidden">
+      <div class="boss-hud-head">
+        <span class="boss-title">👑 OMEGA-PRISM — AI UNICORN <span id="boss-phase-pill" class="pill boss-pill">PHASE 1/3</span></span>
+        <b id="boss-hp-text">1000 / 1000 HP</b>
+      </div>
+      <div class="boss-bar"><div id="boss-hp-fill" class="boss-hp-fill"></div></div>
+      <div id="boss-attack-hint" class="boss-hint">Attack: [4] Horn Beam • [6→5] ☢️ Uranium Poop Overload • [Y] Spire • [V/9] Coolant Wave!</div>
     </div>
 
     <!-- Center-Top Event Toast Banner -->
@@ -110,6 +125,7 @@
         <span><kbd>Shift</kbd> Gallop</span>
         <span><kbd>Space</kbd> Jump/Launch</span>
         <span><kbd>M</kbd> Magic Map</span>
+        <span><kbd>I</kbd> ☢️Nuclear/🖥️AI</span>
         <span><kbd>5</kbd>/<kbd>K</kbd> Poop Build</span>
         <span><kbd>6</kbd> Material</span>
         <span><kbd>7</kbd> Blueprint</span>
@@ -122,9 +138,10 @@
         <span><kbd>Y</kbd> Spire</span>
         <span><kbd>O</kbd> Bloom</span>
         <span><kbd>N</kbd> Random Seed</span>
-        <span><kbd>F</kbd> Eat</span>
+        <span><kbd>F</kbd> Eat/Candy</span>
         <span><kbd>1</kbd> Cocoa</span>
         <span><kbd>2</kbd> Cereal</span>
+        <span><kbd>4</kbd> Horn Beam</span>
         <span><kbd>B</kbd> Breed</span>
         <span><kbd>G</kbd> Genetics</span>
         <span><kbd>T</kbd> Light</span>
@@ -169,10 +186,10 @@
           </div>
           <div class="map-legend">
             <span><i class="leg-dot leg-ygg"></i>Yggdrasil (0,0)</span>
-            <span><i class="leg-dot leg-isl"></i>Randomized Isles</span>
+            <span><i class="leg-dot leg-castle"></i>🏰 Castles</span>
+            <span><i class="leg-dot leg-isl"></i>Isles</span>
             <span><i class="leg-dot leg-cont"></i>Continent</span>
-            <span><i class="leg-dot leg-turtle"></i>Magic Turtles</span>
-            <span><i class="leg-dot leg-built"></i>Built</span>
+            <span><i class="leg-dot leg-nuke"></i>☢️Nuclear/🖥️AI</span>
             <span><i class="leg-dot leg-wp"></i>Sky-Beacon</span>
           </div>
         </div>
@@ -207,6 +224,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>

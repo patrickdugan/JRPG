@@ -1,5 +1,6 @@
-//! Micro-voxel PBR material catalog — including Minecraft-style architectural build blocks
-//! (Cocoa Concrete, Brushed Meta-Metal Alloy, Rainbow Prism Brick, Reinforced Seawall, Obsidian, Magma-Sap)!
+//! Micro-voxel PBR material catalog — including Minecraft-style architectural build blocks,
+//! Thematic Castles (Peppermint, Rainbow, Purple Sparkle Amethyst, Cocoa, Frost),
+//! Pooped Uranium-235 Nuclear Plant blocks, and Hyperscale AI Data Center Server Racks!
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,13 +41,24 @@ pub enum Mat {
     CrystalGeode = 33,
     RoseYggCanopy = 34,
     FrostYggCanopy = 35,
-    // --- New Minecraft-Style Architectural Build Materials (Pooped from Cocoa Puffs & Rainbow Cereal!) ---
-    CocoaConcrete = 36,     // Warm dark cocoa architectural concrete (holds back tsunamis & water dams!)
-    MetaMetal = 37,         // Gleaming chrome/steel meta-alloy structural block with crisp specular sheen!
-    RainbowBrick = 38,      // Luminous iridescent rainbow-puff prism architectural brick!
-    SeawallTrim = 39,       // Reinforced chamfered gold-titanium trim for seawalls & towers!
-    ObsidianBasalt = 40,    // Volcanic dark obsidian for Twin-Peaks randomized worlds!
-    AmberMagmaSap = 41,     // Glowing orange-gold volcanic Yggdrasil sap veins!
+    // --- Minecraft-Style Architectural Build Materials ---
+    CocoaConcrete = 36,     // Warm dark cocoa architectural concrete
+    MetaMetal = 37,         // Gleaming chrome/steel meta-alloy structural block
+    RainbowBrick = 38,      // Luminous iridescent rainbow-puff prism architectural brick
+    SeawallTrim = 39,       // Reinforced chamfered gold-titanium trim
+    ObsidianBasalt = 40,    // Volcanic dark obsidian
+    AmberMagmaSap = 41,     // Glowing orange-gold volcanic Yggdrasil sap veins
+    // --- Thematic Castles, Magic Candies, Nuclear Plant & AI Data Center Materials ---
+    PeppermintRed = 42,      // Glossy crimson candy-cane stripe brick for Peppermint Castles!
+    PeppermintWhite = 43,    // Frosted white peppermint sugar glaze for Peppermint Castles!
+    RoyalAmethystStone = 44, // Sparkling royal purple castle masonry with violet glint!
+    RainbowCastleGlass = 45, // Prismatic stained-glass & crystal spire for Rainbow Castles!
+    GoldCitadelBrick = 46,   // Gilded royal battlements & gold trim!
+    FrostCastleIce = 47,     // Glacial translucent ice masonry for Frost Palaces!
+    UraniumGlow = 48,        // Radioactive electric Cherenkov-lime Uranium-235 rod block (pooped from Magic Candies!)
+    CoolantSteel = 49,       // Nuclear reactor containment concrete & cooling tower steel!
+    ServerRackBlack = 50,    // Obsidian hyperscale AI Data Center GPU server cabinet!
+    AiMatrixNeon = 51,       // Blazing cyber-purple & rainbow-cyan AI neural core LEDs!
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +72,7 @@ pub struct MaterialDef {
     pub rainbow_tint: f32,
 }
 
-pub const MATERIALS: [MaterialDef; 42] = [
+pub const MATERIALS: [MaterialDef; 52] = [
     // 0: Air
     MaterialDef { color: [0.0, 0.0, 0.0], roughness: 1.0, metallic: 0.0, emissive: 0.0, sss: 0.0, sway: 0.0, rainbow_tint: 0.0 },
     // 1: DeepRock
@@ -133,18 +145,38 @@ pub const MATERIALS: [MaterialDef; 42] = [
     MaterialDef { color: [0.96, 0.56, 0.80], roughness: 0.54, metallic: 0.04, emissive: 0.28, sss: 0.84, sway: 0.82, rainbow_tint: 0.25 },
     // 35: FrostYggCanopy
     MaterialDef { color: [0.54, 0.86, 1.00], roughness: 0.36, metallic: 0.14, emissive: 0.52, sss: 0.86, sway: 0.76, rainbow_tint: 0.38 },
-    // 36: CocoaConcrete — sleek dark-cocoa architectural concrete block (pooped from Cocoa Puffs!)
+    // 36: CocoaConcrete
     MaterialDef { color: [0.50, 0.44, 0.40], roughness: 0.66, metallic: 0.10, emissive: 0.0, sss: 0.0, sway: 0.0, rainbow_tint: 0.0 },
-    // 37: MetaMetal — gleaming chrome-titanium brushed architectural metal block!
+    // 37: MetaMetal
     MaterialDef { color: [0.76, 0.82, 0.90], roughness: 0.16, metallic: 0.94, emissive: 0.18, sss: 0.0, sway: 0.0, rainbow_tint: 0.16 },
-    // 38: RainbowBrick — glowing iridescent Rainbow-Puff prism brick (pooped from Rainbow Cereal!)
+    // 38: RainbowBrick
     MaterialDef { color: [0.96, 0.64, 0.92], roughness: 0.22, metallic: 0.28, emissive: 0.82, sss: 0.48, sway: 0.0, rainbow_tint: 0.95 },
-    // 39: SeawallTrim — reinforced golden-steel architectural corner/rivet trim!
+    // 39: SeawallTrim
     MaterialDef { color: [0.88, 0.74, 0.36], roughness: 0.24, metallic: 0.88, emissive: 0.42, sss: 0.0, sway: 0.0, rainbow_tint: 0.08 },
-    // 40: ObsidianBasalt — sleek dark volcanic stone for Twin-Peaks archipelago worlds!
+    // 40: ObsidianBasalt
     MaterialDef { color: [0.16, 0.15, 0.21], roughness: 0.48, metallic: 0.22, emissive: 0.0, sss: 0.0, sway: 0.0, rainbow_tint: 0.08 },
-    // 41: AmberMagmaSap — fiery volcanic golden-orange sap veins!
+    // 41: AmberMagmaSap
     MaterialDef { color: [1.00, 0.46, 0.14], roughness: 0.16, metallic: 0.32, emissive: 2.30, sss: 0.65, sway: 0.0, rainbow_tint: 0.0 },
+    // 42: PeppermintRed — glossy crimson candy-cane stripe!
+    MaterialDef { color: [0.96, 0.16, 0.26], roughness: 0.20, metallic: 0.12, emissive: 0.36, sss: 0.42, sway: 0.0, rainbow_tint: 0.04 },
+    // 43: PeppermintWhite — frosted bright sugar-cream glaze!
+    MaterialDef { color: [0.98, 0.96, 0.99], roughness: 0.24, metallic: 0.10, emissive: 0.22, sss: 0.38, sway: 0.0, rainbow_tint: 0.08 },
+    // 44: RoyalAmethystStone — shimmering royal purple castle masonry!
+    MaterialDef { color: [0.58, 0.24, 0.90], roughness: 0.26, metallic: 0.32, emissive: 0.64, sss: 0.46, sway: 0.0, rainbow_tint: 0.30 },
+    // 45: RainbowCastleGlass — radiant prismatic stained glass!
+    MaterialDef { color: [0.96, 0.72, 1.00], roughness: 0.10, metallic: 0.30, emissive: 1.40, sss: 0.72, sway: 0.0, rainbow_tint: 1.00 },
+    // 46: GoldCitadelBrick — gilded royal castle limestone & gold trim!
+    MaterialDef { color: [0.95, 0.80, 0.42], roughness: 0.28, metallic: 0.56, emissive: 0.32, sss: 0.15, sway: 0.0, rainbow_tint: 0.06 },
+    // 47: FrostCastleIce — crystal glacial palace ice!
+    MaterialDef { color: [0.64, 0.92, 1.00], roughness: 0.10, metallic: 0.22, emissive: 0.68, sss: 0.80, sway: 0.0, rainbow_tint: 0.26 },
+    // 48: UraniumGlow — blazing Cherenkov neon-lime Uranium-235 rod block!
+    MaterialDef { color: [0.30, 1.00, 0.18], roughness: 0.14, metallic: 0.44, emissive: 2.50, sss: 0.78, sway: 0.0, rainbow_tint: 0.06 },
+    // 49: CoolantSteel — brushed nuclear reactor containment steel/concrete!
+    MaterialDef { color: [0.60, 0.67, 0.74], roughness: 0.42, metallic: 0.62, emissive: 0.06, sss: 0.0, sway: 0.0, rainbow_tint: 0.04 },
+    // 50: ServerRackBlack — sleek obsidian AI Data Center GPU cabinet!
+    MaterialDef { color: [0.11, 0.12, 0.18], roughness: 0.26, metallic: 0.80, emissive: 0.08, sss: 0.0, sway: 0.0, rainbow_tint: 0.10 },
+    // 51: AiMatrixNeon — electric purple-cyan AI Data Center neural core!
+    MaterialDef { color: [0.80, 0.30, 1.00], roughness: 0.12, metallic: 0.46, emissive: 2.60, sss: 0.70, sway: 0.0, rainbow_tint: 0.76 },
 ];
 
 #[inline]
@@ -174,5 +206,5 @@ pub fn is_diggable(id: u8) -> bool {
 
 #[inline]
 pub fn is_player_built(id: u8) -> bool {
-    matches!(id, 36 | 37 | 38 | 39)
+    matches!(id, 36 | 37 | 38 | 39 | 48 | 49 | 50 | 51)
 }

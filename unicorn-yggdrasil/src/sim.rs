@@ -19,8 +19,8 @@ use crate::math::{
 };
 use crate::mesher::ChunkMeshPool;
 use crate::voxel_models::{
-    build_food_mesh_bank, build_turtle_meshes, build_unicorn_meshes, FoodMeshBank, TurtleMeshes,
-    UnicornMeshes,
+    build_ai_boss_meshes, build_food_mesh_bank, build_turtle_meshes, build_unicorn_meshes,
+    FoodMeshBank, TurtleMeshes, UnicornMeshes,
 };
 use crate::world::{
     BiomeZone, VoxelWorld, WorldTheme, CHUNKS_Y, CHUNK_SIZE, COL_WORLD_SPAN, STREAM_RADIUS_COLS,
@@ -66,6 +66,7 @@ pub const ACT_STAMP_BLUEPRINT: u32 = 21;    // 7: Build structural Seawall / Arc
 pub const ACT_SURF_TURTLE: u32 = 22;        // 8 / J: Mount / Summon / Dismount Magic Sea Turtle!
 pub const ACT_TRIGGER_TSUNAMI: u32 = 23;    // 9: Trigger Colossal 7m Rainbow Mega-Tsunami!
 pub const ACT_CYCLE_WEATHER: u32 = 24;      // L: Cycle Weather (Clear / Rainbow Squall / Electric Storm!)
+pub const ACT_BUILD_FACILITY: u32 = 25;     // I: Poop-Construct Nuclear Plant / AI Data Center / Summon AI Boss!
 pub const ACT_SELECT_UNICORN_BASE: u32 = 100;
 
 // Procedural Web Audio event IDs
@@ -86,6 +87,11 @@ pub const SFX_POOP_BUILD: u32 = 14;
 pub const SFX_TURTLE_MOUNT: u32 = 15;
 pub const SFX_THUNDER: u32 = 16;
 pub const SFX_TSUNAMI_SIREN: u32 = 17;
+pub const SFX_CANDY_PICKUP: u32 = 18;
+pub const SFX_NUCLEAR_BUILD: u32 = 19;
+pub const SFX_BOSS_ROAR: u32 = 20;
+pub const SFX_BOSS_HIT: u32 = 21;
+pub const SFX_BOSS_VICTORY: u32 = 22;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightingPreset {
@@ -152,6 +158,8 @@ pub enum BuildMaterial {
     CocoaConcrete = 0,
     MetaMetal = 1,
     RainbowBrick = 2,
+    UraniumRod = 3,
+    AiServerRack = 4,
 }
 
 impl BuildMaterial {
@@ -159,7 +167,9 @@ impl BuildMaterial {
         match self {
             Self::CocoaConcrete => Self::MetaMetal,
             Self::MetaMetal => Self::RainbowBrick,
-            Self::RainbowBrick => Self::CocoaConcrete,
+            Self::RainbowBrick => Self::UraniumRod,
+            Self::UraniumRod => Self::AiServerRack,
+            Self::AiServerRack => Self::CocoaConcrete,
         }
     }
     pub fn label(self) -> &'static str {
@@ -167,6 +177,8 @@ impl BuildMaterial {
             Self::CocoaConcrete => "Cocoa Concrete",
             Self::MetaMetal => "Meta-Alloy Metal",
             Self::RainbowBrick => "Rainbow-Puff Brick",
+            Self::UraniumRod => "☢ Uranium-235 Rod",
+            Self::AiServerRack => "AI Server Rack",
         }
     }
     pub fn core_mat(self) -> u8 {
@@ -174,6 +186,8 @@ impl BuildMaterial {
             Self::CocoaConcrete => Mat::CocoaConcrete as u8,
             Self::MetaMetal => Mat::MetaMetal as u8,
             Self::RainbowBrick => Mat::RainbowBrick as u8,
+            Self::UraniumRod => Mat::UraniumGlow as u8,
+            Self::AiServerRack => Mat::ServerRackBlack as u8,
         }
     }
     pub fn trim_mat(self) -> u8 {
@@ -181,6 +195,109 @@ impl BuildMaterial {
             Self::CocoaConcrete => Mat::SeawallTrim as u8,
             Self::MetaMetal => Mat::SeawallTrim as u8,
             Self::RainbowBrick => Mat::CerealBowlCrystal as u8,
+            Self::UraniumRod => Mat::CoolantSteel as u8,
+            Self::AiServerRack => Mat::AiMatrixNeon as u8,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CandyKind {
+    PeppermintSwirl = 0,
+    PurpleSparkleFizz = 1,
+    RainbowPrismGummy = 2,
+    SourUraniumPop = 3,
+}
+
+impl CandyKind {
+    pub fn from_u8(v: u8) -> Self {
+        match v % 4 {
+            0 => Self::PeppermintSwirl,
+            1 => Self::PurpleSparkleFizz,
+            2 => Self::RainbowPrismGummy,
+            _ => Self::SourUraniumPop,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PeppermintSwirl => "Peppermint Swirl Candy",
+            Self::PurpleSparkleFizz => "Purple Sparkle Fizz Star",
+            Self::RainbowPrismGummy => "Rainbow Prism Gummy",
+            Self::SourUraniumPop => "Sour Uranium Isotope Pop",
+        }
+    }
+    pub fn mesh_sub_id(self) -> f32 {
+        match self {
+            Self::PeppermintSwirl => 10.0,
+            Self::PurpleSparkleFizz => 11.0,
+            Self::RainbowPrismGummy => 12.0,
+            Self::SourUraniumPop => 13.0,
+        }
+    }
+    pub fn yields(self) -> (u32, u32) {
+        // Returns (uranium_235, ai_silicon)
+        match self {
+            Self::PeppermintSwirl => (3, 2),
+            Self::PurpleSparkleFizz => (2, 3),
+            Self::RainbowPrismGummy => (2, 2),
+            Self::SourUraniumPop => (5, 2),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MagicCandy {
+    pub id: u32,
+    pub kind: CandyKind,
+    pub pos: Vec3,
+    pub bob_phase: f32,
+    pub respawn_timer: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BossOrb {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub life: f32,
+    pub is_uranium: bool,
+}
+
+pub struct AiBoss {
+    pub active: bool,
+    pub defeated_count: u32,
+    pub pos: Vec3,
+    pub anchor: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub phase: u8,
+    pub orbit_angle: f32,
+    pub wing_phase: f32,
+    pub attack_timer: f32,
+    pub hit_flash: f32,
+    pub orbs: Vec<BossOrb>,
+    pub last_attack: String,
+}
+
+impl AiBoss {
+    pub fn dormant() -> Self {
+        Self {
+            active: false,
+            defeated_count: 0,
+            pos: Vec3::new(0.0, 26.0, 14.0),
+            anchor: Vec3::new(0.0, 14.0, 18.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            hp: 1000.0,
+            max_hp: 1000.0,
+            phase: 1,
+            orbit_angle: 0.0,
+            wing_phase: 0.0,
+            attack_timer: 2.4,
+            hit_flash: 0.0,
+            orbs: Vec::with_capacity(24),
+            last_attack: "Dormant — Build Nuclear Plant & AI Data Center".to_string(),
         }
     }
 }
@@ -333,11 +450,15 @@ pub struct Engine {
 
     pub food_meshes: FoodMeshBank,
     pub turtle_meshes: TurtleMeshes,
+    pub boss_meshes: UnicornMeshes,
     pub unicorns: Vec<Unicorn>,
     pub turtles: Vec<MagicTurtle>,
     pub riding_turtle: Option<usize>,
     pub active_idx: usize,
     pub foods: Vec<FoodItem>,
+    pub candies: Vec<MagicCandy>,
+    pub next_candy_id: u32,
+    pub candies_collected: u32,
     pub next_food_id: u32,
     pub next_unicorn_id: u32,
     pub particles: Vec<Particle>,
@@ -345,11 +466,20 @@ pub struct Engine {
     pub ripples: Vec<WaterRipple>,
     pub rng: Rng,
 
-    // Minecraft-style diet building inventory & blueprint state!
+    // Minecraft-style diet building inventory, Nuclear Power Plant, AI Data Center & Final Boss!
     pub build_mat: BuildMaterial,
     pub stock_concrete: u32,
     pub stock_metal: u32,
     pub stock_rainbow: u32,
+    pub stock_uranium: u32,
+    pub stock_silicon: u32,
+    pub uranium_blocks_pooped: u32,
+    pub ai_racks_pooped: u32,
+    pub nuclear_stage: u8,
+    pub nuclear_pos: Option<Vec3>,
+    pub datacenter_stage: u8,
+    pub datacenter_pos: Option<Vec3>,
+    pub ai_boss: AiBoss,
     pub next_blueprint: u32,
     pub total_blocks_built: u32,
 
@@ -414,7 +544,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(seed: u64) -> Self {
-        let mut engine = Self::build_world_state(seed, 1, None, None);
+        let mut engine = Self::build_world_state(seed, 1, None, None, None);
         engine.pack_render_frame();
         engine.rebuild_hud_json();
         engine
@@ -440,6 +570,7 @@ impl Engine {
         world_gen_id: u32,
         food_meshes_reuse: Option<FoodMeshBank>,
         turtle_meshes_reuse: Option<TurtleMeshes>,
+        boss_meshes_reuse: Option<UnicornMeshes>,
     ) -> Self {
         let mut rng = Rng::new(seed ^ 0x51A2_BEEF);
         let mut world = VoxelWorld::generate(seed);
@@ -450,8 +581,52 @@ impl Engine {
 
         let food_meshes = food_meshes_reuse.unwrap_or_else(build_food_mesh_bank);
         let turtle_meshes = turtle_meshes_reuse.unwrap_or_else(build_turtle_meshes);
+        let boss_meshes = boss_meshes_reuse.unwrap_or_else(build_ai_boss_meshes);
         let foods = populate_world_foods(&world, &mut rng);
         let next_food_id = foods.len() as u32 + 1;
+
+        // Populate shimmering Magic Candies around all 5 Thematic Castles + inviting opening trails!
+        let mut candies = Vec::with_capacity(64);
+        let mut next_candy_id = 1u32;
+        let mut push_candy = |kind: CandyKind, wx: f32, wz: f32, rng: &mut Rng| {
+            let wy = world.query_ground_height(wx, wz, 36.0).max(SEA_LEVEL + 0.35);
+            candies.push(MagicCandy {
+                id: next_candy_id,
+                kind,
+                pos: Vec3::new(wx, wy + 0.42, wz),
+                bob_phase: rng.range(0.0, TAU),
+                respawn_timer: 0.0,
+            });
+            next_candy_id += 1;
+        };
+
+        // Welcoming starter Magic Candies right near spawn leading toward Peppermint & Rainbow Castles!
+        for &(ck, cx, cz) in &[
+            (CandyKind::PeppermintSwirl, -4.8, 28.5),
+            (CandyKind::PurpleSparkleFizz, -9.5, 25.5),
+            (CandyKind::RainbowPrismGummy, 4.8, 28.5),
+            (CandyKind::SourUraniumPop, 9.6, 25.5),
+            (CandyKind::PurpleSparkleFizz, 0.0, 23.0),
+        ] {
+            push_candy(ck, cx, cz, &mut rng);
+        }
+
+        // Rich candy hoards inside & around every Thematic Castle courtyard!
+        for castle in &world.castles {
+            let base_kind = CandyKind::from_u8(castle.theme.candy_kind_id());
+            // Courtyard center Sour Uranium Isotope Pop + themed candy ring!
+            push_candy(CandyKind::SourUraniumPop, castle.pos.x, castle.pos.z + 1.4, &mut rng);
+            for k in 0..5 {
+                let a = (k as f32) * (TAU / 5.0) + 0.3;
+                let r = if k < 2 { 2.0 } else { castle.radius + 1.8 };
+                let ck = if k % 3 == 0 {
+                    CandyKind::PurpleSparkleFizz
+                } else {
+                    base_kind
+                };
+                push_candy(ck, castle.pos.x + a.cos() * r, castle.pos.z + a.sin() * r, &mut rng);
+            }
+        }
 
         let mut genomes = founder_genomes();
         if world_gen_id > 1 {
@@ -586,13 +761,13 @@ impl Engine {
         let (init_region, _, _, init_compass) = world.explore_status(start_pos.x, start_pos.y, start_pos.z);
         let banner = if world_gen_id == 1 {
             format!(
-                "{} (Seed #{}) — Central Yggdrasil (0,0)! Press [M] Magic Map or [8/J] Surf to explore Islands & {}!",
-                theme_name, seed, world.continent.name
+                "{} (Seed #{}) — Explore Peppermint & Rainbow Castles, collect Magic Candies to Poop Uranium [6→5] & Build Nuclear/AI [I]!",
+                theme_name, seed
             )
         } else {
             format!(
-                "New Random World: {} (Seed #{}) — Yggdrasil Central! Press [M] Magic Map to view new Islands & {}!",
-                theme_name, seed, world.continent.name
+                "New World: {} (Seed #{}) — Central Yggdrasil + 5 Castles! Collect Candies → Nuclear Plant & AI Data Center [I]!",
+                theme_name, seed
             )
         };
 
@@ -616,11 +791,15 @@ impl Engine {
             magic_map_json: String::with_capacity(8192),
             food_meshes,
             turtle_meshes,
+            boss_meshes,
             unicorns,
             turtles,
             riding_turtle: None,
             active_idx: 0,
             foods,
+            candies,
+            next_candy_id,
+            candies_collected: 0,
             next_food_id,
             next_unicorn_id: 11,
             particles: Vec::with_capacity(2800),
@@ -631,6 +810,15 @@ impl Engine {
             stock_concrete: 14,
             stock_metal: 12,
             stock_rainbow: 12,
+            stock_uranium: 2,
+            stock_silicon: 2,
+            uranium_blocks_pooped: 0,
+            ai_racks_pooped: 0,
+            nuclear_stage: 0,
+            nuclear_pos: None,
+            datacenter_stage: 0,
+            datacenter_pos: None,
+            ai_boss: AiBoss::dormant(),
             next_blueprint: 0,
             total_blocks_built: 0,
             time: 0.0,
@@ -696,7 +884,8 @@ impl Engine {
         let next_gen = self.world_gen_id.wrapping_add(1).max(1);
         let food_bank = std::mem::replace(&mut self.food_meshes, build_food_mesh_bank());
         let turtle_bank = std::mem::replace(&mut self.turtle_meshes, build_turtle_meshes());
-        let mut next = Self::build_world_state(new_seed, next_gen, Some(food_bank), Some(turtle_bank));
+        let boss_bank = std::mem::replace(&mut self.boss_meshes, build_ai_boss_meshes());
+        let mut next = Self::build_world_state(new_seed, next_gen, Some(food_bank), Some(turtle_bank), Some(boss_bank));
         next.viewport_w = vw;
         next.viewport_h = vh;
         next.audio_events.push(SFX_NEW_WORLD);
@@ -820,6 +1009,36 @@ impl Engine {
             }
         }
 
+        let mut castles_json = String::with_capacity(512);
+        for (i, c) in self.world.castles.iter().enumerate() {
+            if i > 0 {
+                castles_json.push(',');
+            }
+            castles_json.push_str(&format!(
+                "{{\"name\":\"{}\",\"theme\":\"{}\",\"x\":{:.1},\"z\":{:.1},\"colorHex\":\"{}\"}}",
+                Self::escape_json(&c.name),
+                Self::escape_json(c.theme.label()),
+                c.pos.x,
+                c.pos.z,
+                c.theme.map_hex(),
+            ));
+        }
+
+        let nuc_json = if let Some(np) = self.nuclear_pos {
+            format!("{{\"built\":true,\"stage\":{},\"x\":{:.1},\"z\":{:.1}}}", self.nuclear_stage, np.x, np.z)
+        } else {
+            "{\"built\":false,\"stage\":0,\"x\":0,\"z\":0}".to_string()
+        };
+        let dc_json = if let Some(dp) = self.datacenter_pos {
+            format!("{{\"built\":true,\"stage\":{},\"x\":{:.1},\"z\":{:.1}}}", self.datacenter_stage, dp.x, dp.z)
+        } else {
+            "{\"built\":false,\"stage\":0,\"x\":0,\"z\":0}".to_string()
+        };
+        let boss_json = format!(
+            "{{\"active\":{},\"x\":{:.1},\"z\":{:.1},\"hp\":{:.0},\"maxHp\":{:.0},\"phase\":{}}}",
+            self.ai_boss.active, self.ai_boss.pos.x, self.ai_boss.pos.z, self.ai_boss.hp, self.ai_boss.max_hp, self.ai_boss.phase
+        );
+
         let u = &self.unicorns[self.active_idx];
         let pyaw = self.riding_turtle.map(|ti| self.turtles[ti].yaw).unwrap_or(u.yaw);
 
@@ -832,7 +1051,8 @@ impl Engine {
 \"player\":{{\"x\":{:.1},\"z\":{:.1},\"yaw\":{:.3},\"ridingTurtle\":{}}},\
 \"waypoint\":{{\"active\":{},\"x\":{:.1},\"z\":{:.1},\"label\":\"{}\"}},\
 \"tsunami\":{{\"active\":{},\"pos\":{:.1},\"dirX\":{:.3},\"dirZ\":{:.3}}},\
-\"islands\":[{}],\"turtles\":[{}],\"herd\":[{}],\"built\":[{}]}}",
+\"nuclearPlant\":{},\"dataCenter\":{},\"aiBoss\":{},\
+\"castles\":[{}],\"islands\":[{}],\"turtles\":[{}],\"herd\":[{}],\"built\":[{}]}}",
             center_x,
             center_z,
             span,
@@ -858,6 +1078,10 @@ impl Engine {
             self.tsunami_pos,
             self.tsunami_dir_x,
             self.tsunami_dir_z,
+            nuc_json,
+            dc_json,
+            boss_json,
+            castles_json,
             islands_json,
             turtles_json,
             herd_json,
@@ -868,6 +1092,24 @@ impl Engine {
     }
 
     fn resolve_map_label(&self, wx: f32, wz: f32) -> String {
+        if self.ai_boss.active && (wx - self.ai_boss.pos.x).hypot(wz - self.ai_boss.pos.z) < 16.0 {
+            return "OMEGA-PRISM (AI Unicorn Boss)".to_string();
+        }
+        if let Some(np) = self.nuclear_pos {
+            if (wx - np.x).hypot(wz - np.z) < 10.0 {
+                return format!("Nuclear Power Plant (Stage {}/3)", self.nuclear_stage);
+            }
+        }
+        if let Some(dp) = self.datacenter_pos {
+            if (wx - dp.x).hypot(wz - dp.z) < 10.0 {
+                return format!("AI Data Center (Stage {}/3)", self.datacenter_stage);
+            }
+        }
+        for c in &self.world.castles {
+            if (wx - c.pos.x).hypot(wz - c.pos.z) < c.radius + 5.0 {
+                return c.name.clone();
+            }
+        }
         if wx.hypot(wz) < 55.0 {
             return format!("Yggdrasil Central ({})", self.world.theme.label());
         }
@@ -934,9 +1176,18 @@ impl Engine {
         }
 
         let label = self.resolve_map_label(target_x, target_z);
-        let is_ygg_center = target_x.hypot(target_z) < 28.0;
+        let castle_target = self
+            .world
+            .castles
+            .iter()
+            .find(|c| (target_x - c.pos.x).hypot(target_z - c.pos.z) < c.radius + 3.0)
+            .cloned();
+        let is_ygg_center = castle_target.is_none() && target_x.hypot(target_z) < 20.0;
 
-        let (mut lx, mut lz, mut found_dry) = if is_ygg_center {
+        let (mut lx, mut lz, mut found_dry) = if let Some(ref c) = castle_target {
+            // Land cleanly right outside the Castle's open South Gatehouse facing into the candy courtyard!
+            (c.pos.x, c.pos.z + c.radius + 1.8, true)
+        } else if is_ygg_center {
             (0.0f32, 31.0f32, true)
         } else {
             let h0 = self.world.query_ground_height(target_x, target_z, 46.0);
@@ -975,6 +1226,11 @@ impl Engine {
                     for (fk, fpos) in feat.foods {
                         if self.foods.len() < 340 {
                             self.spawn_dropped_food(fk, fpos);
+                        }
+                    }
+                    for (ck, cpos) in feat.candies {
+                        if self.candies.len() < 160 {
+                            self.spawn_magic_candy(CandyKind::from_u8(ck), cpos);
                         }
                     }
                     for l in feat.lights {
@@ -1159,11 +1415,13 @@ impl Engine {
             ACT_CYCLE_BUILD_MAT => {
                 self.build_mat = self.build_mat.next();
                 self.set_banner(format!(
-                    "Build Material: {} (Concrete: {} • Metal: {} • Rainbow: {})",
-                    self.build_mat.label(), self.stock_concrete, self.stock_metal, self.stock_rainbow
+                    "Build Material: {} (C:{} M:{} R:{} • ☢U:{} AI:{})",
+                    self.build_mat.label(), self.stock_concrete, self.stock_metal, self.stock_rainbow,
+                    self.stock_uranium, self.stock_silicon
                 ));
             }
             ACT_STAMP_BLUEPRINT => self.action_stamp_blueprint(),
+            ACT_BUILD_FACILITY => self.action_build_facility(),
             ACT_SURF_TURTLE => self.action_toggle_surf_turtle(),
             ACT_TRIGGER_TSUNAMI => self.trigger_tsunami(true),
             ACT_CYCLE_WEATHER => {
@@ -1223,20 +1481,24 @@ impl Engine {
         placed
     }
 
-    /// [5 / K] Poop out a Minecraft-style Concrete, Meta-Metal, or Rainbow-Puff Brick block!
+    /// [5 / K] Poop out a Minecraft-style Concrete, Meta-Metal, Rainbow Brick, Uranium-235 Rod, or AI Server Rack!
     fn action_poop_build_block(&mut self) {
         let mat = self.build_mat;
-        // Check & deduct diet-powered building stock (or prompt/use fallback emergency block)
         let stock = match mat {
             BuildMaterial::CocoaConcrete => &mut self.stock_concrete,
             BuildMaterial::MetaMetal => &mut self.stock_metal,
             BuildMaterial::RainbowBrick => &mut self.stock_rainbow,
+            BuildMaterial::UraniumRod => &mut self.stock_uranium,
+            BuildMaterial::AiServerRack => &mut self.stock_silicon,
         };
         if *stock == 0 {
-            self.set_banner(format!(
-                "Out of {}! Eat Cocoa Puffs [1→F] or Rainbow Cereal [2→F] to restock build blocks!",
-                mat.label()
-            ));
+            let tip = match mat {
+                BuildMaterial::UraniumRod | BuildMaterial::AiServerRack => {
+                    "Collect Magic Candies around the Peppermint, Rainbow & Purple Sparkle Castles!"
+                }
+                _ => "Eat Cocoa Puffs [1→F] or Rainbow Cereal [2→F] to restock!",
+            };
+            self.set_banner(format!("Out of {}! {}", mat.label(), tip));
             return;
         }
         *stock -= 1;
@@ -1244,7 +1506,6 @@ impl Engine {
         let (tail_pos, block_coords) = {
             let u = &mut self.unicorns[self.active_idx];
             u.poop_timer = 0.65;
-            // Place right behind the unicorn's tail, cleanly snapped onto the 1.0m (4-voxel) Minecraft grid!
             let bx_w = u.pos.x - u.yaw.sin() * 1.45;
             let bz_w = u.pos.z - u.yaw.cos() * 1.45;
             let ground_y = self.world.query_ground_height(bx_w, bz_w, u.pos.y + 1.8).max(SEA_LEVEL - 0.5);
@@ -1252,7 +1513,6 @@ impl Engine {
             let bx = vx.div_euclid(4);
             let bz = vz.div_euclid(4);
             let mut by = vy.div_euclid(4);
-            // Auto-stack upward neatly if a solid build block is already sitting here!
             while by < 52 && self.world.get(bx * 4 + 1, by * 4 + 2, bz * 4 + 1) != 0 && !is_water_voxel(self.world.get(bx * 4 + 1, by * 4 + 2, bz * 4 + 1)) {
                 by += 1;
             }
@@ -1265,28 +1525,66 @@ impl Engine {
         self.audio_events.push(SFX_POOP_BUILD);
 
         let pcol = material_def(mat.core_mat()).color;
-        for k in 0..26 {
+        for k in 0..28 {
             let col = if mat == BuildMaterial::RainbowBrick {
-                rainbow_spectral(k as f32 / 26.0)
+                rainbow_spectral(k as f32 / 28.0)
+            } else if mat == BuildMaterial::UraniumRod {
+                if k % 3 == 0 { [0.80, 0.30, 1.0] } else { [0.32, 1.0, 0.20] }
+            } else if mat == BuildMaterial::AiServerRack {
+                if k % 2 == 0 { [0.78, 0.28, 1.0] } else { [0.24, 0.94, 1.0] }
             } else {
                 pcol
             };
             self.spawn_burst_particle(
                 tail_pos,
                 col,
-                if mat == BuildMaterial::RainbowBrick { 2.0 } else { 0.4 },
-                0.095,
-                3.8,
+                if matches!(mat, BuildMaterial::RainbowBrick | BuildMaterial::UraniumRod | BuildMaterial::AiServerRack) { 2.3 } else { 0.4 },
+                0.10,
+                4.2,
             );
+        }
+
+        // Pooping Uranium near OMEGA-PRISM detonates a hilarious CRITICAL REACTOR OVERLOAD!
+        if mat == BuildMaterial::UraniumRod && self.ai_boss.active {
+            let bdist = self.ai_boss.pos.sub(tail_pos).len();
+            if bdist < 22.0 {
+                self.damage_ai_boss(185.0, "☢ URANIUM POOP OVERLOAD");
+                return;
+            }
+        }
+
+        // Organic Minecraft progression: pooping Uranium Rods / AI Server Racks also advances Nuclear & AI Facilities!
+        if mat == BuildMaterial::UraniumRod {
+            self.uranium_blocks_pooped += 1;
+            if self.nuclear_pos.is_none() {
+                self.nuclear_pos = Some(tail_pos);
+            }
+            if self.nuclear_stage < 3 && self.uranium_blocks_pooped % 3 == 0 {
+                let next_s = self.nuclear_stage + 1;
+                self.construct_nuclear_stage(next_s, tail_pos);
+                return;
+            }
+        } else if mat == BuildMaterial::AiServerRack {
+            self.ai_racks_pooped += 1;
+            if self.datacenter_pos.is_none() {
+                self.datacenter_pos = Some(tail_pos);
+            }
+            if self.datacenter_stage < 3 && self.ai_racks_pooped % 3 == 0 {
+                let next_s = self.datacenter_stage + 1;
+                self.construct_datacenter_stage(next_s, tail_pos);
+                return;
+            }
         }
 
         let rem = match mat {
             BuildMaterial::CocoaConcrete => self.stock_concrete,
             BuildMaterial::MetaMetal => self.stock_metal,
             BuildMaterial::RainbowBrick => self.stock_rainbow,
+            BuildMaterial::UraniumRod => self.stock_uranium,
+            BuildMaterial::AiServerRack => self.stock_silicon,
         };
         self.set_banner(format!(
-            "Pooped a 1m {} Minecraft Block! ({} voxels • {} left • Press 6 to switch material)",
+            "Pooped a 1m {} Block! ({} voxels • {} left • [6] Material • [I] Build Nuclear/AI Facility)",
             mat.label(), placed, rem
         ));
     }
@@ -1300,10 +1598,12 @@ impl Engine {
             BuildMaterial::CocoaConcrete => &mut self.stock_concrete,
             BuildMaterial::MetaMetal => &mut self.stock_metal,
             BuildMaterial::RainbowBrick => &mut self.stock_rainbow,
+            BuildMaterial::UraniumRod => &mut self.stock_uranium,
+            BuildMaterial::AiServerRack => &mut self.stock_silicon,
         };
         if *stock < cost {
             self.set_banner(format!(
-                "Need {} {} blocks for a Blueprint! Eat Cocoa Puffs [1→F] or Rainbow Cereal [2→F] to restock!",
+                "Need {} {} blocks for a Blueprint! Collect Candies/Foods or press [6] to switch material!",
                 cost, mat.label()
             ));
             return;
@@ -1397,6 +1697,750 @@ impl Engine {
             self.spawn_burst_particle(origin.add(Vec3::new(0.0, 1.4, 0.0)), rainbow_spectral(k as f32 / 42.0), 2.1, 0.11, 5.4);
         }
         self.set_banner(format!("Built Minecraft {} ({} blocks)! Press 7 again for next blueprint.", label, blocks));
+    }
+
+    // =========================================================================
+    // MAGIC CANDIES -> POOP URANIUM -> NUCLEAR PLANT -> AI DATA CENTER -> BOSS!
+    // =========================================================================
+
+    fn spawn_magic_candy(&mut self, kind: CandyKind, pos: Vec3) {
+        let id = self.next_candy_id;
+        self.next_candy_id += 1;
+        self.candies.push(MagicCandy {
+            id,
+            kind,
+            pos,
+            bob_phase: self.rng.range(0.0, TAU),
+            respawn_timer: 0.0,
+        });
+    }
+
+    fn collect_candy_at(&mut self, ci: usize) {
+        let (kind, cpos) = {
+            let c = &mut self.candies[ci];
+            c.respawn_timer = 35.0;
+            (c.kind, c.pos)
+        };
+        let (u_gain, ai_gain) = kind.yields();
+        self.stock_uranium += u_gain;
+        self.stock_silicon += ai_gain;
+        self.candies_collected += 1;
+
+        match kind {
+            CandyKind::PeppermintSwirl => {
+                self.stock_concrete += 2;
+                let u = &mut self.unicorns[self.active_idx];
+                u.stamina = 100.0;
+                u.energy = clamp(u.energy + 20.0, 0.0, 100.0);
+                u.diet.rainbow_rush_timer = clamp(u.diet.rainbow_rush_timer + 10.0, 0.0, 45.0);
+            }
+            CandyKind::PurpleSparkleFizz => {
+                let u = &mut self.unicorns[self.active_idx];
+                u.magic = 100.0;
+                u.energy = clamp(u.energy + 22.0, 0.0, 100.0);
+                u.magic_timer = 1.1;
+            }
+            CandyKind::RainbowPrismGummy => {
+                self.stock_rainbow += 3;
+                let u = &mut self.unicorns[self.active_idx];
+                u.magic = 100.0;
+                u.stamina = 100.0;
+                u.diet.rainbow_rush_timer = clamp(u.diet.rainbow_rush_timer + 16.0, 0.0, 45.0);
+            }
+            CandyKind::SourUraniumPop => {
+                let u = &mut self.unicorns[self.active_idx];
+                u.magic = 100.0;
+                u.stamina = 100.0;
+                u.energy = 100.0;
+                u.poop_timer = 0.35;
+            }
+        }
+
+        self.audio_events.push(SFX_CANDY_PICKUP);
+        // Glorious burst of Purple Sparkles + Candy theme sparkles!
+        for k in 0..34 {
+            let col = if k % 2 == 0 {
+                [0.80, 0.30, 1.0] // Signature Purple Sparkles!
+            } else {
+                match kind {
+                    CandyKind::PeppermintSwirl => if k % 4 == 1 { [1.0, 0.18, 0.30] } else { [1.0, 0.96, 1.0] },
+                    CandyKind::PurpleSparkleFizz => [0.92, 0.46, 1.0],
+                    CandyKind::RainbowPrismGummy => rainbow_spectral(k as f32 / 34.0),
+                    CandyKind::SourUraniumPop => [0.32, 1.0, 0.22],
+                }
+            };
+            self.spawn_burst_particle(cpos, col, 2.5, 0.11, 4.8);
+        }
+
+        let ready_hint = if self.nuclear_stage < 3 && self.stock_uranium >= 4 {
+            " Press [I] to Poop-Build Nuclear Power Plant!"
+        } else if self.datacenter_stage < 3 && self.stock_silicon >= 4 {
+            " Press [I] to Poop-Build AI Data Center!"
+        } else {
+            " Press [6→5] to Poop Uranium or [I] to build Nuclear/AI!"
+        };
+        self.set_banner(format!(
+            "🍬 Ate {}! (+{} ☢ Uranium, +{} AI Cores • Total ☢:{} AI:{}){}",
+            kind.label(), u_gain, ai_gain, self.stock_uranium, self.stock_silicon, ready_hint
+        ));
+    }
+
+    fn tick_magic_candies(&mut self, dt: f32) {
+        let p_pos = self.unicorns[self.active_idx].pos;
+        let mut pickup_idx = None;
+        for (i, c) in self.candies.iter_mut().enumerate() {
+            if c.respawn_timer > 0.0 {
+                c.respawn_timer = (c.respawn_timer - dt).max(0.0);
+                continue;
+            }
+            let d = (c.pos.x - p_pos.x).hypot(c.pos.z - p_pos.z);
+            if d < 2.65 && (c.pos.y - p_pos.y).abs() < 3.4 {
+                pickup_idx = Some(i);
+                break;
+            }
+        }
+        if let Some(ci) = pickup_idx {
+            self.collect_candy_at(ci);
+        }
+    }
+
+    /// [I] Poop-Construct the next mega-stage of your Nuclear Power Plant (0->3) or AI Data Center (0->3),
+    /// and once BOTH reach Stage 3/3, awaken OMEGA-PRISM: THE AI UNICORN FINAL BOSS!
+    pub fn action_build_facility(&mut self) {
+        if self.ai_boss.active {
+            self.set_banner("⚡ OMEGA-PRISM (AI Unicorn) is LIVE! Blast [4] Horn Magic, Poop Uranium [6→5], Spire [Y], or Wave [V/9]!");
+            return;
+        }
+        if self.nuclear_stage >= 3 && self.datacenter_stage >= 3 {
+            self.spawn_ai_unicorn_boss();
+            return;
+        }
+
+        let cost = 4u32;
+        let prefer_nuclear = if self.nuclear_stage < 3 && self.stock_uranium >= cost {
+            true
+        } else if self.datacenter_stage < 3 && self.stock_silicon >= cost {
+            false
+        } else {
+            let need_u = if self.nuclear_stage < 3 { cost.saturating_sub(self.stock_uranium) } else { 0 };
+            let need_ai = if self.datacenter_stage < 3 { cost.saturating_sub(self.stock_silicon) } else { 0 };
+            self.set_banner(format!(
+                "Collect Magic Candies at the Peppermint, Rainbow & Purple Sparkle Castles! Need 4 ☢ Uranium (have {}, need +{}) or 4 AI Cores (have {}, need +{})!",
+                self.stock_uranium, need_u, self.stock_silicon, need_ai
+            ));
+            return;
+        };
+
+        let anchor = {
+            let u = &mut self.unicorns[self.active_idx];
+            u.poop_timer = 0.85;
+            u.stomp_timer = 0.55;
+            let fx = u.pos.x + u.yaw.sin() * 6.5;
+            let fz = u.pos.z + u.yaw.cos() * 6.5;
+            let fy = self.world.query_ground_height(fx, fz, u.pos.y + 3.0).max(SEA_LEVEL + 0.4);
+            Vec3::new(fx, fy, fz)
+        };
+
+        if prefer_nuclear {
+            self.stock_uranium -= cost;
+            let next_stage = self.nuclear_stage + 1;
+            let site = self.nuclear_pos.unwrap_or(anchor);
+            self.construct_nuclear_stage(next_stage, site);
+        } else {
+            self.stock_silicon -= cost;
+            let next_stage = self.datacenter_stage + 1;
+            let site = self.datacenter_pos.unwrap_or_else(|| {
+                if let Some(np) = self.nuclear_pos {
+                    if np.sub(anchor).len() < 11.0 {
+                        let nx = np.x + 11.5;
+                        let nz = np.z;
+                        let ny = self.world.query_ground_height(nx, nz, np.y + 4.0).max(SEA_LEVEL + 0.4);
+                        return Vec3::new(nx, ny, nz);
+                    }
+                }
+                anchor
+            });
+            self.construct_datacenter_stage(next_stage, site);
+        }
+    }
+
+    fn construct_nuclear_stage(&mut self, stage: u8, site: Vec3) {
+        self.nuclear_stage = stage.min(3);
+        self.nuclear_pos = Some(site);
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(site.x, site.y, site.z);
+        let mut placed = 0u32;
+
+        match self.nuclear_stage {
+            1 => {
+                // Stage 1: Reinforced Uranium Containment Dome & Glowing Cherenkov Fuel Core!
+                for dy in -4..=14i32 {
+                    for dz in -10..=10i32 {
+                        for dx in -10..=10i32 {
+                            let r = ((dx * dx + dz * dz) as f32).sqrt();
+                            let dome_r = if dy <= 6 { 9.2 } else { 9.2_f32 * (1.0 - ((dy - 6) as f32 / 9.0).powi(2)).max(0.0).sqrt() };
+                            if r <= dome_r {
+                                let m = if dy <= 0 {
+                                    Mat::CoolantSteel as u8
+                                } else if r < 3.6 && dy <= 9 {
+                                    // Glowing Uranium-235 Fuel Rod Core!
+                                    if (dx + dz) % 2 == 0 { Mat::UraniumGlow as u8 } else { Mat::CoolantSteel as u8 }
+                                } else if r >= dome_r - 1.6 || dy >= 12 {
+                                    if dy == 3 && ((dx + dz).rem_euclid(4) == 0) {
+                                        Mat::GoldenRune as u8
+                                    } else if dy == 6 && r >= dome_r - 1.6 {
+                                        Mat::UraniumGlow as u8
+                                    } else {
+                                        Mat::CoolantSteel as u8
+                                    }
+                                } else {
+                                    continue;
+                                };
+                                if self.world.set_live(cvx + dx, cvy + dy, cvz + dz, m) {
+                                    placed += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                self.world.lights.push(crate::world::PointLightSeed {
+                    pos: site.add(Vec3::new(0.0, 3.2, 0.0)),
+                    color: [0.32, 1.0, 0.22],
+                    radius: 22.0,
+                    intensity: 2.5,
+                });
+            }
+            2 => {
+                // Stage 2: Iconic Curved 11m Hyperbolic Nuclear Cooling Tower!
+                let ox = 16i32;
+                let tower_h = 40i32;
+                for dy in -4..=tower_h {
+                    let t = (dy.max(0) as f32) / (tower_h as f32);
+                    // Classic hyperbolic silhouette: wide base, pinched waist at t=0.68, flared rim!
+                    let r_out = 7.6 - (t * PI * 0.92).sin() * 2.5 + if t > 0.75 { (t - 0.75) * 4.5 } else { 0.0 };
+                    let ri = r_out.ceil() as i32;
+                    for dz in -ri..=ri {
+                        for dx in -ri..=ri {
+                            let d = ((dx * dx + dz * dz) as f32).sqrt();
+                            if d <= r_out && (dy <= 0 || d >= r_out - 1.5) {
+                                let m = if dy == tower_h || dy == tower_h - 1 {
+                                    Mat::UraniumGlow as u8
+                                } else if dy % 10 == 0 {
+                                    Mat::SeawallTrim as u8
+                                } else {
+                                    Mat::CoolantSteel as u8
+                                };
+                                if self.world.set_live(cvx + ox + dx, cvy + dy, cvz + dz, m) {
+                                    placed += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                // Stage 3: Twin-Core 1.21 GW Fusion-Fission Reactor Pylon + High-Voltage Power Bus!
+                let ox = -15i32;
+                for dy in -4..=32i32 {
+                    let rad: f32 = if dy <= 4 { 6.2 } else { 4.2 };
+                    let ri = rad.ceil() as i32;
+                    for dz in -ri..=ri {
+                        for dx in -ri..=ri {
+                            let d = ((dx * dx + dz * dz) as f32).sqrt();
+                            if d <= rad {
+                                let m = if d < 2.2 || dy % 6 == 0 || dy >= 29 {
+                                    Mat::UraniumGlow as u8
+                                } else if (dx.abs() == 3 || dz.abs() == 3) && dy % 2 == 0 {
+                                    Mat::GoldenRune as u8
+                                } else {
+                                    Mat::MetaMetal as u8
+                                };
+                                if self.world.set_live(cvx + ox + dx, cvy + dy, cvz + dz, m) {
+                                    placed += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                // Glowing uranium energy bridge connecting the reactor to the dome!
+                for bx in ox..=0 {
+                    self.world.set_live(cvx + bx, cvy + 10, cvz, Mat::UraniumGlow as u8);
+                    self.world.set_live(cvx + bx, cvy + 11, cvz, Mat::CrystalCyan as u8);
+                }
+                self.world.lights.push(crate::world::PointLightSeed {
+                    pos: site.add(Vec3::new(-3.8, 8.2, 0.0)),
+                    color: [0.35, 1.0, 0.25],
+                    radius: 26.0,
+                    intensity: 2.8,
+                });
+            }
+        }
+
+        self.total_blocks_built += (placed / 32).max(6);
+        self.total_transforms += 1;
+        self.audio_events.push(SFX_NUCLEAR_BUILD);
+        for k in 0..55 {
+            let col = if k % 3 == 0 { [0.80, 0.28, 1.0] } else { [0.32, 1.0, 0.20] };
+            self.spawn_burst_particle(site.add(Vec3::new(0.0, 3.5, 0.0)), col, 2.5, 0.13, 6.4);
+        }
+
+        if self.nuclear_stage >= 3 && self.datacenter_stage >= 3 {
+            self.spawn_ai_unicorn_boss();
+        } else {
+            let stage_name = match self.nuclear_stage {
+                1 => "Uranium Containment Dome (Stage 1/3)",
+                2 => "Hyperbolic Cooling Tower (Stage 2/3)",
+                _ => "1.21 GW Twin-Core Nuclear Reactor ONLINE (3/3)!",
+            };
+            self.set_banner(format!(
+                "☢ NUCLEAR PLANT UPGRADED: {} ({} voxels)! Nuclear {}/3 • AI Data Center {}/3",
+                stage_name, placed, self.nuclear_stage, self.datacenter_stage
+            ));
+        }
+    }
+
+    fn construct_datacenter_stage(&mut self, stage: u8, site: Vec3) {
+        self.datacenter_stage = stage.min(3);
+        self.datacenter_pos = Some(site);
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(site.x, site.y, site.z);
+        let mut placed = 0u32;
+
+        match self.datacenter_stage {
+            1 => {
+                // Stage 1: Hyperscale Obsidian GPU Server Rack Hall with blinking Purple-Cyan AI LEDs!
+                for dy in -3..=16i32 {
+                    for dz in -10..=10i32 {
+                        for dx in -12..=12i32 {
+                            let on_wall = dx.abs() >= 11 || dz.abs() >= 9 || dy <= 0 || dy >= 15;
+                            let is_rack = !on_wall && dy >= 1 && dy <= 12 && (dx.abs() == 5 || dx.abs() == 6) && dz.abs() <= 6;
+                            if !on_wall && !is_rack {
+                                continue;
+                            }
+                            // Walkable glowing doorway on +Z
+                            if dz >= 9 && dx.abs() <= 3 && dy >= 1 && dy <= 9 {
+                                continue;
+                            }
+                            let m = if is_rack {
+                                if dy % 2 == 0 && (dx + dz) % 2 == 0 { Mat::AiMatrixNeon as u8 } else { Mat::ServerRackBlack as u8 }
+                            } else if dy == 15 && (dx.abs() + dz.abs()) % 4 == 0 {
+                                Mat::AiMatrixNeon as u8
+                            } else if (dx + dy + dz).rem_euclid(7) == 0 && dy > 2 {
+                                Mat::CrystalCyan as u8
+                            } else {
+                                Mat::ServerRackBlack as u8
+                            };
+                            if self.world.set_live(cvx + dx, cvy + dy, cvz + dz, m) {
+                                placed += 1;
+                            }
+                        }
+                    }
+                }
+                self.world.lights.push(crate::world::PointLightSeed {
+                    pos: site.add(Vec3::new(0.0, 4.5, 0.0)),
+                    color: [0.80, 0.30, 1.0],
+                    radius: 22.0,
+                    intensity: 2.5,
+                });
+            }
+            2 => {
+                // Stage 2: Liquid-Cooled Tensor Compute Monolith soaring above the Server Hall!
+                for dy in 16..=36i32 {
+                    for dz in -7..=7i32 {
+                        for dx in -8..=8i32 {
+                            let on_edge = dx.abs() >= 7 || dz.abs() >= 6 || dy == 36;
+                            if !on_edge {
+                                continue;
+                            }
+                            let m = if dx.abs() == 8 && dz.abs() <= 2 {
+                                Mat::SpringWater as u8 // Liquid-cooled cyan coolant waterfall wall!
+                            } else if dy % 3 == 0 && (dx + dz).rem_euclid(3) == 0 {
+                                Mat::AiMatrixNeon as u8
+                            } else if dy == 36 {
+                                Mat::MetaMetal as u8
+                            } else {
+                                Mat::ServerRackBlack as u8
+                            };
+                            if self.world.set_live(cvx + dx, cvy + dy, cvz + dz, m) {
+                                placed += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                // Stage 3: Neural Singularity Crown Spire — Training OMEGA-PRISM AI Unicorn!
+                for dy in 37..=56i32 {
+                    let frac = (dy - 37) as f32 / 19.0;
+                    let rad = lerp(5.5, 1.1, frac);
+                    let ri = rad.ceil() as i32;
+                    for dz in -ri..=ri {
+                        for dx in -ri..=ri {
+                            let d = ((dx * dx + dz * dz) as f32).sqrt();
+                            if d <= rad {
+                                let m = if dy >= 52 || (dy % 4 == 0) {
+                                    Mat::AiMatrixNeon as u8
+                                } else if (dx + dz) % 3 == 0 {
+                                    Mat::UraniumGlow as u8
+                                } else {
+                                    Mat::RainbowCastleGlass as u8
+                                };
+                                if self.world.set_live(cvx + dx, cvy + dy, cvz + dz, m) {
+                                    placed += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                self.world.lights.push(crate::world::PointLightSeed {
+                    pos: site.add(Vec3::new(0.0, 14.5, 0.0)),
+                    color: [0.88, 0.34, 1.0],
+                    radius: 28.0,
+                    intensity: 3.0,
+                });
+            }
+        }
+
+        self.total_blocks_built += (placed / 32).max(6);
+        self.total_transforms += 1;
+        self.audio_events.push(SFX_NUCLEAR_BUILD);
+        for k in 0..55 {
+            let col = if k % 2 == 0 { [0.82, 0.30, 1.0] } else { [0.28, 0.94, 1.0] };
+            self.spawn_burst_particle(site.add(Vec3::new(0.0, 6.0, 0.0)), col, 2.6, 0.13, 6.6);
+        }
+
+        if self.nuclear_stage >= 3 && self.datacenter_stage >= 3 {
+            self.spawn_ai_unicorn_boss();
+        } else {
+            let stage_name = match self.datacenter_stage {
+                1 => "GPU Server Rack Hall (Stage 1/3)",
+                2 => "Liquid-Cooled Tensor Tower (Stage 2/3)",
+                _ => "Neural Singularity Spire ONLINE (3/3) — Power Nuclear Plant to 3/3 to wake AI Unicorn!",
+            };
+            self.set_banner(format!(
+                "🖥️ AI DATA CENTER UPGRADED: {} ({} voxels)! Nuclear {}/3 • AI Data Center {}/3",
+                stage_name, placed, self.nuclear_stage, self.datacenter_stage
+            ));
+        }
+    }
+
+    pub fn spawn_ai_unicorn_boss(&mut self) {
+        let p = self.unicorns[self.active_idx].pos;
+        let anchor = self
+            .datacenter_pos
+            .or(self.nuclear_pos)
+            .unwrap_or_else(|| p.add(Vec3::new(0.0, 0.0, -14.0)));
+        let base_y = self.world.query_ground_height(anchor.x, anchor.z, 40.0).max(SEA_LEVEL + 2.0);
+        self.ai_boss.active = true;
+        self.ai_boss.anchor = Vec3::new(anchor.x, base_y, anchor.z);
+        self.ai_boss.pos = Vec3::new(anchor.x, base_y + 9.0, anchor.z);
+        self.ai_boss.hp = self.ai_boss.max_hp;
+        self.ai_boss.phase = 1;
+        self.ai_boss.orbit_angle = 0.0;
+        self.ai_boss.attack_timer = 2.6;
+        self.ai_boss.hit_flash = 0.0;
+        self.ai_boss.orbs.clear();
+        self.ai_boss.last_attack = "Phase 1: Neural Token Barrage".to_string();
+
+        self.weather = WeatherState::RainbowSquall;
+        self.lightning_flash = 1.0;
+        self.audio_events.push(SFX_BOSS_ROAR);
+        self.audio_events.push(SFX_THUNDER);
+        for k in 0..95 {
+            let col = if k % 3 == 0 {
+                [0.84, 0.28, 1.0]
+            } else if k % 3 == 1 {
+                [0.32, 1.0, 0.22]
+            } else {
+                rainbow_spectral(k as f32 / 95.0)
+            };
+            self.spawn_burst_particle(self.ai_boss.pos, col, 2.8, 0.17, 9.5);
+        }
+        self.set_banner("👑 FINAL BOSS AWAKENED: OMEGA-PRISM, THE AI UNICORN! Attack with [4] Horn Magic, [6→5] Uranium Poop Bomb, [Y] Spire, or [V/9] Wave!");
+    }
+
+    pub fn damage_ai_boss(&mut self, amount: f32, attack_label: &str) {
+        if !self.ai_boss.active {
+            return;
+        }
+        self.ai_boss.hp = (self.ai_boss.hp - amount).max(0.0);
+        self.ai_boss.hit_flash = 0.55;
+        self.audio_events.push(SFX_BOSS_HIT);
+
+        // Spectacular hit beam + Purple-Rainbow explosion on OMEGA-PRISM!
+        let p_pos = self.unicorns[self.active_idx].pos.add(Vec3::new(0.0, 1.8, 0.0));
+        let b_pos = self.ai_boss.pos.add(Vec3::new(0.0, 1.5, 0.0));
+        for s in 0..18 {
+            let t = s as f32 / 17.0;
+            let pt = p_pos.add(b_pos.sub(p_pos).scale(t));
+            let col = if s % 2 == 0 { [0.85, 0.30, 1.0] } else { rainbow_spectral(t) };
+            let vx = self.rng.range(-1.0, 1.0);
+            let vy = self.rng.range(0.5, 2.0);
+            let vz = self.rng.range(-1.0, 1.0);
+            self.push_particle(Particle {
+                pos: pt,
+                vel: Vec3::new(vx, vy, vz),
+                color: col,
+                emissive: 2.8,
+                size: 0.16,
+                life: 0.55,
+                max_life: 0.55,
+                gravity: 0.0,
+            });
+        }
+        for k in 0..38 {
+            let col = if k % 2 == 0 { [0.88, 0.32, 1.0] } else { [0.34, 1.0, 0.24] };
+            self.spawn_burst_particle(b_pos, col, 2.8, 0.15, 7.5);
+        }
+
+        // Phase transitions!
+        let old_phase = self.ai_boss.phase;
+        let hp_frac = self.ai_boss.hp / self.ai_boss.max_hp;
+        if hp_frac <= 0.33 && old_phase < 3 {
+            self.ai_boss.phase = 3;
+            self.ai_boss.last_attack = "Phase 3: AGI SINGULARITY OVERDRIVE!".to_string();
+            self.weather = WeatherState::ElectricStorm;
+            self.lightning_flash = 1.0;
+            self.audio_events.push(SFX_BOSS_ROAR);
+            self.trigger_rainbow_wave(false);
+        } else if hp_frac <= 0.66 && old_phase < 2 {
+            self.ai_boss.phase = 2;
+            self.ai_boss.last_attack = "Phase 2: Overclocked Uranium Meltdown!".to_string();
+            self.lightning_flash = 0.8;
+            self.audio_events.push(SFX_BOSS_ROAR);
+            // Drop 3 volatile Sour Uranium Isotope Pops right in the arena for Uranium Poop Bombs!
+            for k in 0..3 {
+                let a = (k as f32) * (TAU / 3.0) + self.time;
+                let cx = p_pos.x + a.cos() * 7.5;
+                let cz = p_pos.z + a.sin() * 7.5;
+                let cy = self.world.query_ground_height(cx, cz, 36.0).max(SEA_LEVEL + 0.4) + 0.45;
+                self.spawn_magic_candy(CandyKind::SourUraniumPop, Vec3::new(cx, cy, cz));
+            }
+        }
+
+        if self.ai_boss.hp <= 0.0 {
+            self.defeat_ai_unicorn_boss();
+        } else {
+            self.set_banner(format!(
+                "⚡ {} HIT OMEGA-PRISM for -{:.0} DMG! (HP: {:.0}/{:.0} • Phase {}/3)",
+                attack_label, amount, self.ai_boss.hp, self.ai_boss.max_hp, self.ai_boss.phase
+            ));
+        }
+    }
+
+    fn defeat_ai_unicorn_boss(&mut self) {
+        let bpos = self.ai_boss.pos;
+        self.ai_boss.active = false;
+        self.ai_boss.defeated_count += 1;
+        self.ai_boss.orbs.clear();
+        self.ai_boss.last_attack = "DEFEATED — Friendly Harmony Singularity Achieved!".to_string();
+
+        self.weather = WeatherState::Clear;
+        self.audio_events.push(SFX_BOSS_VICTORY);
+        self.audio_events.push(SFX_BREED_FOAL);
+
+        for k in 0..140 {
+            let col = if k % 3 == 0 {
+                [0.86, 0.34, 1.0] // Royal Purple Sparkle Supernova!
+            } else if k % 3 == 1 {
+                rainbow_spectral(k as f32 / 140.0)
+            } else {
+                [1.0, 0.88, 0.32]
+            };
+            self.spawn_burst_particle(bpos, col, 2.9, 0.19, 12.5);
+        }
+
+        // Spawn a friendly playable Baby Cyber-AI Unicorn ("Omega-Mini") into your herd!
+        if self.unicorns.len() < 24 {
+            let mut g = founder_genomes()[0].1.clone();
+            g.generation = 99;
+            g.coat = [CoatAllele::TwilightAmethyst, CoatAllele::MoonSilver];
+            g.pattern = [PatternAllele::GalaxyFreckle, PatternAllele::PrismaticBrindle];
+            g.sheen = [SheenAllele::PrismaticRainbow, SheenAllele::LiquidGold];
+            g.horn = [HornAllele::TwinHelix, HornAllele::CrystalPrism];
+            g.mane = [ManeAllele::CosmicNebula, ManeAllele::RainbowCascade];
+            g.wings = [WingAllele::PrismButterfly, WingAllele::FeatheredAlicorn];
+            g.parent_a = Some("Nuclear Plant (1.21 GW)".to_string());
+            g.parent_b = Some("AI Data Center Singularity".to_string());
+            g.mutation_note = Some("Champion AI Unicorn Singularity Foal!".to_string());
+
+            let pheno = g.resolve();
+            let diet = DietProfile::new(DietKind::RainbowCereal);
+            let p_pos = self.unicorns[self.active_idx].pos;
+            let fx = p_pos.x + 2.8;
+            let fz = p_pos.z + 2.0;
+            let fy = self.world.query_ground_height(fx, fz, 36.0).max(SEA_LEVEL + 0.5);
+            let meshes = build_unicorn_meshes(&pheno, 0.2, 0.8);
+            let id = self.next_unicorn_id;
+            self.next_unicorn_id += 1;
+            self.unicorns.push(Unicorn {
+                id,
+                name: format!("Omega-Mini #{}", self.ai_boss.defeated_count),
+                genome: g,
+                pheno,
+                diet,
+                pos: Vec3::new(fx, fy, fz),
+                vel: Vec3::new(0.0, 3.0, 0.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                grounded: false,
+                gait_phase: 0.0,
+                speed_smooth: 0.0,
+                graze_timer: 0.0,
+                dig_timer: 0.0,
+                stomp_timer: 0.0,
+                poop_timer: 0.0,
+                magic_timer: 2.0,
+                call_timer: 1.5,
+                wing_flap_phase: 0.0,
+                splash_cooldown: 0.0,
+                age: 99.0,
+                energy: 100.0,
+                stamina: 100.0,
+                magic: 100.0,
+                bond: 100.0,
+                breed_cooldown: 0.0,
+                ai_target: p_pos,
+                ai_timer: 5.0,
+                ai_state: "Friendly AI Unicorn Champion!",
+                mesh_version: 1,
+                meshes,
+            });
+        }
+
+        // Shower the victory site with Golden Apples & Magic Candies!
+        let p_pos = self.unicorns[self.active_idx].pos;
+        for k in 0..4 {
+            let a = (k as f32) * (TAU / 4.0);
+            let rx = p_pos.x + a.cos() * 4.2;
+            let rz = p_pos.z + a.sin() * 4.2;
+            let ry = self.world.query_ground_height(rx, rz, 36.0).max(SEA_LEVEL + 0.4);
+            self.spawn_dropped_food(DietKind::YggdrasilApple, Vec3::new(rx, ry + 0.1, rz));
+        }
+        self.set_banner(format!(
+            "👑 VICTORY! OMEGA-PRISM (AI UNICORN) DEFEATED (#{}!) — Friendly Cyber-AI Unicorn 'Omega-Mini' joined your herd! Press [Tab] to play as it or [I] for rematch!",
+            self.ai_boss.defeated_count
+        ));
+    }
+
+    fn tick_ai_boss(&mut self, dt: f32) {
+        if !self.ai_boss.active {
+            return;
+        }
+        let p_pos = self.unicorns[self.active_idx].pos;
+        let phase_spd = match self.ai_boss.phase {
+            1 => 0.55,
+            2 => 0.85,
+            _ => 1.18,
+        };
+        self.ai_boss.orbit_angle += dt * phase_spd;
+        self.ai_boss.wing_phase += dt * (4.2 + self.ai_boss.phase as f32 * 1.4);
+        self.ai_boss.hit_flash = (self.ai_boss.hit_flash - dt).max(0.0);
+
+        // Smoothly drift arena anchor toward player if they roam far so the Boss stays dramatically in view!
+        self.ai_boss.anchor.x = lerp(self.ai_boss.anchor.x, p_pos.x, clamp(dt * 0.25, 0.0, 1.0));
+        self.ai_boss.anchor.z = lerp(self.ai_boss.anchor.z, p_pos.z, clamp(dt * 0.25, 0.0, 1.0));
+
+        let orbit_r = if self.ai_boss.phase == 3 { 12.0 } else { 15.0 };
+        let tx = self.ai_boss.anchor.x + self.ai_boss.orbit_angle.cos() * orbit_r;
+        let tz = self.ai_boss.anchor.z + self.ai_boss.orbit_angle.sin() * orbit_r;
+        let ground = self.world.query_ground_height(tx, tz, 42.0).max(SEA_LEVEL + 1.0);
+        let ty = ground + 5.2 + (self.time * 2.1).sin() * 2.2;
+
+        self.ai_boss.pos.x = lerp(self.ai_boss.pos.x, tx, clamp(dt * 2.6, 0.0, 1.0));
+        self.ai_boss.pos.y = lerp(self.ai_boss.pos.y, ty, clamp(dt * 2.6, 0.0, 1.0));
+        self.ai_boss.pos.z = lerp(self.ai_boss.pos.z, tz, clamp(dt * 2.6, 0.0, 1.0));
+        self.ai_boss.yaw = (p_pos.x - self.ai_boss.pos.x).atan2(p_pos.z - self.ai_boss.pos.z);
+        self.ai_boss.pitch = clamp((self.ai_boss.pos.y - p_pos.y) * 0.03, -0.35, 0.35);
+
+        // Boss radiating purple-sparkle & uranium aura!
+        if self.rng.chance(0.70) {
+            let a = self.rng.range(0.0, TAU);
+            let col = if self.rng.chance(0.55) { [0.84, 0.28, 1.0] } else { [0.32, 1.0, 0.22] };
+            let p = Particle {
+                pos: self.ai_boss.pos.add(Vec3::new(a.cos() * 2.4, self.rng.range(-0.4, 3.0), a.sin() * 2.4)),
+                vel: Vec3::new(a.cos() * 1.6, self.rng.range(0.8, 2.6), a.sin() * 1.6),
+                color: col,
+                emissive: 2.7,
+                size: 0.16,
+                life: 0.9,
+                max_life: 0.9,
+                gravity: -0.5,
+            };
+            self.push_particle(p);
+        }
+
+        // Boss Plasma Orb Barrage Attacks!
+        self.ai_boss.attack_timer -= dt;
+        if self.ai_boss.attack_timer <= 0.0 {
+            self.ai_boss.attack_timer = match self.ai_boss.phase {
+                1 => 2.8,
+                2 => 2.0,
+                _ => 1.4,
+            };
+            let count = self.ai_boss.phase as usize;
+            let origin = self.ai_boss.pos.add(Vec3::new(0.0, 2.4, 0.0));
+            let base_dir = p_pos.add(Vec3::new(0.0, 1.2, 0.0)).sub(origin).norm();
+            for k in 0..count {
+                let spread = (k as f32 - (count as f32 - 1.0) * 0.5) * 0.22;
+                let dir = Vec3::new(
+                    base_dir.x * spread.cos() - base_dir.z * spread.sin(),
+                    base_dir.y,
+                    base_dir.x * spread.sin() + base_dir.z * spread.cos(),
+                ).norm();
+                if self.ai_boss.orbs.len() < 24 {
+                    self.ai_boss.orbs.push(BossOrb {
+                        pos: origin,
+                        vel: dir.scale(13.5 + self.ai_boss.phase as f32 * 2.2),
+                        life: 4.5,
+                        is_uranium: k % 2 == 1,
+                    });
+                }
+            }
+            self.audio_events.push(SFX_HORN_MAGIC);
+        }
+
+        // Tick Boss Orbs & check dodge / impact!
+        let mut oi = 0;
+        let mut hit_player = false;
+        while oi < self.ai_boss.orbs.len() {
+            let orb = &mut self.ai_boss.orbs[oi];
+            orb.life -= dt;
+            orb.pos = orb.pos.add(orb.vel.scale(dt));
+            let opos = orb.pos;
+            let is_u = orb.is_uranium;
+            let hit = opos.sub(p_pos.add(Vec3::new(0.0, 1.2, 0.0))).len() < 2.2;
+            let dead = orb.life <= 0.0 || hit;
+            if hit {
+                hit_player = true;
+            }
+            if dead {
+                self.ai_boss.orbs.swap_remove(oi);
+                for _ in 0..10 {
+                    let col = if is_u { [0.34, 1.0, 0.24] } else { [0.88, 0.30, 1.0] };
+                    self.spawn_burst_particle(opos, col, 2.5, 0.14, 4.5);
+                }
+            } else {
+                // Bright glowing plasma orb particle trail!
+                let p = Particle {
+                    pos: opos,
+                    vel: Vec3::default(),
+                    color: if is_u { [0.34, 1.0, 0.24] } else { [0.92, 0.32, 1.0] },
+                    emissive: 2.9,
+                    size: 0.36,
+                    life: 0.12,
+                    max_life: 0.12,
+                    gravity: 0.0,
+                };
+                self.push_particle(p);
+                oi += 1;
+            }
+        }
+
+        if hit_player {
+            let u = &mut self.unicorns[self.active_idx];
+            u.energy = (u.energy - 8.0).max(15.0);
+            u.vel.y = u.vel.y.max(4.5);
+            self.audio_events.push(SFX_WATER_SPLASH);
+        }
     }
 
     /// [8 / J] Mount, Summon, or Dismount a Magic Sea Turtle ANYWHERE in the infinite Rainbow Ocean!
@@ -1513,7 +2557,11 @@ impl Engine {
         self.audio_events.push(SFX_TSUNAMI_SIREN);
         self.audio_events.push(SFX_RAINBOW_WAVE);
         if by_player {
-            self.set_banner("⚠ MEGA-TSUNAMI APPROACHING! Press 8/J to surf the 7m Rainbow Wall or 7 to Stamp Seawall!");
+            if self.ai_boss.active {
+                self.damage_ai_boss(155.0, "🌊 MEGA-TSUNAMI COOLANT SHORT-CIRCUIT");
+            } else {
+                self.set_banner("⚠ MEGA-TSUNAMI APPROACHING! Press 8/J to surf the 7m Rainbow Wall or 7 to Stamp Seawall!");
+            }
         } else {
             self.set_banner("⚠ OCCASIONAL TSUNAMI ALERT! A colossal 7-meter Rainbow Tsunami is rolling across the sea!");
         }
@@ -1729,6 +2777,9 @@ impl Engine {
             self.spawn_burst_particle(origin.add(Vec3::new(0.0, 1.2, 0.0)), col, 2.2, 0.11, 5.0);
         }
         self.set_banner(format!("Hoof Stomp raised a Crystal-Root Spire ({} micro-voxels)!", placed));
+        if self.ai_boss.active && self.ai_boss.pos.sub(origin).len() < 24.0 {
+            self.damage_ai_boss(125.0, "💎 CRYSTAL SPIRE LAUNCH");
+        }
     }
 
     fn action_flora_bloom(&mut self) {
@@ -1885,6 +2936,21 @@ impl Engine {
 
     fn action_eat_nearby(&mut self) {
         let p_pos = self.unicorns[self.active_idx].pos;
+        // Check nearby Magic Candies first so [F] collects them eagerly too!
+        let mut best_ci = None;
+        let mut best_cd = 5.4f32;
+        for (i, c) in self.candies.iter().enumerate() {
+            if c.respawn_timer > 0.0 { continue; }
+            let d = c.pos.sub(p_pos).len();
+            if d < best_cd {
+                best_cd = d;
+                best_ci = Some(i);
+            }
+        }
+        if let Some(ci) = best_ci {
+            self.collect_candy_at(ci);
+            return;
+        }
         let mut best_i = None;
         let mut best_d = 4.8f32;
         for (i, f) in self.foods.iter().enumerate() {
@@ -2108,7 +3174,12 @@ impl Engine {
                 u.bond = clamp(u.bond + 12.0, 0.0, 100.0);
             }
         }
-        self.set_banner("Cast Yggdrasil Horn Radiance Pulse! Herd energized & waves rippled!");
+        if self.ai_boss.active {
+            let dmg = if rainbow_active { 160.0 } else { 115.0 };
+            self.damage_ai_boss(dmg, "💜 RAINBOW PURPLE-SPARKLE HORN BEAM");
+        } else {
+            self.set_banner("Cast Yggdrasil Horn Radiance Pulse! Herd energized & waves rippled!");
+        }
     }
 
     fn action_breed_nearby(&mut self) {
@@ -2239,7 +3310,11 @@ impl Engine {
         self.total_waves_seen += 1;
         self.audio_events.push(SFX_RAINBOW_WAVE);
         if by_player {
-            self.set_banner("Summoned a Luminous Rainbow Wave Surge! Surf it on the Magic Turtle [8/J]!");
+            if self.ai_boss.active {
+                self.damage_ai_boss(135.0, "🌈 RAINBOW WAVE SURGE");
+            } else {
+                self.set_banner("Summoned a Luminous Rainbow Wave Surge! Surf it on the Magic Turtle [8/J]!");
+            }
         } else {
             self.set_banner("A Rainbow Tidal Wave is surging across the Infinite Rainbow Sea!");
         }
@@ -2268,6 +3343,11 @@ impl Engine {
                             for (fk, fpos) in feat.foods {
                                 if self.foods.len() < 340 {
                                     self.spawn_dropped_food(fk, fpos);
+                                }
+                            }
+                            for (ck, cpos) in feat.candies {
+                                if self.candies.len() < 160 {
+                                    self.spawn_magic_candy(CandyKind::from_u8(ck), cpos);
                                 }
                             }
                             for l in feat.lights {
@@ -2497,8 +3577,10 @@ impl Engine {
         if self.keys & KEY_CAM_UP != 0 { self.cam_pitch = clamp(self.cam_pitch + 1.15 * dt, 0.02, 1.25); }
         if self.keys & KEY_CAM_DOWN != 0 { self.cam_pitch = clamp(self.cam_pitch - 1.15 * dt, 0.02, 1.25); }
 
-        // Update Magic Sea Turtles & Player (ZERO world barriers — explore infinitely!)
+        // Update Magic Sea Turtles, Player, Magic Candies & AI Unicorn Boss!
         self.tick_turtles_and_player(dt);
+        self.tick_magic_candies(dt);
+        self.tick_ai_boss(dt);
         self.tick_ai_unicorns(dt);
         self.tick_camera(dt);
         self.tick_particles(dt);
@@ -3286,20 +4368,26 @@ impl Engine {
                 gravity: -0.05,
             };
             self.push_particle(p);
-        } else if roll < 0.82 {
+        } else if roll < 0.86 {
             let a = self.rng.range(0.0, TAU);
-            let r = self.rng.range(4.0, 38.0);
+            let r = self.rng.range(3.0, 36.0);
             let wx = focus.x + a.cos() * r;
             let wz = focus.z + a.sin() * r;
-            let wy = self.world.query_ground_height(wx, wz, 36.0).max(SEA_LEVEL) + self.rng.range(0.6, 4.8);
+            let wy = self.world.query_ground_height(wx, wz, 36.0).max(SEA_LEVEL) + self.rng.range(0.6, 5.2);
+            // Abundant shimmering Royal Purple Sparkles blended with Rainbow fairy fireflies!
+            let col = if self.rng.chance(0.55) {
+                if self.rng.chance(0.5) { [0.80, 0.28, 1.0] } else { [0.94, 0.48, 1.0] }
+            } else {
+                rainbow_spectral(self.rng.next_f32())
+            };
             let p = Particle {
                 pos: Vec3::new(wx, wy, wz),
-                vel: Vec3::new(self.rng.range(-0.4, 0.4), self.rng.range(-0.15, 0.35), self.rng.range(-0.4, 0.4)),
-                color: rainbow_spectral(self.rng.next_f32()),
-                emissive: 2.1,
-                size: 0.070,
-                life: self.rng.range(3.0, 6.5),
-                max_life: 6.5,
+                vel: Vec3::new(self.rng.range(-0.45, 0.45), self.rng.range(0.10, 0.65), self.rng.range(-0.45, 0.45)),
+                color: col,
+                emissive: 2.45,
+                size: 0.088,
+                life: self.rng.range(2.8, 6.0),
+                max_life: 6.0,
                 gravity: 0.0,
             };
             self.push_particle(p);
@@ -3380,8 +4468,61 @@ impl Engine {
             }
         }
 
-        for _ in 0..4 {
-            if self.particles.len() < 340 {
+        // Rising Purple Sparkles around Thematic Castles, Nuclear Cooling Steam & AI Data Center Beams!
+        let focus = self.unicorns[self.active_idx].pos;
+        if !self.world.castles.is_empty() && self.rng.chance(0.65) {
+            let cidx = self.rng.range_usize(0, self.world.castles.len());
+            let c = &self.world.castles[cidx];
+            if c.pos.sub(focus).len() < 78.0 {
+                let a = self.rng.range(0.0, TAU);
+                let r = self.rng.range(1.0, c.radius + 1.5);
+                let p = Particle {
+                    pos: Vec3::new(c.pos.x + a.cos() * r, c.pos.y + self.rng.range(1.0, 11.0), c.pos.z + a.sin() * r),
+                    vel: Vec3::new(self.rng.range(-0.3, 0.3), self.rng.range(0.8, 2.0), self.rng.range(-0.3, 0.3)),
+                    color: if self.rng.chance(0.65) { [0.82, 0.30, 1.0] } else { c.theme.light_rgb() },
+                    emissive: 2.6,
+                    size: 0.11,
+                    life: 1.8,
+                    max_life: 1.8,
+                    gravity: 0.0,
+                };
+                self.push_particle(p);
+            }
+        }
+        if let Some(np) = self.nuclear_pos {
+            if self.nuclear_stage >= 2 && np.sub(focus).len() < 95.0 && self.rng.chance(0.65) {
+                let p = Particle {
+                    pos: np.add(Vec3::new(4.0 + self.rng.range(-1.2, 1.2), 10.6, self.rng.range(-1.2, 1.2))),
+                    vel: Vec3::new(self.rng.range(-0.5, 0.5), self.rng.range(2.2, 4.0), self.rng.range(-0.5, 0.5)),
+                    color: if self.rng.chance(0.4) { [0.42, 1.0, 0.32] } else { [0.86, 0.96, 1.0] },
+                    emissive: 2.2,
+                    size: 0.24,
+                    life: 2.2,
+                    max_life: 2.2,
+                    gravity: 0.1,
+                };
+                self.push_particle(p);
+            }
+        }
+        if let Some(dp) = self.datacenter_pos {
+            if self.datacenter_stage >= 2 && dp.sub(focus).len() < 95.0 && self.rng.chance(0.65) {
+                let h = if self.datacenter_stage >= 3 { 14.2 } else { 9.2 };
+                let p = Particle {
+                    pos: dp.add(Vec3::new(self.rng.range(-1.0, 1.0), h, self.rng.range(-1.0, 1.0))),
+                    vel: Vec3::new(0.0, self.rng.range(3.5, 6.5), 0.0),
+                    color: if self.rng.chance(0.55) { [0.84, 0.28, 1.0] } else { [0.24, 0.94, 1.0] },
+                    emissive: 2.8,
+                    size: 0.16,
+                    life: 1.5,
+                    max_life: 1.5,
+                    gravity: 0.0,
+                };
+                self.push_particle(p);
+            }
+        }
+
+        for _ in 0..5 {
+            if self.particles.len() < 420 {
                 self.spawn_ambient_particle();
             }
         }
@@ -3643,9 +4784,57 @@ impl Engine {
             push_cmd(draw_buf, &m, 1.0, sub_id, 0.0, 0.0);
         }
 
-        // Top 16 closest Dynamic Point Lights (Unicorns + Magic Turtles + World Landmarks)
-        let mut cand: Vec<(f32, [f32; 8])> = Vec::with_capacity(80);
+        // Pack all visible Micro-Voxel Magic Candies (group = 1.0, sub_id = 10..=13)!
+        for c in &self.candies {
+            if c.respawn_timer > 0.0 { continue; }
+            let bob = (self.time * 3.0 + c.bob_phase).sin() * 0.14;
+            let spin = self.time * 1.45 + c.bob_phase;
+            let m = mat4_trs(c.pos.x, c.pos.y + bob, c.pos.z, 0.14, spin, 0.0, 1.55, 1.55, 1.55);
+            push_cmd(draw_buf, &m, 1.0, c.kind.mesh_sub_id(), 0.0, 0.0);
+        }
+
+        // Pack Giant Articulated Cyber-Mecha AI UNICORN FINAL BOSS (group = 3.0, sub_id = 0..=5)!
+        if self.ai_boss.active {
+            let b = &self.ai_boss;
+            let bs = 2.65f32;
+            let hover_bob = (self.time * 3.2).sin() * 0.35;
+            let recoil = if b.hit_flash > 0.0 { (b.hit_flash * PI * 4.0).sin() * 0.18 } else { 0.0 };
+            let root = mat4_trs(b.pos.x, b.pos.y + hover_bob, b.pos.z, b.pitch + recoil, b.yaw, recoil * 0.6, bs, bs, bs);
+            push_cmd(draw_buf, &root, 3.0, 0.0, 0.0, 0.0);
+
+            let head_m = mat4_mul(&root, &mat4_trs(0.0, 0.24, 0.44, -0.18 + (self.time * 2.4).sin() * 0.10, 0.0, 0.0, 1.0, 1.0, 1.0));
+            push_cmd(draw_buf, &head_m, 3.0, 1.0, 0.0, 0.0);
+
+            let leg_offsets: [(f32, f32, f32, f32); 4] = [
+                (-0.22, -0.02, 0.40, -0.45),
+                ( 0.22, -0.02, 0.40, -0.25),
+                (-0.22, -0.02, -0.44, 0.35),
+                ( 0.22, -0.02, -0.44, 0.55),
+            ];
+            for &(lx, ly, lz, base_sw) in &leg_offsets {
+                let sw = base_sw + (self.time * 3.5 + lx * 4.0).sin() * 0.18;
+                let leg_m = mat4_mul(&root, &mat4_trs(lx, ly, lz, sw, 0.0, 0.0, 1.0, 1.0, 1.0));
+                push_cmd(draw_buf, &leg_m, 3.0, 2.0, 0.0, 0.0);
+            }
+
+            let tail_m = mat4_mul(&root, &mat4_trs(0.0, 0.18, -0.60, 0.42, (self.time * 3.6).sin() * 0.28, 0.0, 1.0, 1.0, 1.0));
+            push_cmd(draw_buf, &tail_m, 3.0, 3.0, 0.0, 0.0);
+
+            let flap = b.wing_phase.sin() * 0.58 + 0.22;
+            let wl = mat4_mul(&root, &mat4_trs(0.24, 0.24, 0.10, 0.0, -0.20, flap, 1.0, 1.0, 1.0));
+            let wr = mat4_mul(&root, &mat4_trs(-0.24, 0.24, 0.10, 0.0, 0.20, -flap, 1.0, 1.0, 1.0));
+            push_cmd(draw_buf, &wl, 3.0, 4.0, 0.0, 0.0);
+            push_cmd(draw_buf, &wr, 3.0, 5.0, 0.0, 0.0);
+        }
+
+        // Top 16 closest Dynamic Point Lights (AI Boss + Unicorns + Magic Turtles + Castles & World Landmarks)
+        let mut cand: Vec<(f32, [f32; 8])> = Vec::with_capacity(96);
         let focus = self.unicorns[self.active_idx].pos;
+        if self.ai_boss.active {
+            let bp = self.ai_boss.pos;
+            cand.push((-200.0, [bp.x, bp.y + 2.5, bp.z, 34.0, 0.84, 0.28, 1.0, 3.2]));
+            cand.push((-190.0, [bp.x, bp.y + 0.6, bp.z, 24.0, 0.32, 1.0, 0.24, 2.6]));
+        }
 
         for (i, u) in self.unicorns.iter().enumerate() {
             let horn_pos = u.pos.add(Vec3::new(u.yaw.sin() * 0.9, 1.95 * u.scale(), u.yaw.cos() * 0.9));
@@ -3755,6 +4944,9 @@ impl Engine {
 \"islandsFound\":{},\"continentFound\":{},\"continentName\":\"{}\",\
 \"worldSeed\":{},\"worldTheme\":\"{}\",\"dugVoxels\":{},\"transforms\":{},\"blocksBuilt\":{},\"zoomDist\":{:.1},\
 \"buildMat\":\"{}\",\"stockConcrete\":{},\"stockMetal\":{},\"stockRainbow\":{},\
+\"stockUranium\":{},\"stockSilicon\":{},\"candiesCollected\":{},\"castleCount\":{},\
+\"nuclearStage\":{},\"datacenterStage\":{},\
+\"bossActive\":{},\"bossHp\":{:.0},\"bossMaxHp\":{:.0},\"bossPhase\":{},\"bossDefeated\":{},\"bossAttack\":\"{}\",\
 \"ridingTurtle\":{},\"surfSpeed\":{:.1},\
 \"weather\":\"{}\",\"stormIntensity\":{:.2},\"tsunamiActive\":{},\"tsunamiPos\":{:.0},\"tsunamisSeen\":{},\
 \"lighting\":\"{}\",\"camera\":\"{}\",\"dayTime\":{:.2},\
@@ -3772,6 +4964,10 @@ impl Engine {
             self.world_seed, Self::escape_json(self.world.theme.label()),
             self.total_dug_voxels, self.total_transforms, self.total_blocks_built, self.cam_dist,
             self.build_mat.label(), self.stock_concrete, self.stock_metal, self.stock_rainbow,
+            self.stock_uranium, self.stock_silicon, self.candies_collected, self.world.castles.len(),
+            self.nuclear_stage, self.datacenter_stage,
+            self.ai_boss.active, self.ai_boss.hp, self.ai_boss.max_hp, self.ai_boss.phase, self.ai_boss.defeated_count,
+            Self::escape_json(&self.ai_boss.last_attack),
             self.riding_turtle.is_some(), surf_speed,
             self.weather.label(), self.storm_intensity, self.tsunami_active, self.tsunami_pos, self.total_tsunamis_seen,
             self.lighting_preset.label(), self.camera_mode.label(), self.day_time,

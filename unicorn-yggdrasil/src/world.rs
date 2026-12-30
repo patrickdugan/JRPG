@@ -216,6 +216,62 @@ pub struct ContinentSpec {
     pub theme_variant: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastleTheme {
+    Peppermint = 0,
+    RainbowPrism = 1,
+    AmethystSparkle = 2,
+    CocoaTruffle = 3,
+    AuroraFrost = 4,
+}
+
+impl CastleTheme {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Peppermint => "Peppermint Candy Citadel",
+            Self::RainbowPrism => "Rainbow Prism Palace",
+            Self::AmethystSparkle => "Purple Sparkle Amethyst Keep",
+            Self::CocoaTruffle => "Cocoa Truffle Fortress",
+            Self::AuroraFrost => "Aurora Frost Crystal Palace",
+        }
+    }
+    pub fn map_hex(self) -> &'static str {
+        match self {
+            Self::Peppermint => "#ff4468",
+            Self::RainbowPrism => "#ff8af2",
+            Self::AmethystSparkle => "#b452ff",
+            Self::CocoaTruffle => "#b86b3a",
+            Self::AuroraFrost => "#7ee8ff",
+        }
+    }
+    pub fn light_rgb(self) -> [f32; 3] {
+        match self {
+            Self::Peppermint => [1.0, 0.36, 0.56],
+            Self::RainbowPrism => [0.96, 0.64, 1.0],
+            Self::AmethystSparkle => [0.78, 0.28, 1.0],
+            Self::CocoaTruffle => [1.0, 0.68, 0.32],
+            Self::AuroraFrost => [0.46, 0.92, 1.0],
+        }
+    }
+    pub fn candy_kind_id(self) -> u8 {
+        match self {
+            Self::Peppermint => 0,      // Peppermint Swirl Candy
+            Self::AmethystSparkle => 1, // Purple Sparkle Fizz Star
+            Self::RainbowPrism => 2,    // Rainbow Prism Gummy
+            Self::CocoaTruffle => 3,    // Sour Uranium Isotope Pop
+            Self::AuroraFrost => 1,     // Purple Sparkle Fizz Star
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CastleLandmark {
+    pub name: String,
+    pub theme: CastleTheme,
+    pub pos: Vec3,
+    pub radius: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct PointLightSeed {
     pub pos: Vec3,
@@ -227,6 +283,7 @@ pub struct PointLightSeed {
 #[derive(Clone, Debug)]
 pub struct StreamedFeatureSpawn {
     pub foods: Vec<(DietKind, Vec3)>,
+    pub candies: Vec<(u8, Vec3)>, // (candy_kind_id: 0=Peppermint, 1=PurpleSparkle, 2=RainbowGummy, 3=UraniumPop)
     pub lights: Vec<PointLightSeed>,
 }
 
@@ -373,6 +430,7 @@ pub struct VoxelWorld {
     pub beach_points: Vec<Vec3>,
     pub islet_centers: Vec<Vec3>,
     pub spring_sources: Vec<Vec3>,
+    pub castles: Vec<CastleLandmark>,
     pub yggdrasil_sanctuary: Vec3,
     pub cocoa_center: Vec3,
     pub cereal_center: Vec3,
@@ -941,6 +999,7 @@ impl VoxelWorld {
     pub fn generate_streaming_column(&mut self, ccx: i32, ccz: i32) -> StreamedFeatureSpawn {
         let mut spawn = StreamedFeatureSpawn {
             foods: Vec::new(),
+            candies: Vec::new(),
             lights: Vec::new(),
         };
         if self.generated_cols.contains(&(ccx, ccz)) {
@@ -1148,6 +1207,41 @@ impl VoxelWorld {
                     radius: 18.0,
                     intensity: 2.2,
                 });
+            }
+            // Also crown outer randomized islands (non-lagoon dry centers) with Thematic Castles & Magic Candies!
+            if !isl.has_lagoon
+                && isl.center_x >= wx0
+                && isl.center_x < wx0 + COL_WORLD_SPAN
+                && isl.center_z >= wz0
+                && isl.center_z < wz0 + COL_WORLD_SPAN
+                && (isl.id % 2 == 0)
+            {
+                let c_theme = match isl.archetype {
+                    IslandArchetype::SakuraPagoda | IslandArchetype::GoldenOrchard => CastleTheme::Peppermint,
+                    IslandArchetype::RainbowCoral | IslandArchetype::SkyArchAtoll => CastleTheme::RainbowPrism,
+                    IslandArchetype::AmethystSpire | IslandArchetype::BiolumGrotto => CastleTheme::AmethystSparkle,
+                    IslandArchetype::AuroraGlacier => CastleTheme::AuroraFrost,
+                    _ => CastleTheme::CocoaTruffle,
+                };
+                let k_cx = wx0 + COL_WORLD_SPAN * 0.5;
+                let k_cz = wz0 + COL_WORLD_SPAN * 0.5;
+                let cy_base = self.approx_terrain_y(k_cx, k_cz);
+                if cy_base > SEA_LEVEL + 2.5 && cy_base < 28.0 {
+                    self.sculpt_thematic_castle(k_cx, cy_base, k_cz, c_theme, 8, 24);
+                    let ck = c_theme.candy_kind_id();
+                    for k in 0..4 {
+                        let a = (k as f32) * (TAU / 4.0) + 0.4;
+                        let cx = k_cx + a.cos() * 1.6;
+                        let cz = k_cz + a.sin() * 1.6;
+                        spawn.candies.push((if k == 3 { 3 } else { ck }, Vec3::new(cx, cy_base + 0.45, cz)));
+                    }
+                    spawn.lights.push(PointLightSeed {
+                        pos: Vec3::new(k_cx, cy_base + 6.5, k_cz),
+                        color: c_theme.light_rgb(),
+                        radius: 19.0,
+                        intensity: 2.2,
+                    });
+                }
             }
         }
 
@@ -1728,6 +1822,7 @@ impl VoxelWorld {
             beach_points: Vec::new(),
             islet_centers: Vec::new(),
             spring_sources: Vec::new(),
+            castles: Vec::new(),
             yggdrasil_sanctuary: Vec3::new(0.0, 22.0, 0.0),
             cocoa_center,
             cereal_center,
@@ -1748,6 +1843,7 @@ impl VoxelWorld {
         world.build_yggdrasil_world_tree(&mut rng);
         world.build_floating_sky_islets(&mut rng);
         world.build_waterfalls_and_springs(&mut rng);
+        world.build_thematic_castles(&mut rng);
         world.build_forest_and_groves(&mut rng);
         world.rebuild_home_surface_maps();
 
@@ -2610,6 +2706,9 @@ impl VoxelWorld {
             {
                 continue;
             }
+            if self.castles.iter().any(|c| (wx - c.pos.x).hypot(wz - c.pos.z) < c.radius + 3.0) {
+                continue;
+            }
             if self.has_local_water(wx, self.approx_terrain_y(wx, wz), wz) {
                 continue;
             }
@@ -2641,6 +2740,297 @@ impl VoxelWorld {
                     intensity: 1.35,
                 });
             }
+        }
+    }
+
+    // =========================================================================
+    // THEMATIC MICRO-VOXEL CASTLES (PEPPERMINT, RAINBOW, PURPLE SPARKLE, ETC.)
+    // =========================================================================
+
+    fn build_thematic_castles(&mut self, rng: &mut Rng) {
+        // Place all 5 iconic Thematic Castles framing Central Yggdrasil so players spot
+        // the Peppermint Citadel & Rainbow Prism Palace immediately and hunt Magic Candies across all 5!
+        let jitter = rng.range(-0.10, 0.10);
+        let placements: [(CastleTheme, f32, f32, i32, i32); 5] = [
+            // 1. Peppermint Candy Citadel — visible to the front-left of spawn!
+            (CastleTheme::Peppermint, -18.5 + jitter * 4.0, 21.0, 14, 34),
+            // 2. Rainbow Prism Palace — visible to the front-right of spawn!
+            (CastleTheme::RainbowPrism, 18.5 - jitter * 4.0, 21.5, 14, 36),
+            // 3. Purple Sparkle Amethyst Keep — glowing violet fortress on the NW ridge!
+            (CastleTheme::AmethystSparkle, -23.0, -16.5, 15, 40),
+            // 4. Cocoa Truffle Fortress — dark chocolate battlements on the NE ridge!
+            (CastleTheme::CocoaTruffle, 23.0, -16.0, 14, 34),
+            // 5. Aurora Frost Crystal Palace — crystal stronghold crowning the North terrace!
+            (CastleTheme::AuroraFrost, 0.0 + jitter * 6.0, -28.5, 14, 38),
+        ];
+
+        for (theme, cx, cz, half_w, spire_h) in placements {
+            let base_y = self.approx_terrain_y(cx, cz).max(SEA_LEVEL + 1.2);
+            self.sculpt_thematic_castle(cx, base_y, cz, theme, half_w, spire_h);
+            self.castles.push(CastleLandmark {
+                name: theme.label().to_string(),
+                theme,
+                pos: Vec3::new(cx, base_y, cz),
+                radius: (half_w as f32) * VOXEL_SIZE + 2.2,
+            });
+            self.lights.push(PointLightSeed {
+                pos: Vec3::new(cx, base_y + (spire_h as f32) * VOXEL_SIZE * 0.72, cz),
+                color: theme.light_rgb(),
+                radius: 20.0,
+                intensity: 2.35,
+            });
+            // Courtyard sparkle light inside the open gatehouse!
+            self.lights.push(PointLightSeed {
+                pos: Vec3::new(cx, base_y + 2.8, cz),
+                color: [0.80, 0.34, 1.0], // Purple Sparkle courtyard glow!
+                radius: 13.0,
+                intensity: 1.75,
+            });
+        }
+    }
+
+    /// Sculpts a grand, walkable micro-voxel Thematic Castle with foundation plinth,
+    /// crenellated curtain walls, walkable arched gateways, 4 striped/crystal corner turrets,
+    /// conical spire roofs, and a towering central keep!
+    pub fn sculpt_thematic_castle(
+        &mut self,
+        cx: f32,
+        base_y: f32,
+        cz: f32,
+        theme: CastleTheme,
+        half_w: i32,
+        spire_h: i32,
+    ) {
+        let (cvx, cvy, cvz) = Self::world_to_voxel(cx, base_y, cz);
+        let wall_h = (spire_h / 2).clamp(14, 22);
+
+        let pick_wall = |dx: i32, dy: i32, dz: i32, is_trim: bool| -> u8 {
+            match theme {
+                CastleTheme::Peppermint => {
+                    if is_trim {
+                        Mat::PeppermintWhite as u8
+                    } else if ((dx + dy + dz).div_euclid(3)) % 2 == 0 {
+                        Mat::PeppermintRed as u8
+                    } else {
+                        Mat::PeppermintWhite as u8
+                    }
+                }
+                CastleTheme::RainbowPrism => {
+                    if is_trim {
+                        Mat::GoldCitadelBrick as u8
+                    } else if (dy / 3) % 3 == 0 {
+                        Mat::RainbowCastleGlass as u8
+                    } else if (dy / 3) % 3 == 1 {
+                        Mat::RainbowBrick as u8
+                    } else {
+                        Mat::CerealBowlCrystal as u8
+                    }
+                }
+                CastleTheme::AmethystSparkle => {
+                    if is_trim {
+                        Mat::GoldenRune as u8
+                    } else if (dx + dy * 2 + dz).rem_euclid(5) == 0 {
+                        Mat::CrystalAmethyst as u8
+                    } else {
+                        Mat::RoyalAmethystStone as u8
+                    }
+                }
+                CastleTheme::CocoaTruffle => {
+                    if is_trim {
+                        Mat::GoldCitadelBrick as u8
+                    } else if dy % 4 == 0 {
+                        Mat::CocoaConcrete as u8
+                    } else {
+                        Mat::CocoaBark as u8
+                    }
+                }
+                CastleTheme::AuroraFrost => {
+                    if is_trim {
+                        Mat::CrystalCyan as u8
+                    } else if (dx + dy + dz).rem_euclid(4) == 0 {
+                        Mat::AlpineSnow as u8
+                    } else {
+                        Mat::FrostCastleIce as u8
+                    }
+                }
+            }
+        };
+
+        let roof_mat = |dy: i32, dx: i32, dz: i32| -> u8 {
+            match theme {
+                CastleTheme::Peppermint => {
+                    if ((dx + dy + dz).div_euclid(2)) % 2 == 0 {
+                        Mat::PeppermintRed as u8
+                    } else {
+                        Mat::PeppermintWhite as u8
+                    }
+                }
+                CastleTheme::RainbowPrism => Mat::RainbowCastleGlass as u8,
+                CastleTheme::AmethystSparkle => Mat::CrystalAmethyst as u8,
+                CastleTheme::CocoaTruffle => Mat::GoldCitadelBrick as u8,
+                CastleTheme::AuroraFrost => Mat::CrystalCyan as u8,
+            }
+        };
+
+        let floor_mat = match theme {
+            CastleTheme::Peppermint => Mat::PeppermintWhite as u8,
+            CastleTheme::RainbowPrism => Mat::RainbowBrick as u8,
+            CastleTheme::AmethystSparkle => Mat::RoyalAmethystStone as u8,
+            CastleTheme::CocoaTruffle => Mat::CocoaConcrete as u8,
+            CastleTheme::AuroraFrost => Mat::FrostCastleIce as u8,
+        };
+
+        // 1. Level solid foundation plinth & crisp courtyard floor (clear interior headroom!)
+        for dz in -(half_w + 2)..=(half_w + 2) {
+            for dx in -(half_w + 2)..=(half_w + 2) {
+                for dy in -12..=0i32 {
+                    let is_edge = dx.abs() >= half_w || dz.abs() >= half_w;
+                    let m = if dy == 0 {
+                        if (dx.abs() + dz.abs()) % 4 == 0 {
+                            Mat::GoldenRune as u8
+                        } else {
+                            floor_mat
+                        }
+                    } else if is_edge {
+                        pick_wall(dx, dy, dz, false)
+                    } else {
+                        Mat::MossStone as u8
+                    };
+                    self.set(cvx + dx, cvy + dy, cvz + dz, m);
+                }
+                // Clear open courtyard air above the floor so hills/trees never clip inside!
+                for dy in 1..=(wall_h + 14) {
+                    self.set(cvx + dx, cvy + dy, cvz + dz, Mat::Air as u8);
+                }
+            }
+        }
+
+        // 2. Crenellated Curtain Walls with walkable arched grand gateways on South (+Z) & North (-Z)!
+        for dz in -half_w..=half_w {
+            for dx in -half_w..=half_w {
+                let on_x = dx.abs() >= half_w - 1;
+                let on_z = dz.abs() >= half_w - 1;
+                if !on_x && !on_z {
+                    continue;
+                }
+                for dy in 1..=wall_h {
+                    // Open walkable arched entrance on South & North walls (5 voxels wide, 11 tall)!
+                    if on_z && dx.abs() <= 4 {
+                        let arch_top = 11 - (dx.abs() * dx.abs()) / 5;
+                        if dy <= arch_top {
+                            continue;
+                        }
+                    }
+                    // Battlement merlons along top two rows
+                    if dy >= wall_h - 1 && ((dx + dz).rem_euclid(4) >= 2) {
+                        continue;
+                    }
+                    let is_trim = dy == wall_h - 2 || (on_z && dx.abs() == 5 && dy <= 11);
+                    self.set(cvx + dx, cvy + dy, cvz + dz, pick_wall(dx, dy, dz, is_trim));
+                }
+            }
+        }
+
+        // 3. Four Sculpted Cylindrical Corner Turrets with Pointed Conical Roofs & Glowing Finials!
+        let turret_h = wall_h + if half_w <= 9 { 7 } else { 10 };
+        let corners = [
+            (-half_w, -half_w),
+            (half_w, -half_w),
+            (-half_w, half_w),
+            (half_w, half_w),
+        ];
+        for (tx, tz) in corners {
+            let rad = if half_w <= 9 { 3.2f32 } else { 4.6f32 };
+            let ri = rad.ceil() as i32;
+            for dy in -8..=turret_h {
+                for oz in -ri..=ri {
+                    for ox in -ri..=ri {
+                        let d = ((ox * ox + oz * oz) as f32).sqrt();
+                        if d <= rad && (dy <= 0 || d >= rad - 1.6 || dy == turret_h) {
+                            let trim = dy == turret_h || dy == wall_h;
+                            self.set(cvx + tx + ox, cvy + dy, cvz + tz + oz, pick_wall(ox, dy, oz, trim));
+                        }
+                    }
+                }
+            }
+            // Pointed Fairy-Tale Conical Turret Spire Roof!
+            let cone_h = 13i32;
+            for dy in 1..=cone_h {
+                let frac = (dy as f32) / (cone_h as f32);
+                let cr = (rad + 0.8) * (1.0 - frac * 0.92);
+                let cri = cr.ceil() as i32;
+                for oz in -cri..=cri {
+                    for ox in -cri..=cri {
+                        if ((ox * ox + oz * oz) as f32).sqrt() <= cr {
+                            self.set(
+                                cvx + tx + ox,
+                                cvy + turret_h + dy,
+                                cvz + tz + oz,
+                                roof_mat(dy, ox, oz),
+                            );
+                        }
+                    }
+                }
+            }
+            // Glowing Purple-Gold Sparkle Finial Orb atop every turret!
+            self.set(cvx + tx, cvy + turret_h + cone_h + 1, cvz + tz, Mat::GoldenRune as u8);
+            self.set(cvx + tx, cvy + turret_h + cone_h + 2, cvz + tz, Mat::CrystalAmethyst as u8);
+        }
+
+        // 4. Grand Central Keep Spire rising behind the courtyard (with walkable interior shrine)!
+        let keep_z = -half_w / 3;
+        let keep_rad = 5.4f32;
+        let kri = 6i32;
+        for dy in 1..=spire_h {
+            let taper = 1.0 - ((dy as f32 / spire_h as f32) * 0.24);
+            let r = keep_rad * taper;
+            for oz in -kri..=kri {
+                for ox in -kri..=kri {
+                    let d = ((ox * ox + oz * oz) as f32).sqrt();
+                    if d <= r && (d >= r - 1.5 || dy == spire_h) {
+                        // Open south doorway into the Central Keep Shrine!
+                        if dy <= 10 && oz > 0 && ox.abs() <= 2 {
+                            continue;
+                        }
+                        // Glowing stained-glass lancet windows higher up!
+                        let is_win = dy >= 13 && dy <= spire_h - 4 && (dy % 6 <= 2) && (ox.abs() <= 1 || oz.abs() <= 1);
+                        let m = if is_win {
+                            Mat::RainbowCastleGlass as u8
+                        } else {
+                            pick_wall(ox, dy, oz, dy % 8 == 0)
+                        };
+                        self.set(cvx + ox, cvy + dy, cvz + keep_z + oz, m);
+                    }
+                }
+            }
+        }
+        // Soaring Crown Spire atop the Central Keep!
+        let crown_h = 16i32;
+        for dy in 1..=crown_h {
+            let frac = (dy as f32) / (crown_h as f32);
+            let cr = 5.0 * (1.0 - frac * 0.94);
+            let cri = cr.ceil() as i32;
+            for oz in -cri..=cri {
+                for ox in -cri..=cri {
+                    if ((ox * ox + oz * oz) as f32).sqrt() <= cr {
+                        self.set(
+                            cvx + ox,
+                            cvy + spire_h + dy,
+                            cvz + keep_z + oz,
+                            roof_mat(dy, ox, oz),
+                        );
+                    }
+                }
+            }
+        }
+        // Radiant Beacon Crystal Pinnacle!
+        for dy in 1..=4 {
+            self.set(
+                cvx,
+                cvy + spire_h + crown_h + dy,
+                cvz + keep_z,
+                if dy % 2 == 0 { Mat::AiMatrixNeon as u8 } else { Mat::GoldenRune as u8 },
+            );
         }
     }
 }

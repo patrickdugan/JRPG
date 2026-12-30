@@ -9,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=11';
+} from './shaders.js?v=12';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,
@@ -54,8 +54,9 @@ export class PhotorealisticVoxelRenderer {
     this.worldGenId = 0;
     this.chunkSlots = [];     // length = chunk_count(), each { mesh, version }
     this.activeChunks = [];   // compact array of non-empty chunk meshes for ultra-fast draw loops
-    this.foodMeshes = new Array(10).fill(null);
+    this.foodMeshes = new Array(14).fill(null);
     this.turtleMeshes = new Array(4).fill(null);
+    this.bossMeshes = new Array(6).fill(null);
     this.unicornMeshes = new Map();
 
     this.lightPosRad = new Float32Array(16 * 4);
@@ -372,7 +373,7 @@ export class PhotorealisticVoxelRenderer {
 
   uploadStaticEntities() {
     const w = this.wasm;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 14; i++) {
       this._destroyVoxelVao(this.foodMeshes[i]);
       this.foodMeshes[i] = this._createVoxelVaoFromWasm(
         w.food_vbo_ptr(i), w.food_vbo_bytes(i),
@@ -384,6 +385,13 @@ export class PhotorealisticVoxelRenderer {
       this.turtleMeshes[i] = this._createVoxelVaoFromWasm(
         w.turtle_vbo_ptr(i), w.turtle_vbo_bytes(i),
         w.turtle_ibo_ptr(i), w.turtle_ibo_len(i)
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      this._destroyVoxelVao(this.bossMeshes[i]);
+      this.bossMeshes[i] = this._createVoxelVaoFromWasm(
+        w.boss_vbo_ptr(i), w.boss_vbo_bytes(i),
+        w.boss_ibo_ptr(i), w.boss_ibo_len(i)
       );
     }
   }
@@ -507,8 +515,10 @@ export class PhotorealisticVoxelRenderer {
         mesh = this._getUnicornPartMesh(ui, part, ver);
       } else if (group < 1.5) {
         mesh = this.foodMeshes[subId] || null;
-      } else {
+      } else if (group < 2.5) {
         mesh = this.turtleMeshes[subId] || null;
+      } else {
+        mesh = this.bossMeshes[subId] || null;
       }
       if (mesh) {
         drawList.push({ mat: cmds.subarray(base, base + 16), mesh });

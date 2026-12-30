@@ -404,6 +404,104 @@ html, body {
   text-shadow: 0 0 10px rgba(255, 86, 130, 0.75);
 }
 
+.purple-glow {
+  color: #e4a8ff;
+  text-shadow: 0 0 10px rgba(196, 86, 255, 0.65);
+}
+
+.quest-row {
+  align-items: center;
+}
+
+.nuke-btn {
+  border-color: rgba(114, 255, 92, 0.56);
+  background: linear-gradient(90deg, rgba(64, 232, 54, 0.22), rgba(186, 76, 255, 0.28));
+  color: #e9ffdf;
+  box-shadow: 0 0 12px rgba(132, 255, 110, 0.24);
+}
+
+.nuke-btn:hover {
+  background: linear-gradient(90deg, rgba(64, 232, 54, 0.40), rgba(186, 76, 255, 0.45));
+}
+
+.nuke-btn.boss-ready {
+  border-color: rgba(255, 92, 224, 0.78);
+  background: linear-gradient(90deg, rgba(255, 58, 178, 0.36), rgba(154, 68, 255, 0.40));
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(224, 72, 255, 0.55);
+}
+
+/* Final Boss Health Bar HUD (Top-Center when OMEGA-PRISM AI Unicorn awakens!) */
+.boss-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, calc(100vw - 668px));
+  min-width: 320px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(16, 8, 32, 0.86);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(212, 96, 255, 0.68);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.58), 0 0 24px rgba(186, 62, 255, 0.38);
+  z-index: 14;
+}
+
+.boss-hud.hidden {
+  display: none;
+}
+
+.boss-hud-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.boss-title {
+  color: #f6caff;
+  text-shadow: 0 0 10px rgba(212, 82, 255, 0.7);
+}
+
+.boss-pill {
+  background: rgba(255, 68, 186, 0.25);
+  border-color: rgba(255, 118, 214, 0.6);
+  color: #ffd0f2;
+  margin-left: 5px;
+}
+
+.boss-bar {
+  height: 11px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+  border: 1px solid rgba(226, 134, 255, 0.35);
+}
+
+.boss-hp-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #4cff42, #36f5e6, #c654ff, #ff4cc2);
+  box-shadow: 0 0 14px rgba(198, 84, 255, 0.8);
+  transition: width 0.14s ease;
+}
+
+.boss-hint {
+  margin-top: 5px;
+  font-size: 0.67rem;
+  color: #c8d8f5;
+  text-align: center;
+}
+
+.banner.boss-offset {
+  top: 112px;
+}
+
 .engine-stats {
   margin-top: 5px;
   padding-top: 5px;
@@ -756,8 +854,10 @@ kbd {
   vertical-align: middle;
 }
 .leg-ygg    { background: #ffd859; box-shadow: 0 0 6px #ffd859; }
+.leg-castle { background: linear-gradient(135deg, #ff4468, #b452ff); border-radius: 2px; }
 .leg-isl    { background: linear-gradient(135deg, #f872ba, #54f5d8, #ba70fa); }
 .leg-cont   { background: #52d688; }
+.leg-nuke   { background: linear-gradient(135deg, #4dff44, #c654ff); }
 .leg-turtle { background: #38f5e0; }
 .leg-built  { background: #e89b52; border-radius: 2px; }
 .leg-wp     { background: #ff69e0; box-shadow: 0 0 6px #ff69e0; }

@@ -51,7 +51,22 @@ fn get_food_mesh<'a>(eng: &'a Engine, food_sub_id: usize) -> &'a MeshBuffers {
         1..=6 => &eng.food_meshes.rainbow_cereal[(food_sub_id - 1) % 6],
         7 => &eng.food_meshes.starlight_moss,
         8 => &eng.food_meshes.yggdrasil_apple,
-        _ => &eng.food_meshes.prism_kelp,
+        9 => &eng.food_meshes.prism_kelp,
+        10 => &eng.food_meshes.candy_peppermint,
+        11 => &eng.food_meshes.candy_purple_sparkle,
+        12 => &eng.food_meshes.candy_rainbow_gummy,
+        _ => &eng.food_meshes.candy_uranium_pop,
+    }
+}
+
+fn get_boss_part_mesh<'a>(eng: &'a Engine, part_idx: usize) -> &'a MeshBuffers {
+    match part_idx {
+        0 => &eng.boss_meshes.torso,
+        1 => &eng.boss_meshes.head_neck,
+        2 => &eng.boss_meshes.leg,
+        3 => &eng.boss_meshes.tail,
+        4 => &eng.boss_meshes.wing_left,
+        _ => &eng.boss_meshes.wing_right,
     }
 }
 
@@ -257,6 +272,27 @@ pub extern "C" fn turtle_ibo_ptr(part_idx: usize) -> *const u32 {
 #[no_mangle]
 pub extern "C" fn turtle_ibo_len(part_idx: usize) -> usize {
     with_engine(|e| get_turtle_mesh(e, part_idx).indices.len())
+}
+
+// --- Articulated Cyber-Mecha AI Unicorn Final Boss Mesh Pointers ---
+#[no_mangle]
+pub extern "C" fn boss_vbo_ptr(part_idx: usize) -> *const u8 {
+    with_engine(|e| get_boss_part_mesh(e, part_idx).vertices.as_ptr() as *const u8)
+}
+
+#[no_mangle]
+pub extern "C" fn boss_vbo_bytes(part_idx: usize) -> usize {
+    with_engine(|e| get_boss_part_mesh(e, part_idx).vertices.len() * std::mem::size_of::<VoxelVertex>())
+}
+
+#[no_mangle]
+pub extern "C" fn boss_ibo_ptr(part_idx: usize) -> *const u32 {
+    with_engine(|e| get_boss_part_mesh(e, part_idx).indices.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn boss_ibo_len(part_idx: usize) -> usize {
+    with_engine(|e| get_boss_part_mesh(e, part_idx).indices.len())
 }
 
 // --- Per-Frame GPU Uniforms, Draw Commands, Lights, Ripples, Particles & HUD JSON ---
@@ -693,5 +729,78 @@ mod tests {
         eng.bifrost_warp(0.0, 0.0);
         let ph = eng.unicorns[eng.active_idx].pos;
         assert!((ph.x).abs() < 2.0 && (ph.z - 31.0).abs() < 2.0, "Warping to Yggdrasil Center should land at (0, 31), got ({:.1},{:.1})", ph.x, ph.z);
+    }
+
+    #[test]
+    fn test_thematic_castles_magic_candies_nuclear_datacenter_and_ai_unicorn_boss() {
+        use crate::sim::ACT_BUILD_FACILITY;
+
+        let mut eng = Engine::new(2026);
+        // 1. Verify all 5 Thematic Castles (Peppermint, Rainbow, Amethyst Purple-Sparkle, Cocoa, Frost) exist!
+        assert_eq!(eng.world.castles.len(), 5, "Should generate all 5 iconic Thematic Castles!");
+        assert!(eng.world.castles.iter().any(|c| c.name.contains("Peppermint")));
+        assert!(eng.world.castles.iter().any(|c| c.name.contains("Rainbow")));
+        assert!(eng.world.castles.iter().any(|c| c.name.contains("Purple Sparkle")));
+        assert!(eng.candies.len() >= 30, "Expected >=30 Magic Candies around castles, got {}", eng.candies.len());
+        assert!(eng.boss_meshes.torso.vertices.len() > 400, "AI Unicorn Boss torso mesh should be richly sculpted");
+        assert!(eng.food_meshes.candy_peppermint.vertices.len() > 200);
+        assert!(eng.food_meshes.candy_uranium_pop.vertices.len() > 200);
+
+        // 2. Collect Magic Candies -> stock Uranium-235 & AI Silicon!
+        let u_start = eng.stock_uranium;
+        let ai_start = eng.stock_silicon;
+        for ci in 0..8 {
+            let cpos = eng.candies[ci].pos;
+            eng.unicorns[0].pos = cpos;
+            eng.tick(1.0 / 60.0);
+        }
+        assert!(eng.candies_collected >= 6, "Walking over Magic Candies should collect them automatically!");
+        assert!(eng.stock_uranium > u_start + 12, "Candies should yield Uranium-235! got {}", eng.stock_uranium);
+        assert!(eng.stock_silicon > ai_start + 12, "Candies should yield AI Silicon! got {}", eng.stock_silicon);
+
+        // 3. Poop out a glowing Uranium-235 Fuel Rod block via [6 -> 5]!
+        eng.build_mat = crate::sim::BuildMaterial::UraniumRod;
+        let u_before_poop = eng.stock_uranium;
+        eng.trigger_action(ACT_POOP_BUILD);
+        assert_eq!(eng.stock_uranium, u_before_poop - 1);
+        assert_eq!(eng.uranium_blocks_pooped, 1);
+
+        // 4. Construct all 3 Nuclear Plant stages + 3 AI Data Center stages -> awakens AI UNICORN FINAL BOSS!
+        eng.stock_uranium = 20;
+        eng.stock_silicon = 20;
+        for _ in 0..6 {
+            eng.trigger_action(ACT_BUILD_FACILITY);
+        }
+        assert_eq!(eng.nuclear_stage, 3, "Nuclear Power Plant should reach Stage 3/3");
+        assert_eq!(eng.datacenter_stage, 3, "AI Data Center should reach Stage 3/3");
+        assert!(eng.ai_boss.active, "Completing Nuclear Plant + AI Data Center MUST awaken AI Unicorn Boss!");
+        assert_eq!(eng.ai_boss.phase, 1);
+
+        // 5. Fight & Defeat OMEGA-PRISM (AI Unicorn Boss) using Horn Magic, Uranium Poop Overload & Tsunami!
+        let herd_before = eng.unicorns.len();
+        eng.unicorns[0].pos = eng.ai_boss.pos.add(crate::math::Vec3::new(4.0, -4.0, 0.0));
+        eng.build_mat = crate::sim::BuildMaterial::UraniumRod;
+        eng.stock_uranium = 10;
+        let mut steps = 0;
+        while eng.ai_boss.active && steps < 15 {
+            eng.unicorns[0].magic = 100.0;
+            eng.trigger_action(ACT_POOP_BUILD); // -185 Uranium Poop Overload!
+            if eng.ai_boss.active {
+                eng.trigger_action(ACT_HORN_MAGIC); // -115 Horn Beam!
+            }
+            eng.tick(1.0 / 60.0);
+            steps += 1;
+        }
+        assert!(!eng.ai_boss.active, "Player should defeat OMEGA-PRISM AI Unicorn Boss!");
+        assert_eq!(eng.ai_boss.defeated_count, 1);
+        assert_eq!(eng.unicorns.len(), herd_before + 1, "Defeating AI Unicorn Boss should reward Omega-Mini foal!");
+        assert!(eng.unicorns.last().unwrap().name.contains("Omega-Mini"));
+
+        // Verify Magic Map JSON exposes Castles, Nuclear Plant, Data Center & Boss!
+        eng.render_magic_map(0.0, 0.0, 320.0, 128);
+        assert!(eng.magic_map_json.contains("\"castles\":["));
+        assert!(eng.magic_map_json.contains("Peppermint Candy Citadel"));
+        assert!(eng.magic_map_json.contains("\"nuclearPlant\":{\"built\":true"));
+        assert!(eng.magic_map_json.contains("\"dataCenter\":{\"built\":true"));
     }
 }
