@@ -1,0 +1,322 @@
+// Authentic 2004 PS2 Treyarch HUD updater + live rotating circular city radar minimap.
+
+import { clamp, m4ProjectToNDC, v3Dist } from './math.js';
+
+export class HUD {
+  constructor(city, callbacks) {
+    this.city = city;
+    this.callbacks = callbacks;
+
+    this.el = {
+      hpFill: document.getElementById('hp-fill'),
+      reflexFill: document.getElementById('reflex-fill'),
+      heroPoints: document.getElementById('hero-points'),
+      tokenCounter: document.getElementById('token-counter'),
+      outfitChip: document.getElementById('outfit-chip'),
+      timeChip: document.getElementById('time-chip'),
+      missionBar: document.getElementById('mission-bar'),
+      missionTitle: document.getElementById('mission-title'),
+      missionTimer: document.getElementById('mission-timer'),
+      missionSub: document.getElementById('mission-sub'),
+      integrityWrap: document.getElementById('integrity-wrap'),
+      integrityFill: document.getElementById('integrity-fill'),
+      integrityLabel: document.getElementById('integrity-label'),
+      heroBanner: document.getElementById('hero-banner'),
+      bannerTitle: document.getElementById('banner-title'),
+      bannerSub: document.getElementById('banner-sub'),
+      styleTicker: document.getElementById('style-ticker'),
+      styleName: document.getElementById('style-name'),
+      styleMult: document.getElementById('style-mult'),
+      chatterText: document.getElementById('chatter-text'),
+      speedNum: document.getElementById('speed-num'),
+      altReadout: document.getElementById('alt-readout'),
+      stateBadge: document.getElementById('state-badge'),
+      speedArc: document.getElementById('speed-arc'),
+      chargeArc: document.getElementById('charge-arc'),
+      anchorReticle: document.getElementById('anchor-reticle'),
+      zipReticle: document.getElementById('zip-reticle'),
+      beaconMarker: document.getElementById('beacon-marker'),
+      beaconDist: document.getElementById('beacon-dist'),
+      crtOverlay: document.getElementById('crt-overlay'),
+      reflexVignette: document.getElementById('reflex-vignette'),
+      controlsPanel: document.getElementById('hud-bottom-left'),
+      titleOverlay: document.getElementById('title-overlay'),
+      btnStart: document.getElementById('btn-start'),
+      btnRetro: document.getElementById('btn-retro'),
+      btnMute: document.getElementById('btn-mute'),
+      minimap: document.getElementById('minimap-canvas'),
+    };
+    this.mapCtx = this.el.minimap.getContext('2d');
+    this.lastTrickName = '';
+    this.lastTrickTimer = 0;
+
+    // Bind quick buttons
+    document.querySelectorAll('[data-mission]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onStartMission(btn.dataset.mission);
+      });
+    });
+    this.el.btnStart.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onStartGame();
+    });
+    this.el.btnRetro.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onToggleRetro();
+    });
+    this.el.btnMute.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onToggleMute();
+    });
+  }
+
+  hideTitle() {
+    this.el.titleOverlay.classList.add('hidden');
+  }
+
+  toggleControls() {
+    this.el.controlsPanel.classList.toggle('hidden');
+  }
+
+  setRetro(on) {
+    this.el.crtOverlay.classList.toggle('hidden', !on);
+    this.el.btnRetro.textContent = on ? '📺 PS2 ON [P]' : '📺 PS2 [P]';
+  }
+
+  setMuted(muted) {
+    this.el.btnMute.textContent = muted ? '🔇 [U]' : '🔊 [U]';
+  }
+
+  setOutfitLabel(name) {
+    const short = name.includes('Tsinelas') ? 'SANDO & TSINELAS [O]' : (name.includes('Suit') ? 'GAGAMBA SUIT [O]' : 'WEB-HOODIE [O]');
+    this.el.outfitChip.textContent = short;
+  }
+
+  setTimeLabel(name) {
+    const short = name.includes('Midday') ? 'NOON [T]' : (name.includes('Twilight') ? 'DUSK [T]' : (name.includes('Midnight') ? 'NIGHT [T]' : 'SUNSET [T]'));
+    this.el.timeChip.textContent = short;
+  }
+
+  flashTrick(name, combo) {
+    this.lastTrickName = name;
+    this.lastTrickTimer = 1.65;
+    this.el.styleName.textContent = name;
+    this.el.styleMult.textContent = `x${combo}`;
+  }
+
+  update(player, missions, vpMatrix, camYaw, screenW, screenH, dt) {
+    if (this.lastTrickTimer > 0) this.lastTrickTimer = Math.max(0, this.lastTrickTimer - dt);
+
+    // Bars & Counters
+    this.el.hpFill.style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
+    this.el.reflexFill.style.width = `${clamp((player.reflex / player.maxReflex) * 100, 0, 100)}%`;
+    this.el.heroPoints.textContent = `${Math.floor(player.heroPoints).toLocaleString()} HERO PTS`;
+    this.el.tokenCounter.textContent = `TOKENS ${player.tokensCollected}/${this.city.tokens.length}`;
+    this.el.reflexVignette.classList.toggle('hidden', !player.reflexActive);
+
+    // Speedometer & Charge Jump / Boost Dial
+    const kph = Math.round(player.speedKph);
+    this.el.speedNum.textContent = String(kph);
+    this.el.altReadout.textContent = `ALT ${Math.round(player.altitude)}m`;
+
+    const speedRatio = clamp(player.speedKph / 135, 0, 1);
+    this.el.speedArc.setAttribute('stroke-dasharray', `${(speedRatio * 280).toFixed(1)} 402`);
+
+    const innerVal = player.mode === 'swing'
+      ? (1 - clamp(player.swingBoostCooldown / 0.85, 0, 1))
+      : player.chargeJump;
+    this.el.chargeArc.setAttribute('stroke-dasharray', `${(innerVal * 215).toFixed(1)} 308`);
+    this.el.chargeArc.setAttribute('stroke', player.mode === 'swing' ? '#38bdf8' : '#fde047');
+
+    // State Badge
+    let badgeText = 'GROUND';
+    let badgeCls = 'state-badge';
+    if (player.mode === 'swing') {
+      badgeText = player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING';
+      badgeCls = 'state-badge swinging';
+    } else if (player.mode === 'wall') {
+      badgeText = 'WALL-RUN';
+      badgeCls = 'state-badge wall';
+    } else if (player.mode === 'zip') {
+      badgeText = 'WEB-ZIP!';
+      badgeCls = 'state-badge swinging';
+    } else if (player.diving) {
+      badgeText = 'DIVE-BOMB!';
+      badgeCls = 'state-badge swinging';
+    } else if (player.chargeJump > 0.05) {
+      badgeText = `CHARGE ${Math.round(player.chargeJump * 100)}%`;
+      badgeCls = 'state-badge swinging';
+    } else if (player.perched) {
+      badgeText = 'PERCHED';
+    } else if (player.mode === 'air') {
+      badgeText = 'AIRBORNE';
+    }
+    this.el.stateBadge.textContent = badgeText;
+    this.el.stateBadge.className = badgeCls;
+
+    // Style Combo Ticker
+    const showStyle = this.lastTrickTimer > 0 || player.pendingStyle > 0;
+    this.el.styleTicker.classList.toggle('hidden', !showStyle);
+    if (showStyle && player.styleCombo > 0) {
+      this.el.styleMult.textContent = `x${player.styleCombo}`;
+    }
+
+    // Active Mission Bar
+    if (missions.active) {
+      this.el.missionBar.classList.remove('hidden');
+      this.el.missionTitle.textContent = missions.active.title;
+      this.el.missionTimer.textContent = `${Math.max(0, missions.active.timer).toFixed(1)}s`;
+      this.el.missionSub.textContent = missions.active.subtitle;
+      const isPandesal = missions.active.type === 'pandesal';
+      this.el.integrityWrap.classList.toggle('hidden', !isPandesal);
+      if (isPandesal) {
+        this.el.integrityFill.style.width = `${missions.deliveryIntegrity}%`;
+        this.el.integrityLabel.textContent = `PANDESAL FRESHNESS ${missions.deliveryIntegrity}%`;
+      }
+    } else {
+      this.el.missionBar.classList.add('hidden');
+    }
+
+    // Center Banner Toast
+    if (missions.bannerTimer > 0) {
+      this.el.heroBanner.classList.remove('hidden');
+      this.el.bannerTitle.textContent = missions.bannerText;
+      this.el.bannerSub.textContent = missions.bannerSub;
+    } else {
+      this.el.heroBanner.classList.add('hidden');
+    }
+
+    // Neighborhood Chatter
+    this.el.chatterText.textContent = missions.chatterText;
+
+    // 3D Projected World Reticles (Real Building Anchor & Rooftop Web-Zip!)
+    this._updateWorldMarker(this.el.anchorReticle, player.mode !== 'swing' ? player.previewAnchor : null, vpMatrix, screenW, screenH);
+    this._updateWorldMarker(this.el.zipReticle, player.mode !== 'zip' ? player.previewZip : null, vpMatrix, screenW, screenH);
+
+    if (missions.beacon) {
+      const proj = m4ProjectToNDC(vpMatrix, { x: missions.beacon.x, y: missions.beacon.y + 4, z: missions.beacon.z });
+      if (proj.visible) {
+        this.el.beaconMarker.classList.remove('hidden');
+        this.el.beaconMarker.style.left = `${clamp(proj.x * screenW, 30, screenW - 30)}px`;
+        this.el.beaconMarker.style.top = `${clamp(proj.y * screenH, 60, screenH - 50)}px`;
+        const d = Math.round(v3Dist(player.pos, missions.beacon));
+        this.el.beaconDist.textContent = `${missions.beacon.label} • ${d}m`;
+      } else {
+        this.el.beaconMarker.classList.add('hidden');
+      }
+    } else {
+      this.el.beaconMarker.classList.add('hidden');
+    }
+
+    // Rotating PS2 Circular City Minimap Radar
+    this._drawMinimap(player, missions, camYaw);
+  }
+
+  _updateWorldMarker(el, worldPt, vpMatrix, w, h) {
+    if (!worldPt) {
+      el.classList.add('hidden');
+      return;
+    }
+    const proj = m4ProjectToNDC(vpMatrix, worldPt);
+    if (!proj.visible || proj.x < 0.04 || proj.x > 0.96 || proj.y < 0.06 || proj.y > 0.94) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.style.left = `${proj.x * w}px`;
+    el.style.top = `${proj.y * h}px`;
+  }
+
+  _drawMinimap(player, missions, camYaw) {
+    const ctx = this.mapCtx;
+    const size = this.el.minimap.width;
+    const half = size * 0.5;
+    const scale = 0.54; // 1 meter -> 0.54 px (~133m radar radius)
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(half, half, half - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Dark PS2 radar grid
+    ctx.fillStyle = '#0c1528';
+    ctx.fillRect(0, 0, size, size);
+
+    // Rotate map relative to camera facing so UP is always forward!
+    ctx.translate(half, half);
+    ctx.rotate(camYaw - Math.PI);
+
+    // Draw city buildings
+    ctx.fillStyle = 'rgba(100, 148, 210, 0.42)';
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
+    ctx.lineWidth = 0.8;
+    for (const b of this.city.buildings) {
+      const rx = (b.cx - player.pos.x) * scale;
+      const rz = (b.cz - player.pos.z) * scale;
+      if (Math.abs(rx) > half + 24 || Math.abs(rz) > half + 24) continue;
+      const rw = b.sx * scale;
+      const rh = b.sz * scale;
+      ctx.fillStyle = b.isLandmark ? 'rgba(250, 204, 21, 0.55)' : 'rgba(71, 118, 178, 0.48)';
+      ctx.fillRect(rx - rw * 0.5, rz - rh * 0.5, rw, rh);
+      ctx.strokeRect(rx - rw * 0.5, rz - rh * 0.5, rw, rh);
+    }
+
+    // Jeepneys (tiny orange blips)
+    ctx.fillStyle = '#fb923c';
+    for (const j of this.city.jeepneys) {
+      const rx = (j.x - player.pos.x) * scale;
+      const rz = (j.z - player.pos.z) * scale;
+      if (rx * rx + rz * rz > half * half) continue;
+      ctx.fillRect(rx - 1.6, rz - 1.6, 3.2, 3.2);
+    }
+
+    // Uncollected golden tokens
+    ctx.fillStyle = '#fde047';
+    for (const tok of this.city.tokens) {
+      if (tok.collected) continue;
+      const rx = (tok.x - player.pos.x) * scale;
+      const rz = (tok.z - player.pos.z) * scale;
+      if (rx * rx + rz * rz > (half - 4) * (half - 4)) continue;
+      ctx.beginPath();
+      ctx.arc(rx, rz, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active Mission Beacon (clamped to radar edge if far away!)
+    if (missions.beacon) {
+      let rx = (missions.beacon.x - player.pos.x) * scale;
+      let rz = (missions.beacon.z - player.pos.z) * scale;
+      const d = Math.hypot(rx, rz);
+      const maxR = half - 9;
+      if (d > maxR) { rx = (rx / d) * maxR; rz = (rz / d) * maxR; }
+      const c = missions.beacon.color;
+      ctx.fillStyle = `rgb(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)})`;
+      ctx.beginPath();
+      ctx.arc(rx, rz, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Player chevron in dead center pointing up
+    ctx.save();
+    ctx.translate(half, half);
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(5.5, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-5.5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}

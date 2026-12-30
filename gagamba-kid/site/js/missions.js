@@ -1,0 +1,445 @@
+// Iconic Treyarch Spider-Man 2 (PS2) City Activities & Filipino Neighborhood Missions:
+// 1. "MY BALLOON!!" Balloon Rescue (beloved PS2 Spider-Man 2 classic!)
+// 2. "Tita's Pandesal & Lumpia Express" (homage to Spider-Man 2's iconic Pizza Delivery!)
+// 3. "Skyline Ring Gauntlet" (high-speed web-swinging sky ring race!)
+// 4. "Barangay Street Patrol" (web-combat & Gagamba-Sense counter battle!)
+// Plus 18 collectible Skyscraper Tokens & dynamic neighborhood chatter!
+
+import { clamp, v3Dist } from './math.js';
+
+export const MISSION_TYPES = {
+  BALLOON: 'balloon',
+  PANDESAL: 'pandesal',
+  RINGS: 'rings',
+  CRIME: 'crime',
+};
+
+const FILIPINO_CHEERS = [
+  'Kuya on the corner: "ASTIG!! Ang taas ng talon mo, Toto!"',
+  'Lola at Sari-Sari: "Ingat ka diyan sa taas, bunso!"',
+  'Jeepney Driver: "WHOA! Bilis mo pa sa jeep ko, Gagamba Kid!"',
+  'Kid at Basketball Court: "WHOA!! Do a backflip, Toto!"',
+  'Tita at Bakery: "Salamat, anak! Mainit pa ang pandesal!"',
+  'Barangay Tanod: "New Manila is safe with Gagamba Kid!"',
+];
+
+export function createMissionManager(city) {
+  return {
+    city,
+    active: null, // { type, title, subtitle, phase, timer, maxTimer, ... }
+    completedCount: 0,
+    completedTypes: new Set(),
+    enemies: [],
+    chatterText: 'Welcome to Kalye Skyline! Hold SHIFT to Web-Swing off real buildings, SPACE to Charge-Jump!',
+    chatterTimer: 7.0,
+    bannerText: '',
+    bannerSub: '',
+    bannerTimer: 0,
+    cheerCooldown: 0,
+    beacon: null, // { x, y, z, color, label }
+    events: [],
+    balloonObj: null, // { x, y, z, held, kidPos, color }
+    rings: [], // [{ x, y, z, passed }]
+    deliveryTargets: [], // [{ x, y, z, label, done }]
+    deliveryIntegrity: 100,
+  };
+}
+
+function showBanner(mm, title, sub = '', duration = 3.2) {
+  mm.bannerText = title;
+  mm.bannerSub = sub;
+  mm.bannerTimer = duration;
+}
+
+function showChatter(mm, text, duration = 4.2) {
+  mm.chatterText = text;
+  mm.chatterTimer = duration;
+}
+
+export function startMission(mm, type, player) {
+  mm.enemies.length = 0;
+  mm.balloonObj = null;
+  mm.rings = [];
+  mm.deliveryTargets = [];
+  mm.deliveryIntegrity = 100;
+
+  if (type === MISSION_TYPES.BALLOON) {
+    // Classic Spider-Man 2 "MY BALLOON!!" rescue!
+    const kidPos = { x: 8, y: 0, z: -4 };
+    const startY = 14;
+    mm.balloonObj = {
+      x: kidPos.x + 12,
+      y: startY,
+      z: kidPos.z - 16,
+      vx: 2.2,
+      vy: 2.4,
+      vz: -1.6,
+      held: false,
+      kidPos,
+      color: [0.98, 0.22, 0.34, 1],
+    };
+    mm.active = {
+      type,
+      title: 'BALLOON RESCUE!',
+      subtitle: 'Swing up and grab the kid\'s floating balloon before it escapes!',
+      phase: 'catch',
+      timer: 65,
+      maxTimer: 65,
+      reward: 500,
+    };
+    mm.beacon = { x: mm.balloonObj.x, y: mm.balloonObj.y, z: mm.balloonObj.z, color: [0.22, 0.72, 1.0, 1], label: 'BALLOON' };
+    showBanner(mm, 'MY BALLOON!!', 'Swing up to catch the balloon and bring it back to the Plaza!', 3.6);
+    showChatter(mm, 'Little Kid: "HUHU! MY BALLOON! Please save my red balloon, Gagamba Kid!"', 5.0);
+    mm.events.push({ type: 'mission_start', mission: type });
+  } else if (type === MISSION_TYPES.PANDESAL) {
+    // Spider-Man 2 Pizza Delivery homage -> Tita's Pandesal & Lumpia Express!
+    const targets = [
+      { x: 58, y: 36, z: -18, label: 'Makati Terrace Rooftop', done: false },
+      { x: -58, y: 24, z: -58, label: 'Barangay Ochre Roof', done: false },
+      { x: 29, y: 0.2, z: 58, label: 'Jeepney Avenue Stop', done: false },
+    ];
+    // Snap each rooftop target onto actual surface height below it!
+    for (const t of targets) {
+      let bestY = 0;
+      for (const b of mm.city.buildings) {
+        if (t.x >= b.minX - 2 && t.x <= b.maxX + 2 && t.z >= b.minZ - 2 && t.z <= b.maxZ + 2) {
+          if (b.maxY > bestY) bestY = b.maxY;
+        }
+      }
+      t.y = bestY + 0.2;
+    }
+    mm.deliveryTargets = targets;
+    mm.active = {
+      type,
+      title: "TITA'S PANDESAL EXPRESS!",
+      subtitle: 'Deliver hot pandesal to 3 stops before time runs out! Keep it steady!',
+      phase: 'deliver',
+      index: 0,
+      timer: 75,
+      maxTimer: 75,
+      reward: 750,
+    };
+    const first = targets[0];
+    mm.beacon = { x: first.x, y: first.y, z: first.z, color: [1.0, 0.82, 0.16, 1], label: 'DELIVERY 1/3' };
+    showBanner(mm, "TITA'S PANDESAL EXPRESS!", 'Deliver 3 hot bags across New Manila — hurry!', 3.6);
+    showChatter(mm, 'Tita: "Toto! Hot pandesal & lumpia — 3 deliveries! Don\'t smash the bag, anak!"', 5.0);
+    mm.events.push({ type: 'mission_start', mission: type });
+  } else if (type === MISSION_TYPES.RINGS) {
+    // Skyscraper Web-Swinging Ring Gauntlet curving down avenues and around Kalye Spire!
+    const ringCoords = [
+      [0, 18, -28],
+      [29, 26, -42],
+      [29, 32, -88],
+      [62, 42, -96],
+      [88, 52, -58],
+      [88, 38, 0],
+      [58, 28, 30],
+      [29, 22, 30],
+      [0, 24, 12],
+    ];
+    mm.rings = ringCoords.map(([x, y, z], idx) => ({ idx, x, y, z, passed: false }));
+    mm.active = {
+      type,
+      title: 'SKYLINE RING RACE!',
+      subtitle: 'Swing through all 9 glowing rings down the Kalye avenues!',
+      phase: 'race',
+      index: 0,
+      timer: 70,
+      maxTimer: 70,
+      reward: 800,
+    };
+    const r0 = mm.rings[0];
+    mm.beacon = { x: r0.x, y: r0.y, z: r0.z, color: [0.76, 0.32, 1.0, 1], label: 'RING 1/9' };
+    showBanner(mm, 'SKYLINE RING RACE!', 'Chain fast web-swings through all 9 floating rings!', 3.4);
+    showChatter(mm, 'Announcer: "Hold SHIFT to swing, tap SPACE mid-swing for WEB-BOOST!"', 4.8);
+    mm.events.push({ type: 'mission_start', mission: type });
+  } else if (type === MISSION_TYPES.CRIME) {
+    // Street Crime Patrol near Sari-Sari Corner / Avenue
+    const center = { x: -29, y: 0, z: 18 };
+    const spawnOffsets = [
+      [-3.5, 0, -2.5], [3.5, 0, -2.0], [0, 0, 3.8], [-2.5, 0, 3.2],
+    ];
+    mm.enemies = spawnOffsets.map(([ox, oy, oz], idx) => ({
+      id: idx + 1,
+      kind: idx === 3 ? 'drone' : 'thug',
+      pos: { x: center.x + ox, y: idx === 3 ? 2.4 : 0, z: center.z + oz },
+      vel: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      hp: idx === 3 ? 45 : 60,
+      maxHp: idx === 3 ? 45 : 60,
+      webbed: 0, // >= 2 -> wrapped in cocoon!
+      stunTimer: 0,
+      windupTimer: 0,
+      attackCooldown: 1.4 + idx * 0.5,
+      defeated: false,
+      color: idx === 3 ? [0.92, 0.36, 0.14, 1] : [0.22, 0.24, 0.30, 1],
+    }));
+    mm.active = {
+      type,
+      title: 'BARANGAY STREET PATROL!',
+      subtitle: 'Stop the troublemakers & scrap-drone! [LMB/J] Strike • [K/R] Web-Wrap • [L] Dodge',
+      phase: 'fight',
+      timer: 90,
+      maxTimer: 90,
+      reward: 650,
+    };
+    mm.beacon = { x: center.x, y: 0, z: center.z, color: [0.2, 0.94, 0.42, 1], label: 'STREET TROUBLE' };
+    showBanner(mm, 'BARANGAY PATROL!', 'Watch for Gagamba-Sense tingles and web-wrap the troublemakers!', 3.6);
+    showChatter(mm, 'Sari-Sari Owner: "Tulong! Those street goons & their drone are blocking the avenue!"', 5.0);
+    mm.events.push({ type: 'mission_start', mission: type });
+  }
+}
+
+export function handleCombatEvents(mm, player) {
+  for (const ev of player.events) {
+    if (ev.type === 'melee_hit') {
+      const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
+      if (e) {
+        const dmg = ev.comboStep === 3 ? 30 : 18;
+        e.hp -= dmg;
+        e.stunTimer = 0.55;
+        e.windupTimer = 0;
+        const dx = e.pos.x - player.pos.x;
+        const dz = e.pos.z - player.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        e.vel.x = (dx / d) * (ev.comboStep === 3 ? 12 : 6);
+        e.vel.z = (dz / d) * (ev.comboStep === 3 ? 12 : 6);
+        if (ev.comboStep === 3) e.vel.y = 8.5;
+        player.heroPoints += 35;
+        player.reflex = Math.min(player.maxReflex, player.reflex + 10);
+        if (e.hp <= 0) {
+          e.defeated = true;
+          e.webbed = 2;
+          player.heroPoints += 120;
+          mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: e.pos.y + 1, z: e.pos.z });
+        }
+      }
+    } else if (ev.type === 'web_shot_hit') {
+      const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
+      if (e) {
+        e.webbed += 1;
+        e.stunTimer = 1.6;
+        e.windupTimer = 0;
+        e.hp -= 15;
+        player.heroPoints += 40;
+        if (e.webbed >= 2 || e.hp <= 0) {
+          e.defeated = true;
+          e.hp = 0;
+          player.heroPoints += 140;
+          mm.events.push({ type: 'enemy_webbed', x: e.pos.x, y: e.pos.y + 1, z: e.pos.z });
+        }
+      }
+    } else if (ev.type === 'land' && ev.impactSpeed > 22 && mm.active?.type === MISSION_TYPES.PANDESAL) {
+      // Hard slam jiggles the pandesal bag (classic Spider-Man 2 pizza integrity!)
+      mm.deliveryIntegrity = Math.max(20, mm.deliveryIntegrity - Math.round((ev.impactSpeed - 20) * 1.4));
+      showChatter(mm, 'Toto: "WHOA! Careful! Almost squished Tita\'s pandesal!"', 2.8);
+    }
+  }
+}
+
+export function updateMissions(mm, player, dt) {
+  mm.events.length = 0;
+  if (mm.bannerTimer > 0) mm.bannerTimer = Math.max(0, mm.bannerTimer - dt);
+  if (mm.chatterTimer > 0) mm.chatterTimer = Math.max(0, mm.chatterTimer - dt);
+  if (mm.cheerCooldown > 0) mm.cheerCooldown = Math.max(0, mm.cheerCooldown - dt);
+
+  // Check Skyscraper Tokens collection (open-world exploration!)
+  for (const tok of mm.city.tokens) {
+    if (tok.collected) continue;
+    const d = v3Dist(player.pos, tok);
+    if (d < 2.6) {
+      tok.collected = true;
+      player.tokensCollected += 1;
+      player.heroPoints += 250;
+      player.reflex = Math.min(player.maxReflex, player.reflex + 30);
+      showBanner(mm, 'SKYSCRAPER TOKEN!', `${tok.name} (${player.tokensCollected}/${mm.city.tokens.length}) +250 HP`, 2.6);
+      mm.events.push({ type: 'token_collect', x: tok.x, y: tok.y, z: tok.z });
+    }
+  }
+
+  // Cheerful neighborhood shout-outs when swinging fast past streets!
+  if (!mm.active && mm.cheerCooldown <= 0 && player.speedKph > 75 && player.altitude < 22) {
+    mm.cheerCooldown = 12;
+    const msg = FILIPINO_CHEERS[Math.floor((player.heroPoints + Math.abs(player.pos.x)) % FILIPINO_CHEERS.length)];
+    showChatter(mm, msg, 3.6);
+  }
+
+  // Process combat hits from player this frame
+  handleCombatEvents(mm, player);
+
+  if (!mm.active) {
+    // Default beacon points to Kalye Spire or nearest uncollected token
+    mm.beacon = null;
+    return;
+  }
+
+  // Active mission countdown
+  mm.active.timer -= dt;
+  if (mm.active.timer <= 0) {
+    showBanner(mm, 'TIME UP!', 'Press M to retry any mission anytime!', 3.2);
+    mm.events.push({ type: 'mission_fail', mission: mm.active.type });
+    mm.active = null;
+    mm.beacon = null;
+    mm.balloonObj = null;
+    mm.rings = [];
+    mm.enemies.length = 0;
+    return;
+  }
+
+  const m = mm.active;
+  if (m.type === MISSION_TYPES.BALLOON && mm.balloonObj) {
+    const b = mm.balloonObj;
+    if (m.phase === 'catch') {
+      // Gently drift skyward & bob in tropical breeze (capped at 72m so always reachable!)
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+      b.y = Math.min(72, b.y + b.vy * dt);
+      if (Math.abs(b.x) > 95) b.vx *= -1;
+      if (Math.abs(b.z) > 95) b.vz *= -1;
+      mm.beacon = { x: b.x, y: b.y, z: b.z, color: [0.22, 0.72, 1.0, 1], label: 'BALLOON' };
+
+      if (v3Dist(player.pos, b) < 3.6) {
+        b.held = true;
+        m.phase = 'return';
+        m.subtitle = 'Got it! Swing back down to the kid in Barangay Plaza!';
+        mm.beacon = { x: b.kidPos.x, y: 0.5, z: b.kidPos.z, color: [0.22, 0.94, 0.52, 1], label: 'RETURN TO KID' };
+        showBanner(mm, 'GOT THE BALLOON!', 'Bring it safely back down to the Plaza!', 2.6);
+        showChatter(mm, 'Toto: "Gotcha! Hang tight, coming right back down!"', 3.5);
+        mm.events.push({ type: 'checkpoint' });
+      }
+    } else if (m.phase === 'return') {
+      b.x = player.pos.x;
+      b.y = player.pos.y + 1.85;
+      b.z = player.pos.z;
+      if (v3Dist(player.pos, b.kidPos) < 4.5 && player.pos.y < 3.0) {
+        completeMission(mm, player, 'BALLOON RETURNED!', 'Little Kid: "YAY!! THANK YOU, GAGAMBA KID!!"');
+        mm.balloonObj = null;
+      }
+    }
+  } else if (m.type === MISSION_TYPES.PANDESAL) {
+    const cur = mm.deliveryTargets[m.index];
+    if (cur) {
+      mm.beacon = {
+        x: cur.x, y: cur.y, z: cur.z,
+        color: [1.0, 0.82, 0.16, 1],
+        label: `DELIVERY ${m.index + 1}/${mm.deliveryTargets.length}`,
+      };
+      const horizD = Math.hypot(player.pos.x - cur.x, player.pos.z - cur.z);
+      const vertD = Math.abs(player.pos.y - cur.y);
+      if (horizD < 5.0 && vertD < 4.0) {
+        cur.done = true;
+        m.index += 1;
+        mm.events.push({ type: 'checkpoint' });
+        if (m.index >= mm.deliveryTargets.length) {
+          const bonus = Math.round(mm.deliveryIntegrity * 3);
+          player.heroPoints += bonus;
+          completeMission(mm, player, 'PANDESAL DELIVERED!', `Hot & Fresh (${mm.deliveryIntegrity}% intact)! +${bonus} freshness bonus!`);
+        } else {
+          const nxt = mm.deliveryTargets[m.index];
+          showBanner(mm, `STOP ${m.index}/3 COMPLETE!`, `Next: ${nxt.label}`, 2.2);
+          showChatter(mm, `Customer: "Salamat, Toto!! Still steaming hot!" (${m.index}/3)`, 3.2);
+        }
+      }
+    }
+  } else if (m.type === MISSION_TYPES.RINGS) {
+    const cur = mm.rings[m.index];
+    if (cur) {
+      mm.beacon = {
+        x: cur.x, y: cur.y, z: cur.z,
+        color: [0.76, 0.32, 1.0, 1],
+        label: `RING ${m.index + 1}/${mm.rings.length}`,
+      };
+      if (v3Dist(player.pos, cur) < 5.6) {
+        cur.passed = true;
+        m.index += 1;
+        player.heroPoints += 85;
+        mm.events.push({ type: 'ring_pass', index: m.index });
+        if (m.index >= mm.rings.length) {
+          const timeBonus = Math.round(m.timer * 10);
+          player.heroPoints += timeBonus;
+          completeMission(mm, player, 'SKYLINE RACE WON!', `Blazing swing time! +${timeBonus} speed bonus!`);
+        }
+      }
+    }
+  } else if (m.type === MISSION_TYPES.CRIME) {
+    let aliveCount = 0;
+    let avgX = 0, avgZ = 0;
+    for (const e of mm.enemies) {
+      if (e.defeated) continue;
+      aliveCount++;
+      avgX += e.pos.x; avgZ += e.pos.z;
+
+      // Simple arcade PS2 enemy AI
+      if (e.stunTimer > 0) {
+        e.stunTimer = Math.max(0, e.stunTimer - dt);
+      } else {
+        const dx = player.pos.x - e.pos.x;
+        const dz = player.pos.z - e.pos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        e.yaw = Math.atan2(dx, dz);
+
+        if (e.windupTimer > 0) {
+          e.windupTimer -= dt;
+          // Trigger Gagamba-Sense Tingle Rings around Toto's head!
+          player.tingleTimer = Math.max(player.tingleTimer, 0.25);
+          if (e.windupTimer <= 0) {
+            // Strike!
+            if (dist < 3.6 && player.dodgeTimer <= 0 && player.hurtCooldown <= 0 && player.pos.y < e.pos.y + 2.2) {
+              player.hp = Math.max(10, player.hp - 12);
+              player.hurtCooldown = 0.9;
+              mm.events.push({ type: 'player_hurt' });
+            }
+            e.attackCooldown = 2.0;
+          }
+        } else {
+          if (e.attackCooldown > 0) e.attackCooldown -= dt;
+          if (dist > 2.4 && dist < 35) {
+            const sp = e.kind === 'drone' ? 6.5 : 4.8;
+            e.vel.x = (dx / dist) * sp;
+            e.vel.z = (dz / dist) * sp;
+          } else {
+            e.vel.x *= 0.8; e.vel.z *= 0.8;
+            if (dist <= 3.0 && e.attackCooldown <= 0 && player.pos.y < e.pos.y + 3.0) {
+              e.windupTimer = 0.65; // Generous PS2 Spider-Sense dodge window!
+              player.tingleTimer = 0.65;
+              mm.events.push({ type: 'tingle' });
+            }
+          }
+        }
+      }
+
+      // Integrate enemy physics
+      e.pos.x += e.vel.x * dt;
+      e.pos.z += e.vel.z * dt;
+      if (e.kind === 'drone') {
+        e.pos.y = 2.2 + Math.sin(m.timer * 4 + e.id) * 0.4;
+      } else {
+        e.vel.y += -24 * dt;
+        e.pos.y += e.vel.y * dt;
+        if (e.pos.y < 0) { e.pos.y = 0; e.vel.y = 0; }
+      }
+      e.vel.x *= Math.exp(-5 * dt);
+      e.vel.z *= Math.exp(-5 * dt);
+    }
+
+    if (aliveCount === 0) {
+      completeMission(mm, player, 'BARANGAY SAFE!', 'Sari-Sari Owner: "MARAMING SALAMAT, GAGAMBA KID!!"');
+    } else {
+      mm.beacon = { x: avgX / aliveCount, y: 0.5, z: avgZ / aliveCount, color: [0.2, 0.94, 0.42, 1], label: `TROUBLE (${aliveCount})` };
+    }
+  }
+}
+
+function completeMission(mm, player, bannerTitle, chatterMsg) {
+  const m = mm.active;
+  player.heroPoints += m.reward;
+  player.hp = player.maxHp;
+  player.reflex = player.maxReflex;
+  mm.completedCount += 1;
+  mm.completedTypes.add(m.type);
+  showBanner(mm, bannerTitle, `+${m.reward} HERO POINTS!`, 3.6);
+  showChatter(mm, chatterMsg, 5.2);
+  mm.events.push({ type: 'mission_complete', mission: m.type, reward: m.reward });
+  mm.active = null;
+  mm.beacon = null;
+}
