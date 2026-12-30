@@ -18,9 +18,9 @@ import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
 import { UnifiedInput } from './input.js';
 
-// Register offline PWA Service Worker for iPhone & Android installed mobile app support
+// Register offline PWA Service Worker (network-first v3) for iPhone & Android installed mobile app support
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
 }
 
 const canvas = document.getElementById('gl-canvas');

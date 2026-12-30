@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gagamba-kid-v2';
+const CACHE_NAME = 'gagamba-kid-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -36,15 +36,19 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first with offline cache fallback: guarantees fresh updates immediately on reload
+// while still booting 100% offline when installed as an iPhone/Android PWA!
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) =>
-      cached || fetch(event.request).then((resp) => {
-        const clone = resp.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+    fetch(event.request)
+      .then((resp) => {
+        if (resp && resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+        }
         return resp;
-      }),
-    ),
+      })
+      .catch(() => caches.match(event.request)),
   );
 });
