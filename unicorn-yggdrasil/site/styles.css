@@ -119,8 +119,33 @@ html, body {
 .top-right {
   top: 14px;
   right: 14px;
-  width: 268px;
-  font-size: 0.78rem;
+  width: 292px;
+  font-size: 0.77rem;
+}
+
+.world-theme-row {
+  align-items: center;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mini-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid rgba(154, 224, 255, 0.38);
+  background: rgba(120, 200, 255, 0.16);
+  color: #e9f6ff;
+  font-size: 0.69rem;
+  font-weight: 700;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.mini-btn:hover {
+  background: rgba(120, 200, 255, 0.30);
+  transform: translateY(-1px);
 }
 
 .unicorn-header {
@@ -291,18 +316,26 @@ html, body {
   top: 16px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: min(620px, 50vw);
+  max-width: min(560px, calc(100vw - 660px));
   padding: 8px 16px;
   border-radius: 99px;
-  background: rgba(11, 18, 36, 0.72);
+  background: rgba(11, 18, 36, 0.78);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(178, 224, 255, 0.28);
-  font-size: 0.80rem;
+  font-size: 0.78rem;
   font-weight: 600;
   text-align: center;
   color: #f6faff;
   opacity: 0;
   transition: opacity 0.3s ease;
+}
+
+@media (max-width: 1020px) {
+  .banner {
+    top: auto;
+    bottom: 94px;
+    max-width: min(640px, 90vw);
+  }
 }
 
 .banner.show {

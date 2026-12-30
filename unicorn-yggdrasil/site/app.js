@@ -1,9 +1,9 @@
-// Main browser bootstrap: Loads Rust WebAssembly module (`unicorn_yggdrasil.wasm`),
-// binds 100% keyboard controls, runs zero-copy WebGL2 HDR rendering, procedural Web Audio,
-// and live Diploid Genetics & Diet HUD.
+// Main browser bootstrap: Loads Rust WebAssembly (`unicorn_yggdrasil.wasm`),
+// binds 100% keyboard controls + Scroll-to-Zoom + Drag-Orbit + Live Hoof Digging,
+// Water Spring Flow, Crystal Spire Raising, Diet Flora Blooms, and Randomized World Explorer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=3';
-import { Soundscape } from './audio.js?v=3';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=4';
+import { Soundscape } from './audio.js?v=4';
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -19,16 +19,23 @@ const KEY_BITS = {
 };
 
 const ACTION_KEYS = {
-  KeyF: 1, Enter: 1,      // Eat Cocoa Puffs / Rainbow Cereal / Forest forage
-  Digit1: 2,              // Scatter Cocoa Puffs
-  Digit2: 3,              // Scatter Rainbow Cereal
-  Digit3: 4,              // Harmonic Herd Call
-  Digit4: 5,              // Horn Magic Burst
-  KeyB: 6,                // Court & Breed Diploid Foal
-  Tab: 7,                 // Switch Active Unicorn
-  KeyV: 8,                // Summon Rainbow Wave Surge
-  KeyT: 9,                // Cycle Photorealistic Lighting Preset
-  KeyC: 10,               // Cycle Camera Mode
+  KeyF: 1, Enter: 1,         // Eat Cocoa Puffs / Rainbow Cereal / Forest forage
+  Digit1: 2,                 // Scatter Cocoa Puffs
+  Digit2: 3,                 // Scatter Rainbow Cereal
+  Digit3: 4,                 // Harmonic Herd Call
+  Digit4: 5,                 // Horn Magic Burst
+  KeyB: 6,                   // Court & Breed Diploid Foal
+  Tab: 7,                    // Switch Active Unicorn
+  KeyV: 8,                   // Summon Rainbow Wave Surge
+  KeyT: 9,                   // Cycle Photorealistic Lighting Preset
+  KeyC: 10,                  // Cycle Camera Mode (incl. Free Explore)
+  KeyX: 11,                  // Hoof Dig crater / trench / unearth treasures & water seepage!
+  KeyU: 12,                  // Summon Live Flowing Rainbow Water Spring!
+  KeyY: 13,                  // Hoof Stomp -> Raise Sculpted Crystal-Root Spire!
+  KeyO: 14,                  // Diet-Infused Flora / Cocoa / Cereal Bloom!
+  KeyN: 15,                  // Randomize Brand-New Yggdrasil Archipelago Seed!
+  Equal: 16, BracketRight: 16, // Keyboard Zoom In
+  Minus: 17, BracketLeft: 17,  // Keyboard Zoom Out
 };
 
 const decoder = new TextDecoder('utf-8');
@@ -40,40 +47,46 @@ async function boot() {
   const canvas = document.getElementById('gl-canvas');
   const hudEl = document.getElementById('hud');
   const modalEl = document.getElementById('genetics-modal');
+  const btnRandomize = document.getElementById('btn-randomize');
 
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=3', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=4', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
   const bytes = await resp.arrayBuffer();
   fillEl.style.width = '68%';
-  statusEl.textContent = 'Generating 18M micro-voxel Yggdrasil mountain & unicorn herd in Rust…';
+  statusEl.textContent = 'Generating 45M micro-voxel Yggdrasil archipelago, grottos & islets in Rust…';
 
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
 
+  // Support optional `?seed=12345` URL param for sharing favorite randomized worlds on GitHub Pages!
+  const urlSeed = parseInt(new URLSearchParams(window.location.search).get('seed') || '', 10);
+  const initialSeed = Number.isFinite(urlSeed) && urlSeed > 0 ? urlSeed : 2026;
+
   const t0 = performance.now();
-  const worldTris = wasm.init_engine(2026);
+  const worldTris = wasm.init_engine(initialSeed);
   const genMs = Math.round(performance.now() - t0);
 
   fillEl.style.width = '90%';
-  statusEl.textContent = `Meshed ${worldTris.toLocaleString()} micro-voxel triangles in ${genMs} ms! Starting WebGL2 HDR…`;
+  statusEl.textContent = `Meshed ${worldTris.toLocaleString()} chunked micro-voxel tris in ${genMs} ms! Starting WebGL2 HDR…`;
 
   const renderer = new PhotorealisticVoxelRenderer(canvas, wasm);
   const sound = new Soundscape();
 
-  // State for keyboard-first HUD & Genetics Inspector
   let keyMask = 0;
   let hudVisible = true;
   let inspectorOpen = false;
   let inspectIdx = 0;
   let latestHud = null;
   let fpsDisplay = 60;
+  let dragging = false;
+  let lastPtrX = 0;
+  let lastPtrY = 0;
 
-  // Expose lightweight debug hook for automated browser inspection
   window.__YGGDRASIL = {
     wasm,
     renderer,
@@ -81,8 +94,14 @@ async function boot() {
     triggerAction: (a) => {
       wasm.trigger_action(a);
       latestHud = readHudJson(wasm);
-      updateHudDom(latestHud);
+      updateHudDom(latestHud, fpsDisplay);
     },
+    regenerateWorld: (seed) => {
+      wasm.regenerate_world(seed >>> 0);
+      latestHud = readHudJson(wasm);
+      updateHudDom(latestHud, fpsDisplay);
+    },
+    zoomCamera: (delta) => wasm.zoom_camera(delta),
     setHudVisible: (v) => {
       hudVisible = v;
       hudEl.classList.toggle('hidden', !hudVisible);
@@ -103,12 +122,52 @@ async function boot() {
     modalEl.classList.add('hidden');
   }
 
+  if (btnRandomize) {
+    btnRandomize.addEventListener('click', () => {
+      sound.unlock();
+      wasm.trigger_action(15);
+      latestHud = readHudJson(wasm);
+      updateHudDom(latestHud, fpsDisplay);
+      canvas.focus();
+    });
+  }
+
+  // Smooth Mouse Wheel / Trackpad Scroll-to-Zoom for Effortless Archipelago Exploration!
+  canvas.addEventListener('wheel', (e) => {
+    if (inspectorOpen) return;
+    e.preventDefault();
+    sound.unlock();
+    const norm = Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY) / 48, 3.2);
+    wasm.zoom_camera(norm);
+  }, { passive: false });
+
+  // Optional Pointer Drag Orbit (works alongside 100% keyboard Q/E/R/Z!)
+  canvas.addEventListener('pointerdown', (e) => {
+    if (inspectorOpen) return;
+    sound.unlock();
+    dragging = true;
+    lastPtrX = e.clientX;
+    lastPtrY = e.clientY;
+    canvas.setPointerCapture?.(e.pointerId);
+    canvas.focus();
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging || inspectorOpen) return;
+    const dx = e.clientX - lastPtrX;
+    const dy = e.clientY - lastPtrY;
+    lastPtrX = e.clientX;
+    lastPtrY = e.clientY;
+    wasm.orbit_camera(dx, dy);
+  });
+  window.addEventListener('pointerup', () => {
+    dragging = false;
+  });
+
   // 100% Keyboard Control Handler
   window.addEventListener('keydown', (e) => {
     sound.unlock();
     const code = e.code;
 
-    // Prevent browser scroll/focus steal on game keys
     if (
       code === 'Space' || code === 'Tab' ||
       code.startsWith('Arrow') || code === 'KeyG' || code === 'KeyH'
@@ -147,7 +206,7 @@ async function boot() {
       hudEl.classList.toggle('hidden', !hudVisible);
       return;
     }
-    if (code === 'KeyM' || code === 'KeyN') {
+    if (code === 'KeyM') {
       sound.toggleMute();
       return;
     }
@@ -174,6 +233,7 @@ async function boot() {
 
   window.addEventListener('blur', () => {
     keyMask = 0;
+    dragging = false;
     wasm.set_keys(0);
   });
 
@@ -185,7 +245,6 @@ async function boot() {
   setTimeout(() => overlayEl.classList.add('done'), 180);
   canvas.focus();
 
-  // Main 60 FPS Loop
   let lastT = performance.now();
   let hudAccum = 0;
   let fpsAccum = 0;
@@ -198,7 +257,6 @@ async function boot() {
     wasm.tick(dt);
     renderer.render();
 
-    // Drain discrete Rust SFX events into Web Audio synthesizer
     const evLen = wasm.audio_events_len();
     if (evLen > 0) {
       const evs = new Uint32Array(wasm.memory.buffer, wasm.audio_events_ptr(), evLen);
@@ -208,7 +266,6 @@ async function boot() {
       wasm.clear_audio_events();
     }
 
-    // Update ocean ambience with live Rainbow Wave surge strength
     const globals = new Float32Array(wasm.memory.buffer, wasm.globals_ptr(), wasm.globals_len());
     sound.updateAmbience(globals[79], globals[67]);
 
@@ -269,13 +326,16 @@ function updateHudDom(hud, fps = 60) {
   document.getElementById('dseg-apple').style.width = `${Math.round(s[3] * 100)}%`;
   document.getElementById('dseg-kelp').style.width = `${Math.round(s[4] * 100)}%`;
 
+  document.getElementById('hud-theme').textContent = hud.worldTheme;
+  document.getElementById('hud-seed').textContent = `${hud.worldSeed}`;
   document.getElementById('hud-biome').textContent = hud.biome;
-  document.getElementById('hud-alt').textContent = `${hud.altitude.toFixed(1)}m`;
+  document.getElementById('hud-alt').textContent = `${hud.altitude.toFixed(1)}m • ${hud.zoomDist.toFixed(0)}m zoom`;
   document.getElementById('hud-light').textContent = hud.lighting;
   document.getElementById('hud-cam').textContent = hud.camera;
   document.getElementById('hud-wave').textContent = hud.surgeActive
     ? `SURGE (${Math.round(hud.surgeRadius)}m)!`
     : `Next wave in ${hud.waveCooldown}s`;
+  document.getElementById('hud-sculpt').textContent = `${hud.dugVoxels} dug • ${hud.transforms} transforms`;
   document.getElementById('hud-herd').textContent = `${hud.herdCount} Unicorns (${hud.totalBred} bred)`;
   document.getElementById('hud-fps').textContent = `${fps} FPS`;
   document.getElementById('hud-tris').textContent = `${Math.round(hud.worldTris / 1000)}k tris • Rust WASM`;
@@ -323,9 +383,7 @@ function renderGeneticsModal(hud, selectedIdx, onSelect) {
     `;
     row.onclick = () => onSelect(i);
     listEl.appendChild(row);
-    if (i === idx) {
-      row.scrollIntoView({ block: 'nearest' });
-    }
+    if (i === idx) row.scrollIntoView({ block: 'nearest' });
   });
 
   const u = hud.herd[idx];

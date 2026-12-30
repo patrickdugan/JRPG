@@ -4,9 +4,16 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, genetic
 
 ## Highlights
 
-- **Ultra-Fine Micro-Voxel Yggdrasil Mountain (`18,022,400` micro-voxels at `0.25m` terrain / `0.058m` unicorn & `0.044m` food scale)**:
-  - Towering braided **Yggdrasil World-Tree** with spiraling luminous golden sap veins, walkable Hollow Heart Sanctuary Arch, 6 massive walkable root buttresses plunging into the sea, and a multi-tier aurora canopy.
-  - Terraced enchanted mountain forest with Sylvan Pines, Unicorn Cherry-Blossom trees, bioluminescent giant mushrooms, Prismatic Waterfall cascade, **Cocoa Puff Meadow**, and **Rainbow Cereal Dew-Glade**.
+- **Expanded Randomized Chunked Micro-Voxel Archipelago (`44,957,696` micro-voxels at `0.22m` across `1,372` `32³` chunks)**:
+  - **5 Randomized World Themes** (`N` key or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, and *Cocoa-Prism Root Atoll*.
+  - Towering braided **Yggdrasil World-Tree** with glowing sap veins, walkable Hollow Heart Sanctuary Arch, 6 massive root buttresses + walkable root bridges out to **outer satellite sea-stack islets**, carved subterranean **Crystal Grottos**, coastal crystal sea-arch, **1–3 randomized waterfalls**, and geothermal rainbow springs.
+- **Real-Time Hoof Digging, Water Flow & World Transforms (`< 2ms` incremental Rust chunk re-meshing)**:
+  - **`X` (Hoof Dig)**: Animated front-hoof pawing carves real micro-voxel craters/trenches, unearths buried **Cocoa Puff truffles**, **Rainbow Cereal pearls**, and **Crystal Geodes**, and triggers automatic seawater seepage near the coast.
+  - **`U` (Water Spring)**: Conjures cellular flowing rainbow-turquoise water that runs downhill, fills hoof-dug trenches, and cascades off cliffs into sparkling waterfalls.
+  - **`Y` (Raise Spire)**: Hoof stomp erupts a sculpted crystal-and-root pillar (build ocean bridges or ramps).
+  - **`O` (Diet Flora Bloom)**: Grows live micro-voxel Cocoa Puff shrubs, Rainbow Cereal crystal basins, or glowing bioluminescent mushrooms matching your active diet.
+  - **Interactive Water Effects**: Expanding concentric rainbow splash ripple rings in the ocean shader + animated water flow streaks + spray particles whenever unicorns wade, jump, dig, or summon springs.
+- **Scroll & Explore**: Mouse wheel / trackpad **scroll zooms smoothly** (`2.4m` macro close-up to `66m` archipelago overview), optional drag-orbit alongside 100% keyboard controls, plus a **Free Explore Camera (`C`)**.
 - **Photorealistic WebGL2 HDR Lighting**:
   - Physically-motivated Rayleigh & Mie atmospheric sky, solar corona, drifting sunlit clouds, stars, and **Aurora Borealis** ribbons.
   - `2048×2048` 16-tap rotated Poisson PCF soft shadows, 4-corner baked voxel ambient occlusion, per-micro-voxel chamfered bevel edge catchlights, backlit canopy subsurface scattering, 16 real-time dynamic point lights, underwater rainbow caustics, volumetric crepuscular god-rays, multi-pass HDR bloom, and ACES filmic tone mapping.
@@ -27,8 +34,14 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, genetic
 | `WASD` / `Arrow Keys` | Run & steer across Yggdrasil mountain, root bridges, and rainbow surf |
 | `Shift` | Gallop / Sprint (diet-infused hoof spark trails) |
 | `Space` | Jump (hold midair to Wing-Glide or Rainbow Cereal Sugar-Float) |
-| `Q` / `E` (or `J` / `L`) | Smoothly orbit camera left / right |
+| `Q` / `E` (or `J` / `L`) / Drag | Smoothly orbit camera left / right |
+| `Scroll` / `-` `=` (`[` `]`) | Smooth zoom from `2.4m` close-up to `66m` archipelago overview |
 | `R` / `Z` (or `I` / `K`) | Tilt camera pitch up / down |
+| `X` | **Hoof Dig** — carve real micro-voxel pits/trenches, unearth treasures & seawater seepage |
+| `U` | **Water Spring** — summon cellular flowing water that fills trenches & cascades off cliffs |
+| `Y` | **Raise Spire** — hoof stomp raising a sculpted crystal & root pillar |
+| `O` | **Diet Flora Bloom** — sprout Cocoa Puff shrubs, Rainbow Cereal basins, or glowing mushrooms |
+| `N` | **Randomize World** — instantly generate a brand-new Yggdrasil archipelago seed & theme |
 | `F` / `Enter` | Eat nearby Cocoa Puffs, Rainbow Cereal, Moss, Golden Apples, or Kelp |
 | `1` | Scatter **Cocoa Puffs** in front of your unicorn |
 | `2` | Scatter **Rainbow Cereal** rings in front of your unicorn |

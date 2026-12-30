@@ -1,4 +1,4 @@
-//! Micro-voxel PBR material catalog for the Yggdrasil Mountain Unicorn Forest.
+//! Micro-voxel PBR material catalog for the expanded Yggdrasil Mountain Unicorn Archipelago.
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,10 @@ pub enum Mat {
     CerealBowlCrystal = 29,
     CerealRingGlaze = 30,
     PathCobble = 31,
+    SpringWater = 32,
+    CrystalGeode = 33,
+    RoseYggCanopy = 34,
+    FrostYggCanopy = 35,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -48,7 +52,7 @@ pub struct MaterialDef {
     pub rainbow_tint: f32,
 }
 
-pub const MATERIALS: [MaterialDef; 32] = [
+pub const MATERIALS: [MaterialDef; 36] = [
     // 0: Air
     MaterialDef { color: [0.0, 0.0, 0.0], roughness: 1.0, metallic: 0.0, emissive: 0.0, sss: 0.0, sway: 0.0, rainbow_tint: 0.0 },
     // 1: DeepRock
@@ -113,22 +117,38 @@ pub const MATERIALS: [MaterialDef; 32] = [
     MaterialDef { color: [1.00, 0.58, 0.78], roughness: 0.20, metallic: 0.08, emissive: 0.65, sss: 0.38, sway: 0.0, rainbow_tint: 1.00 },
     // 31: PathCobble
     MaterialDef { color: [0.58, 0.55, 0.54], roughness: 0.72, metallic: 0.06, emissive: 0.0, sss: 0.0, sway: 0.0, rainbow_tint: 0.06 },
+    // 32: SpringWater — shimmering live carved rainbow-turquoise spring & tidepool water!
+    MaterialDef { color: [0.18, 0.82, 0.96], roughness: 0.08, metallic: 0.14, emissive: 0.72, sss: 0.82, sway: 0.18, rainbow_tint: 0.68 },
+    // 33: CrystalGeode — buried iridescent treasure unearthed by hoof digging!
+    MaterialDef { color: [0.94, 0.56, 1.00], roughness: 0.10, metallic: 0.45, emissive: 1.85, sss: 0.65, sway: 0.0, rainbow_tint: 0.75 },
+    // 34: RoseYggCanopy — Sakura-Aurora Yggdrasil canopy for randomized Blossom worlds!
+    MaterialDef { color: [0.96, 0.56, 0.80], roughness: 0.54, metallic: 0.04, emissive: 0.28, sss: 0.84, sway: 0.82, rainbow_tint: 0.25 },
+    // 35: FrostYggCanopy — Glacier-Aurora Yggdrasil canopy for randomized Frost-Peak worlds!
+    MaterialDef { color: [0.54, 0.86, 1.00], roughness: 0.36, metallic: 0.14, emissive: 0.52, sss: 0.86, sway: 0.76, rainbow_tint: 0.38 },
 ];
 
 #[inline]
 pub fn material_def(id: u8) -> MaterialDef {
-    MATERIALS[(id as usize).min(31)]
+    MATERIALS[(id as usize).min(MATERIALS.len() - 1)]
 }
 
 #[inline]
 pub fn is_foliage(id: u8) -> bool {
-    matches!(
-        id,
-        13 | 14 | 16 | 18 | 20 | 21 | 24 | 27
-    )
+    matches!(id, 13 | 14 | 16 | 18 | 20 | 21 | 24 | 27 | 32 | 34 | 35)
+}
+
+#[inline]
+pub fn is_water_voxel(id: u8) -> bool {
+    id == Mat::SpringWater as u8 || id == Mat::WaterfallFoam as u8
 }
 
 #[inline]
 pub fn is_walkable_surface(id: u8) -> bool {
-    id != 0 && !matches!(id, 13 | 14 | 16 | 18 | 20 | 27)
+    id != 0 && !matches!(id, 13 | 14 | 16 | 18 | 20 | 27 | 32 | 34 | 35)
+}
+
+#[inline]
+pub fn is_diggable(id: u8) -> bool {
+    // Everything except bedrock bottom layer (`DeepRock` at y<=2) and Yggdrasil core runes can be dug!
+    id != 0 && id != Mat::YggSapVein as u8 && id != Mat::GoldenRune as u8
 }

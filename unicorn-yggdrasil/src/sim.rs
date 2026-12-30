@@ -1,18 +1,21 @@
-//! Full 60 FPS Rust Simulation: Keyboard-driven unicorn locomotion, articulated gait animation,
-//! autonomous herd AI, Cocoa Puffs / Rainbow Cereal foraging, diploid breeding, Rainbow Ocean waves,
-//! instanced micro-voxel particles, dynamic lighting, and zero-copy GPU command packing.
+//! Full 60 FPS Rust Simulation: Keyboard & Scroll-Explore locomotion, Hoof Digging & excavation,
+//! Cellular Voxel Water Flow & Ocean Splash Ripples, Crystal Spire Raising, Diet Flora Blooms,
+//! Seed-Randomized Yggdrasil Archipelago regeneration, Diploid Breeding, and Chunked GPU Packing.
 
 use crate::diets::{populate_world_foods, DietProfile, FoodItem};
 use crate::genetics::{
-    breed_genomes, founder_genomes, generate_mythic_name, DietKind, Genome, Phenotype, WingAllele,
+    breed_genomes, founder_genomes, generate_mythic_name, CoatAllele, DietKind, Genome, HornAllele,
+    ManeAllele, PatternAllele, Phenotype, SheenAllele, WingAllele,
 };
+use crate::materials::{is_diggable, is_water_voxel, material_def, Mat};
 use crate::math::{
-    blend_rgb, clamp, lerp, mat4_look_at, mat4_mul, mat4_ortho, mat4_perspective, mat4_trs,
+    blend_rgb, clamp, hash3, lerp, mat4_look_at, mat4_mul, mat4_ortho, mat4_perspective, mat4_trs,
     project_point, rainbow_spectral, sample_rainbow_wave_height, Mat4, Rng, Vec3, SEA_LEVEL,
 };
-use crate::mesher::{mesh_world, MeshBuffers};
+use crate::mesher::{remesh_dirty_chunks, ChunkMesh};
 use crate::voxel_models::{build_food_mesh_bank, build_unicorn_meshes, FoodMeshBank, UnicornMeshes};
-use crate::world::{BiomeZone, VoxelWorld};
+use crate::world::{BiomeZone, VoxelWorld, TOTAL_CHUNKS, VOXEL_SIZE};
+use std::collections::VecDeque;
 use std::f32::consts::{PI, TAU};
 
 // Keyboard input bitflags sent from browser keydown/keyup
@@ -38,7 +41,14 @@ pub const ACT_SWITCH_UNICORN: u32 = 7;
 pub const ACT_RAINBOW_WAVE: u32 = 8;
 pub const ACT_CYCLE_LIGHTING: u32 = 9;
 pub const ACT_CYCLE_CAMERA: u32 = 10;
-pub const ACT_SELECT_UNICORN_BASE: u32 = 100; // 100 + idx selects specific unicorn from inspector
+pub const ACT_HOOF_DIG: u32 = 11;          // X: Hoof dig crater / unearth treasures / water seepage!
+pub const ACT_WATER_SPRING: u32 = 12;      // U: Summon flowing rainbow water spring & cascade!
+pub const ACT_RAISE_SPIRE: u32 = 13;       // Y: Hoof stomp raising a sculpted crystal/root spire!
+pub const ACT_FLORA_BLOOM: u32 = 14;       // O: Diet-infused magic flora / cocoa / cereal bloom!
+pub const ACT_RANDOMIZE_WORLD: u32 = 15;   // N: Generate brand-new randomized Yggdrasil archipelago!
+pub const ACT_ZOOM_IN: u32 = 16;           // = / ]
+pub const ACT_ZOOM_OUT: u32 = 17;          // - / [
+pub const ACT_SELECT_UNICORN_BASE: u32 = 100;
 
 // Audio event IDs drained by JS Web Audio synthesizer
 pub const SFX_EAT_COCOA: u32 = 1;
@@ -50,6 +60,10 @@ pub const SFX_HORN_MAGIC: u32 = 6;
 pub const SFX_BREED_FOAL: u32 = 7;
 pub const SFX_RAINBOW_WAVE: u32 = 8;
 pub const SFX_HOOF: u32 = 9;
+pub const SFX_HOOF_DIG: u32 = 10;
+pub const SFX_WATER_SPLASH: u32 = 11;
+pub const SFX_SPIRE_RAISE: u32 = 12;
+pub const SFX_NEW_WORLD: u32 = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightingPreset {
@@ -89,7 +103,8 @@ pub enum CameraMode {
     CinematicFollow = 0,
     ClosePortrait = 1,
     YggdrasilVista = 2,
-    OrbitalShowcase = 3,
+    FreeExplore = 3,
+    OrbitalShowcase = 4,
 }
 
 impl CameraMode {
@@ -97,18 +112,28 @@ impl CameraMode {
         match self {
             Self::CinematicFollow => Self::ClosePortrait,
             Self::ClosePortrait => Self::YggdrasilVista,
-            Self::YggdrasilVista => Self::OrbitalShowcase,
+            Self::YggdrasilVista => Self::FreeExplore,
+            Self::FreeExplore => Self::OrbitalShowcase,
             Self::OrbitalShowcase => Self::CinematicFollow,
         }
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::CinematicFollow => "Cinematic Follow",
+            Self::CinematicFollow => "Cinematic Follow (Scroll Zoom)",
             Self::ClosePortrait => "Photorealistic Close-Up",
-            Self::YggdrasilVista => "Yggdrasil Mountain Vista",
+            Self::YggdrasilVista => "Yggdrasil Archipelago Vista",
+            Self::FreeExplore => "Free Explore (WASD + Scroll)",
             Self::OrbitalShowcase => "Orbital Showcase",
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct WaterRipple {
+    pub x: f32,
+    pub z: f32,
+    pub age: f32,
+    pub strength: f32,
 }
 
 pub struct Unicorn {
@@ -125,10 +150,13 @@ pub struct Unicorn {
     pub gait_phase: f32,
     pub speed_smooth: f32,
     pub graze_timer: f32,
+    pub dig_timer: f32,
+    pub stomp_timer: f32,
     pub magic_timer: f32,
     pub call_timer: f32,
     pub wing_flap_phase: f32,
-    pub age: f32, // Foals start at 0.0 and reach full adult size at 45s (founders start at 99.0)
+    pub splash_cooldown: f32,
+    pub age: f32,
     pub energy: f32,
     pub stamina: f32,
     pub magic: f32,
@@ -145,15 +173,12 @@ impl Unicorn {
     pub fn maturity(&self) -> f32 {
         clamp(0.56 + (self.age / 45.0).min(1.0) * 0.44, 0.56, 1.0)
     }
-
     pub fn is_adult(&self) -> bool {
         self.age >= 20.0
     }
-
     pub fn scale(&self) -> f32 {
         self.pheno.stature * self.maturity()
     }
-
     pub fn rebuild_mesh(&mut self) {
         self.meshes = build_unicorn_meshes(
             &self.pheno,
@@ -176,19 +201,18 @@ pub struct Particle {
     pub gravity: f32,
 }
 
-/// Draw command for dynamic micro-voxel meshes (unicorns + foods) packed into linear memory.
-/// Stride = 20 floats: [16 floats mat4, mesh_group, sub_id, extra0, extra1]
-/// mesh_group: 0 = Unicorn part (sub_id = unicorn_index * 8 + part_idx 0..5)
-/// mesh_group: 1 = Food mesh (sub_id = 0 Cocoa, 1..6 RainbowCereal, 7 StarlightMoss, 8 YggApple, 9 PrismKelp)
 pub const DRAW_CMD_FLOATS: usize = 20;
-
-/// Packed global frame uniforms in WASM memory (96 floats)
-/// Layout documented in `pack_render_globals` & matched identically in `renderer.js`.
 pub const GLOBALS_FLOATS: usize = 96;
+pub const MAX_RIPPLES: usize = 12;
 
 pub struct Engine {
     pub world: VoxelWorld,
-    pub world_mesh: MeshBuffers,
+    pub chunks: Vec<ChunkMesh>,
+    pub world_gen_id: u32,
+    pub world_seed: u64,
+    pub world_verts_total: usize,
+    pub world_tris_total: usize,
+
     pub food_meshes: FoodMeshBank,
     pub unicorns: Vec<Unicorn>,
     pub active_idx: usize,
@@ -196,15 +220,19 @@ pub struct Engine {
     pub next_food_id: u32,
     pub next_unicorn_id: u32,
     pub particles: Vec<Particle>,
+    pub water_frontier: VecDeque<(i32, i32, i32, u8)>,
+    pub ripples: Vec<WaterRipple>,
     pub rng: Rng,
 
     pub time: f32,
-    pub day_time: f32, // 0..1 (0.28 = golden morning sunbeams, 0.50 = midday, 0.76 = sunset, 0.96 = aurora midnight)
+    pub day_time: f32,
     pub lighting_preset: LightingPreset,
     pub camera_mode: CameraMode,
     pub cam_yaw: f32,
     pub cam_pitch: f32,
     pub cam_dist: f32,
+    pub user_zoom_dist: f32,
+    pub free_cam_focus: Vec3,
     pub cam_pos: Vec3,
     pub cam_target: Vec3,
     pub viewport_w: f32,
@@ -213,7 +241,6 @@ pub struct Engine {
     pub keys: u32,
     pub hoof_accum: f32,
 
-    // Rainbow Wave Surge cycle
     pub wave_cooldown: f32,
     pub surge_active: bool,
     pub surge_radius: f32,
@@ -222,50 +249,81 @@ pub struct Engine {
     pub total_waves_seen: u32,
 
     pub total_bred: u32,
+    pub total_dug_voxels: u32,
+    pub total_transforms: u32,
     pub status_banner: String,
     pub status_banner_timer: f32,
 
-    // GPU-ready flat buffers in WASM linear memory (zero-copy read by WebGL2!)
+    // Zero-copy GPU buffers in WASM linear memory
     pub globals_buf: Vec<f32>,
     pub draw_cmds_buf: Vec<f32>,
-    pub lights_buf: Vec<f32>,     // Up to 16 dynamic point lights * 8 floats
+    pub lights_buf: Vec<f32>,
     pub light_count: usize,
-    pub particles_buf: Vec<f32>,  // Active particles * 8 floats (x,y,z,size,r,g,b,emissive)
+    pub particles_buf: Vec<f32>,
+    pub ripples_buf: Vec<f32>, // MAX_RIPPLES * 4 floats (x, z, age, strength)
     pub audio_events: Vec<u32>,
     pub hud_json: String,
 }
 
 impl Engine {
     pub fn new(seed: u64) -> Self {
-        let mut rng = Rng::new(seed);
-        let world = VoxelWorld::generate(seed);
-        let world_mesh = mesh_world(&world);
-        let food_meshes = build_food_mesh_bank();
+        let mut engine = Self::build_world_state(seed, 1, None);
+        engine.pack_render_frame();
+        engine.rebuild_hud_json();
+        engine
+    }
+
+    fn build_world_state(seed: u64, world_gen_id: u32, food_meshes_reuse: Option<FoodMeshBank>) -> Self {
+        let mut rng = Rng::new(seed ^ 0x51A2_BEEF);
+        let mut world = VoxelWorld::generate(seed);
+        let mut chunks = vec![ChunkMesh::default(); TOTAL_CHUNKS];
+        remesh_dirty_chunks(&mut world, &mut chunks, TOTAL_CHUNKS);
+        let (world_verts_total, world_tris_total) = Self::sum_chunk_counts(&chunks);
+
+        let food_meshes = food_meshes_reuse.unwrap_or_else(build_food_mesh_bank);
         let foods = populate_world_foods(&world, &mut rng);
         let next_food_id = foods.len() as u32 + 1;
 
-        // Spawn our 10 genetically distinct Gen-1 Founder Unicorns across iconic mountain spots!
-        // Player starts as "Aurelia Prism" overlooking the Magic Forest, Cocoa Puff Meadow,
-        // Rainbow Cereal Glade, Rainbow Ocean, and towering Yggdrasil Mountain!
+        // Build diverse Gen-1 Founder Herd (with subtle seed-based randomization on non-default worlds!)
+        let mut genomes = founder_genomes();
+        if world_gen_id > 1 {
+            // Mutate/randomize 4 of the roaming herd unicorns on every new random world so every seed feels unique!
+            for idx in [2usize, 4, 6, 8] {
+                if let Some((_, g)) = genomes.get_mut(idx) {
+                    g.coat = [
+                        CoatAllele::from_usize(rng.range_usize(0, CoatAllele::COUNT)),
+                        CoatAllele::from_usize(rng.range_usize(0, CoatAllele::COUNT)),
+                    ];
+                    g.pattern[0] = PatternAllele::from_usize(rng.range_usize(0, PatternAllele::COUNT));
+                    g.sheen[0] = SheenAllele::from_usize(rng.range_usize(0, SheenAllele::COUNT));
+                    g.horn[0] = HornAllele::from_usize(rng.range_usize(0, HornAllele::COUNT));
+                    g.mane[0] = ManeAllele::from_usize(rng.range_usize(0, ManeAllele::COUNT));
+                    g.wings[0] = WingAllele::from_usize(rng.range_usize(0, WingAllele::COUNT));
+                    g.diet_affinity[0] = DietKind::from_usize(rng.range_usize(0, DietKind::COUNT));
+                }
+            }
+        }
+
+        let islet_a = world.islet_centers.first().copied().unwrap_or(Vec3::new(34.0, 5.0, 14.0));
         let spawn_coords: [(f32, f32, f32); 10] = [
-            (0.0, 24.5, PI),          // 0: Aurelia Prism (Player) - facing Yggdrasil mountain & flanked by Cocoa & Rainbow Cereal!
-            (-11.0, 17.5, 0.8),       // 1: Cacaopuff Velvet - right in Cocoa Puff Meadow!
-            (15.2, 16.0, -0.7),       // 2: Bifrost Surfer - Rainbow Cereal Dew-Glade overlooking Rainbow Ocean!
-            (3.5, 6.2, 2.2),          // 3: Yggdras Crown - Summit Crown Sanctuary beneath Yggdrasil's golden veins!
-            (-16.0, -10.0, 0.4),      // 4: Nebula Nightshade - Bioluminescent north forest
-            (-14.5, 19.5, -1.1),      // 5: Choco Bramble - Cocoa Puff Meadow buddy
-            (9.5, 20.5, 2.6),         // 6: Rosaline Glaze - Near Rainbow Cereal & South trail
-            (25.5, 11.5, -1.8),       // 7: Tidecrest Opal - Rainbow Beach & surf runner
-            (-4.0, 7.5, 1.4),         // 8: Solstice Flare - Summit Sanctuary alicorn
-            (4.5, 21.5, -2.5),        // 9: Sylvan Dewdrop - Near player for easy instant breeding/bonding!
+            (0.0, 26.0, PI),
+            (world.cocoa_center.x, world.cocoa_center.z, 0.8),
+            (world.cereal_center.x, world.cereal_center.z, -0.7),
+            (3.5, 6.2, 2.2),
+            (-17.0, -11.0, 0.4),
+            (world.cocoa_center.x - 3.2, world.cocoa_center.z + 2.5, -1.1),
+            (9.5, 21.5, 2.6),
+            (islet_a.x, islet_a.z, -1.8), // Standing proudly on an outer satellite islet!
+            (-4.2, 7.6, 1.4),
+            (4.5, 23.0, -2.5),
         ];
 
         let mut unicorns = Vec::new();
-        for (i, (name, genome)) in founder_genomes().into_iter().enumerate() {
+        for (i, (name, genome)) in genomes.into_iter().enumerate() {
             let pheno = genome.resolve();
             let diet = DietProfile::new(pheno.favorite_diet);
             let (sx, sz, yaw) = spawn_coords[i % spawn_coords.len()];
-            let sy = world.query_ground_height(sx, sz, 32.0);
+            let sy = world.query_ground_height(sx, sz, 36.0);
             let meshes = build_unicorn_meshes(
                 &pheno,
                 diet.shares[DietKind::CocoaPuffs as usize],
@@ -285,73 +343,122 @@ impl Engine {
                 gait_phase: rng.range(0.0, TAU),
                 speed_smooth: 0.0,
                 graze_timer: 0.0,
+                dig_timer: 0.0,
+                stomp_timer: 0.0,
                 magic_timer: 0.0,
                 call_timer: 0.0,
                 wing_flap_phase: rng.range(0.0, TAU),
+                splash_cooldown: 0.0,
                 age: 99.0,
                 energy: 92.0,
                 stamina: 100.0,
                 magic: 100.0,
-                bond: 78.0, // Warm initial herd bond so breeding is intuitive right after grazing/calling!
+                bond: 78.0,
                 breed_cooldown: 0.0,
                 ai_target: Vec3::new(sx, sy, sz),
                 ai_timer: rng.range(1.0, 4.0),
-                ai_state: "Exploring Forest",
+                ai_state: "Exploring Archipelago",
                 mesh_version: 1,
                 meshes,
             });
         }
 
         let start_pos = unicorns[0].pos;
+        let theme_name = world.theme.label();
+        let banner = if world_gen_id == 1 {
+            format!(
+                "{} (Seed #{}) — WASD Run • Scroll Zoom • X Hoof Dig • U Water Spring • Y Spire • N Random World",
+                theme_name, seed
+            )
+        } else {
+            format!(
+                "Generated New World: {} (Seed #{})! Scroll to explore islets, grottos & waterfalls!",
+                theme_name, seed
+            )
+        };
+
         let mut engine = Self {
             world,
-            world_mesh,
+            chunks,
+            world_gen_id,
+            world_seed: seed,
+            world_verts_total,
+            world_tris_total,
             food_meshes,
             unicorns,
             active_idx: 0,
             foods,
             next_food_id,
             next_unicorn_id: 11,
-            particles: Vec::with_capacity(2048),
+            particles: Vec::with_capacity(2400),
+            water_frontier: VecDeque::with_capacity(256),
+            ripples: Vec::with_capacity(MAX_RIPPLES),
             rng,
             time: 0.0,
-            day_time: 0.27, // Crisp Golden Sunbeams streaming through Yggdrasil!
+            day_time: 0.27,
             lighting_preset: LightingPreset::GoldenSunbeams,
             camera_mode: CameraMode::CinematicFollow,
-            cam_yaw: 0.14, // South behind Aurelia looking UP at the towering Yggdrasil Mountain & canopy!
-            cam_pitch: 0.02,
+            cam_yaw: 0.14,
+            cam_pitch: 0.04,
             cam_dist: 7.4,
-            cam_pos: Vec3::new(start_pos.x + 1.05, start_pos.y + 2.45, start_pos.z + 7.2),
+            user_zoom_dist: 7.4,
+            free_cam_focus: start_pos.add(Vec3::new(0.0, 6.0, -8.0)),
+            cam_pos: Vec3::new(start_pos.x + 1.05, start_pos.y + 2.55, start_pos.z + 7.2),
             cam_target: start_pos.add(Vec3::new(-0.18, 2.35, -1.6)),
             viewport_w: 1280.0,
             viewport_h: 720.0,
             keys: 0,
             hoof_accum: 0.0,
             wave_cooldown: 16.0,
-            surge_active: true, // Start with a dramatic incoming Rainbow Wave greeting the player!
-            surge_radius: 56.0,
+            surge_active: true,
+            surge_radius: 62.0,
             surge_strength: 0.92,
             surge_washed_shore: false,
             total_waves_seen: 1,
             total_bred: 0,
-            status_banner: "Welcome to Yggdrasil Unicorn Forest — WASD Run • F Eat Cocoa Puffs/Rainbow Cereal • V Rainbow Wave • B Breed".to_string(),
+            total_dug_voxels: 0,
+            total_transforms: 0,
+            status_banner: banner,
             status_banner_timer: 8.0,
             globals_buf: vec![0.0; GLOBALS_FLOATS],
             draw_cmds_buf: Vec::with_capacity(256 * DRAW_CMD_FLOATS),
             lights_buf: vec![0.0; 16 * 8],
             light_count: 0,
-            particles_buf: Vec::with_capacity(2048 * 8),
+            particles_buf: Vec::with_capacity(2400 * 8),
+            ripples_buf: vec![0.0; MAX_RIPPLES * 4],
             audio_events: Vec::with_capacity(32),
-            hud_json: String::with_capacity(4096),
+            hud_json: String::with_capacity(6144),
         };
 
-        // Seed initial ambient magical forest fireflies & Yggdrasil golden leaves
-        for _ in 0..140 {
+        for _ in 0..160 {
             engine.spawn_ambient_particle();
         }
-        engine.pack_render_frame();
-        engine.rebuild_hud_json();
         engine
+    }
+
+    fn sum_chunk_counts(chunks: &[ChunkMesh]) -> (usize, usize) {
+        let mut verts = 0;
+        let mut inds = 0;
+        for c in chunks {
+            verts += c.mesh.vertices.len();
+            inds += c.mesh.indices.len();
+        }
+        (verts, inds / 3)
+    }
+
+    /// Instantly regenerates a brand-new randomized Yggdrasil Archipelago with a fresh seed!
+    pub fn regenerate_world(&mut self, new_seed: u64) {
+        let vw = self.viewport_w;
+        let vh = self.viewport_h;
+        let next_gen = self.world_gen_id.wrapping_add(1).max(1);
+        let food_bank = std::mem::replace(&mut self.food_meshes, build_food_mesh_bank());
+        let mut next = Self::build_world_state(new_seed, next_gen, Some(food_bank));
+        next.viewport_w = vw;
+        next.viewport_h = vh;
+        next.audio_events.push(SFX_NEW_WORLD);
+        next.pack_render_frame();
+        next.rebuild_hud_json();
+        *self = next;
     }
 
     pub fn set_viewport(&mut self, w: f32, h: f32) {
@@ -363,9 +470,41 @@ impl Engine {
         self.keys = mask;
     }
 
+    /// Smooth mouse-wheel / trackpad scroll zoom (works in ALL camera modes — zoom from 2.4m macro close-up
+    /// all the way out to 66m full archipelago exploration!).
+    pub fn zoom_camera(&mut self, delta: f32) {
+        let scale = (1.0 + delta * 0.10).clamp(0.72, 1.35);
+        self.user_zoom_dist = clamp(self.user_zoom_dist * scale, 2.4, 66.0);
+        // Automatically pitch slightly higher as you scroll way out to explore the archipelago!
+        if self.camera_mode == CameraMode::CinematicFollow {
+            if self.user_zoom_dist > 18.0 {
+                let target_p = clamp((self.user_zoom_dist - 16.0) * 0.015 + 0.12, 0.12, 0.72);
+                self.cam_pitch = lerp(self.cam_pitch, target_p, 0.25);
+            }
+        }
+    }
+
+    /// Smooth optional mouse drag orbit alongside 100% keyboard Q/E/R/Z.
+    pub fn orbit_camera(&mut self, dx: f32, dy: f32) {
+        self.cam_yaw -= dx * 0.0065;
+        self.cam_pitch = clamp(self.cam_pitch + dy * 0.0055, -0.10, 1.20);
+    }
+
     pub fn set_banner(&mut self, msg: impl Into<String>) {
         self.status_banner = msg.into();
         self.status_banner_timer = 5.5;
+    }
+
+    pub fn add_ripple(&mut self, x: f32, z: f32, strength: f32) {
+        if self.ripples.len() >= MAX_RIPPLES {
+            self.ripples.remove(0);
+        }
+        self.ripples.push(WaterRipple {
+            x,
+            z,
+            age: 0.0,
+            strength: clamp(strength, 0.2, 2.2),
+        });
     }
 
     pub fn trigger_action(&mut self, action: u32) {
@@ -390,9 +529,7 @@ impl Engine {
                 let u = &self.unicorns[self.active_idx];
                 self.set_banner(format!(
                     "Switched to {} — {} • Favors {}",
-                    u.name,
-                    u.pheno.horn.label(),
-                    u.pheno.favorite_diet.label()
+                    u.name, u.pheno.horn.label(), u.pheno.favorite_diet.label()
                 ));
             }
             ACT_RAINBOW_WAVE => self.trigger_rainbow_wave(true),
@@ -410,9 +547,415 @@ impl Engine {
             }
             ACT_CYCLE_CAMERA => {
                 self.camera_mode = self.camera_mode.next();
+                if self.camera_mode == CameraMode::FreeExplore {
+                    let u = &self.unicorns[self.active_idx];
+                    self.free_cam_focus = u.pos.add(Vec3::new(0.0, 5.5, 0.0));
+                    self.user_zoom_dist = self.user_zoom_dist.max(14.0);
+                } else if self.camera_mode == CameraMode::ClosePortrait {
+                    self.user_zoom_dist = 3.85;
+                } else if self.camera_mode == CameraMode::CinematicFollow {
+                    self.user_zoom_dist = 7.6;
+                } else if self.camera_mode == CameraMode::YggdrasilVista {
+                    self.user_zoom_dist = 52.0;
+                }
                 self.set_banner(format!("Camera: {}", self.camera_mode.label()));
             }
+            ACT_HOOF_DIG => self.action_hoof_dig(),
+            ACT_WATER_SPRING => self.action_water_spring(),
+            ACT_RAISE_SPIRE => self.action_raise_spire(),
+            ACT_FLORA_BLOOM => self.action_flora_bloom(),
+            ACT_RANDOMIZE_WORLD => {
+                let next_seed = (self.world_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16) % 999_999 + 1;
+                // Cycle guaranteed new world theme if consecutive random draws happen to collide
+                let adjusted = if next_seed % 5 == self.world_seed % 5 { next_seed + 1 } else { next_seed };
+                self.regenerate_world(adjusted);
+            }
+            ACT_ZOOM_IN => self.zoom_camera(-2.2),
+            ACT_ZOOM_OUT => self.zoom_camera(2.2),
             _ => {}
+        }
+    }
+
+    /// [X] Hoof Digging! Carves an organic micro-voxel crater/trench in front of the unicorn's hooves,
+    /// floods with seawater/spring water if below sea level or adjacent to water, and unearths buried
+    /// Cocoa Puff truffles, Rainbow Cereal pearls, or Crystal Geodes!
+    fn action_hoof_dig(&mut self) {
+        let (dig_center, biome) = {
+            let u = &mut self.unicorns[self.active_idx];
+            u.dig_timer = 0.72;
+            u.stamina = (u.stamina - 6.0).max(0.0);
+            let cx = u.pos.x + u.yaw.sin() * 1.45;
+            let cz = u.pos.z + u.yaw.cos() * 1.45;
+            let cy = self.world.query_ground_height(cx, cz, u.pos.y + 1.2) - 0.32;
+            let b = self.world.biome_at(cx, cy, cz);
+            (Vec3::new(cx, cy, cz), b)
+        };
+
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(dig_center.x, dig_center.y, dig_center.z);
+        let sea_vy = (SEA_LEVEL / VOXEL_SIZE).round() as i32;
+        let rx = 1.05f32;
+        let ry = 0.92f32;
+        let rz = 1.05f32;
+        let r_vox = (rx / VOXEL_SIZE).ceil() as i32 + 1;
+
+        let mut dug = 0u32;
+        let mut hit_water = false;
+        let mut hit_geode = false;
+        let mut sample_color = [0.28, 0.45, 0.24];
+
+        for dy in -r_vox..=r_vox {
+            for dz in -r_vox..=r_vox {
+                for dx in -r_vox..=r_vox {
+                    let vx = cvx + dx;
+                    let vy = cvy + dy;
+                    let vz = cvz + dz;
+                    if vy <= 2 || !VoxelWorld::in_bounds(vx, vy, vz) {
+                        continue;
+                    }
+                    let p = VoxelWorld::voxel_to_world(vx, vy, vz);
+                    let d = ((p.x - dig_center.x) / rx).powi(2)
+                        + ((p.y - dig_center.y) / ry).powi(2)
+                        + ((p.z - dig_center.z) / rz).powi(2);
+                    let rough_edge = 1.0 + (hash3(vx, vy, vz) - 0.5) * 0.28;
+                    if d <= rough_edge {
+                        let old = self.world.get(vx, vy, vz);
+                        if is_water_voxel(old) {
+                            hit_water = true;
+                            continue;
+                        }
+                        if is_diggable(old) {
+                            if old == Mat::CrystalGeode as u8 || old == Mat::CrystalAmethyst as u8 || old == Mat::CrystalCyan as u8 {
+                                hit_geode = true;
+                            }
+                            if dug % 5 == 0 {
+                                sample_color = material_def(old).color;
+                            }
+                            // If digging below sea level near the coast, immediately seep shimmering water into the trench!
+                            let fill_mat = if vy <= sea_vy && dig_center.x.hypot(dig_center.z) > 21.0 {
+                                hit_water = true;
+                                Mat::SpringWater as u8
+                            } else {
+                                Mat::Air as u8
+                            };
+                            if self.world.set_live(vx, vy, vz, fill_mat) {
+                                dug += 1;
+                                // Check if any neighbor is water -> live water flows into our new hoof-dug trench!
+                                for (ox, oy, oz) in [(1,0,0),(-1,0,0),(0,1,0),(0,0,1),(0,0,-1)] {
+                                    if is_water_voxel(self.world.get(vx + ox, vy + oy, vz + oz)) {
+                                        hit_water = true;
+                                        self.water_frontier.push_back((vx, vy, vz, 18));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if dug == 0 {
+            self.set_banner("Hooves pawed the air — step onto soil, sand, or stone and press [X] to dig!");
+            return;
+        }
+
+        self.total_dug_voxels += dug;
+        self.total_transforms += 1;
+        self.audio_events.push(if hit_water { SFX_WATER_SPLASH } else { SFX_HOOF_DIG });
+
+        // Burst of real micro-voxel dirt/sand/stone/crystal clods spraying out behind the hooves!
+        for k in 0..32 {
+            let col = if hit_geode && k % 3 == 0 {
+                rainbow_spectral(k as f32 / 32.0)
+            } else if hit_water && k % 2 == 0 {
+                [0.32, 0.90, 1.0]
+            } else {
+                sample_color
+            };
+            self.spawn_burst_particle(
+                dig_center.add(Vec3::new(0.0, 0.45, 0.0)),
+                col,
+                if hit_geode || hit_water { 1.6 } else { 0.15 },
+                0.095,
+                4.2,
+            );
+        }
+
+        if hit_water {
+            self.add_ripple(dig_center.x, dig_center.z, 1.5);
+        }
+
+        // Excavation discoveries!
+        let mut discovery = String::new();
+        let floor_y = self.world.query_ground_height(dig_center.x, dig_center.z, dig_center.y + 1.5);
+        let find_pos = Vec3::new(dig_center.x, floor_y + 0.10, dig_center.z);
+        if hit_geode {
+            self.unicorns[self.active_idx].magic = clamp(self.unicorns[self.active_idx].magic + 30.0, 0.0, 100.0);
+            self.spawn_dropped_food(DietKind::YggdrasilApple, find_pos);
+            discovery = " Unearthed a Glowing Crystal Geode & Golden Apple!".to_string();
+        } else if biome == BiomeZone::CocoaPuffMeadow || self.rng.chance(0.45) {
+            let kind = match biome {
+                BiomeZone::RainbowBeach | BiomeZone::RainbowCerealGlade | BiomeZone::RainbowOcean => DietKind::RainbowCereal,
+                BiomeZone::CocoaPuffMeadow => DietKind::CocoaPuffs,
+                _ => if self.rng.chance(0.5) { DietKind::CocoaPuffs } else { DietKind::RainbowCereal },
+            };
+            self.spawn_dropped_food(kind, find_pos);
+            discovery = format!(" Unearthed buried {}!", kind.label());
+        } else if hit_water {
+            discovery = " Rainbow seawater seeped into your hoof-dug tidepool!".to_string();
+        }
+
+        self.set_banner(format!("Hoof Dug {} micro-voxels!{}", dug, discovery));
+    }
+
+    /// [U] Summon Live Flowing Rainbow Water Spring! Spawns cellular water voxels that flow downhill,
+    /// fill hoof-dug craters/channels, and cascade off ledges into shimmering waterfalls!
+    fn action_water_spring(&mut self) {
+        let origin = {
+            let u = &mut self.unicorns[self.active_idx];
+            u.magic_timer = 1.1;
+            u.magic = (u.magic - 10.0).max(0.0);
+            let fx = u.pos.x + u.yaw.sin() * 1.9;
+            let fz = u.pos.z + u.yaw.cos() * 1.9;
+            let fy = self.world.query_ground_height(fx, fz, u.pos.y + 1.5);
+            Vec3::new(fx, fy, fz)
+        };
+
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(origin.x, origin.y, origin.z);
+        // Carve a tiny spring basin & fill it with live flowing SpringWater!
+        for dz in -3..=3i32 {
+            for dx in -3..=3i32 {
+                let d2 = dx * dx + dz * dz;
+                if d2 <= 9 {
+                    let wx = cvx + dx;
+                    let wz = cvz + dz;
+                    self.world.set_live(wx, cvy - 1, wz, Mat::SpringWater as u8);
+                    self.world.set_live(wx, cvy, wz, if d2 <= 4 { Mat::WaterfallFoam as u8 } else { Mat::SpringWater as u8 });
+                    self.water_frontier.push_back((wx, cvy, wz, 26));
+                }
+            }
+        }
+
+        self.total_transforms += 1;
+        self.add_ripple(origin.x, origin.z, 1.9);
+        self.audio_events.push(SFX_WATER_SPLASH);
+
+        for k in 0..38 {
+            let col = blend_rgb([0.22, 0.88, 1.0], rainbow_spectral(k as f32 / 38.0), 0.45);
+            self.spawn_burst_particle(origin.add(Vec3::new(0.0, 0.5, 0.0)), col, 2.0, 0.10, 5.2);
+        }
+        self.set_banner("Conjured a Rainbow Water Spring! Water is flowing downhill & filling dug trenches!");
+    }
+
+    /// [Y] Hoof Stomp — Raise a sculpted Crystal & Root Spire (build ocean stepping bridges, ramps, or monuments!)
+    fn action_raise_spire(&mut self) {
+        let (origin, horn_col) = {
+            let u = &mut self.unicorns[self.active_idx];
+            u.stomp_timer = 0.72;
+            u.magic_timer = 0.85;
+            let fx = u.pos.x + u.yaw.sin() * 2.4;
+            let fz = u.pos.z + u.yaw.cos() * 2.4;
+            let fy = self.world.query_ground_height(fx, fz, u.pos.y + 1.8).max(SEA_LEVEL - 0.6);
+            (Vec3::new(fx, fy, fz), u.pheno.horn_color)
+        };
+
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(origin.x, origin.y, origin.z);
+        let h_vox = 12i32; // ~2.64m sculpted stepped crystal-moss spire!
+        let mut placed = 0u32;
+        for dy in -2..=h_vox {
+            let frac = (dy.max(0) as f32) / h_vox as f32;
+            let rad = lerp(4.4, 1.2, frac);
+            let rv = rad.ceil() as i32;
+            for dz in -rv..=rv {
+                for dx in -rv..=rv {
+                    let d = ((dx * dx + dz * dz) as f32).sqrt();
+                    if d <= rad {
+                        let mat = if dy >= h_vox - 3 {
+                            if (dx + dz) % 2 == 0 { Mat::CrystalCyan as u8 } else { Mat::CrystalAmethyst as u8 }
+                        } else if dy >= h_vox - 5 && d > rad - 1.2 {
+                            Mat::GoldenRune as u8
+                        } else if dy <= 3 {
+                            Mat::MossStone as u8
+                        } else {
+                            Mat::YggBark as u8
+                        };
+                        if self.world.set_live(cvx + dx, cvy + dy, cvz + dz, mat) {
+                            placed += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        self.total_transforms += 1;
+        self.audio_events.push(SFX_SPIRE_RAISE);
+        for k in 0..34 {
+            let col = blend_rgb(horn_col, rainbow_spectral(k as f32 / 34.0), 0.5);
+            self.spawn_burst_particle(origin.add(Vec3::new(0.0, 1.2, 0.0)), col, 2.2, 0.11, 5.0);
+        }
+        self.set_banner(format!("Hoof Stomp raised a Crystal-Root Spire ({} micro-voxels)!", placed));
+    }
+
+    /// [O] Diet-Infused Magic Flora Bloom! Grows real micro-voxel scenery matching your active diet:
+    /// Cocoa Zoomies -> Cocoa Puff Shrub; Rainbow Sugar-Rush -> Rainbow Cereal Crystal Ring;
+    /// otherwise -> Glowing Bioluminescent Mushroom & Starlight Moss!
+    fn action_flora_bloom(&mut self) {
+        let (origin, mode) = {
+            let u = &mut self.unicorns[self.active_idx];
+            u.magic_timer = 1.0;
+            let fx = u.pos.x + u.yaw.sin() * 2.5;
+            let fz = u.pos.z + u.yaw.cos() * 2.5;
+            let fy = self.world.query_ground_height(fx, fz, u.pos.y + 1.5);
+            let m = if u.diet.cocoa_zoomies_timer > 0.0 || u.diet.dominant_diet() == DietKind::CocoaPuffs {
+                0
+            } else if u.diet.rainbow_rush_timer > 0.0 || u.diet.dominant_diet() == DietKind::RainbowCereal {
+                1
+            } else {
+                2
+            };
+            (Vec3::new(fx, fy, fz), m)
+        };
+
+        let (cvx, cvy, cvz) = VoxelWorld::world_to_voxel(origin.x, origin.y, origin.z);
+        match mode {
+            0 => {
+                // Bloom a mini Cocoa Puff Tree + drop fresh Cocoa Puffs!
+                for dy in 0..7 {
+                    self.world.set_live(cvx, cvy + dy, cvz, Mat::CocoaBark as u8);
+                }
+                for dy in 5..=10 {
+                    for dz in -4..=4i32 {
+                        for dx in -4..=4i32 {
+                            let d = ((dx * dx + (dy - 7) * (dy - 7) * 2 + dz * dz) as f32).sqrt();
+                            if d <= 4.0 {
+                                let m = if d > 3.1 && (dx + dy + dz) % 3 == 0 {
+                                    Mat::CocoaPuff as u8
+                                } else {
+                                    Mat::CocoaLeaf as u8
+                                };
+                                self.world.set_live(cvx + dx, cvy + dy, cvz + dz, m);
+                            }
+                        }
+                    }
+                }
+                self.spawn_dropped_food(DietKind::CocoaPuffs, origin.add(Vec3::new(0.8, 0.1, 0.6)));
+                self.set_banner("Diet Bloom: Sprouted a live micro-voxel Cocoa Puff Shrub!");
+            }
+            1 => {
+                // Bloom a glowing Rainbow Cereal Dew-Basin + drop fresh Rainbow Cereal!
+                for dy in 0..4 {
+                    for dz in -5..=5i32 {
+                        for dx in -5..=5i32 {
+                            let d = ((dx * dx + dz * dz) as f32).sqrt();
+                            let rim = 3.2 + dy as f32 * 0.55;
+                            if dy == 0 && d <= rim {
+                                self.world.set_live(cvx + dx, cvy + dy, cvz + dz, Mat::CerealBowlCrystal as u8);
+                            } else if d <= rim && d >= rim - 1.25 {
+                                self.world.set_live(cvx + dx, cvy + dy, cvz + dz, Mat::CerealBowlCrystal as u8);
+                            } else if dy == 1 && d < rim - 1.3 {
+                                self.world.set_live(cvx + dx, cvy + dy, cvz + dz, Mat::CerealRingGlaze as u8);
+                            }
+                        }
+                    }
+                }
+                self.spawn_dropped_food(DietKind::RainbowCereal, origin.add(Vec3::new(0.0, 0.6, 0.0)));
+                self.set_banner("Diet Bloom: Conjured a sparkling Rainbow Cereal Crystal Basin!");
+            }
+            _ => {
+                // Bloom a giant glowing Bioluminescent Mushroom & Starlight Moss ring!
+                for dy in 0..7 {
+                    self.world.set_live(cvx, cvy + dy, cvz, Mat::ShroomStem as u8);
+                }
+                for dy in 6..=9 {
+                    let r = 4.6 - (dy - 6) as f32 * 0.9;
+                    let rv = r.ceil() as i32;
+                    for dz in -rv..=rv {
+                        for dx in -rv..=rv {
+                            if ((dx * dx + dz * dz) as f32).sqrt() <= r {
+                                self.world.set_live(cvx + dx, cvy + dy, cvz + dz, Mat::ShroomCap as u8);
+                            }
+                        }
+                    }
+                }
+                self.spawn_dropped_food(DietKind::StarlightMoss, origin.add(Vec3::new(0.9, 0.1, 0.4)));
+                self.set_banner("Diet Bloom: Grew a glowing Bioluminescent Magic Mushroom!");
+            }
+        }
+
+        self.total_transforms += 1;
+        self.audio_events.push(SFX_HORN_MAGIC);
+        for k in 0..28 {
+            self.spawn_burst_particle(origin.add(Vec3::new(0.0, 1.0, 0.0)), rainbow_spectral(k as f32 / 28.0), 2.0, 0.09, 4.2);
+        }
+    }
+
+    fn spawn_dropped_food(&mut self, kind: DietKind, pos: Vec3) {
+        let id = self.next_food_id;
+        self.next_food_id += 1;
+        self.foods.push(FoodItem {
+            id,
+            kind,
+            pos,
+            yaw: self.rng.range(0.0, TAU),
+            bob_phase: self.rng.range(0.0, TAU),
+            color_variant: (id % 6) as u8,
+            eaten_timer: 0.0,
+            player_dropped: true,
+        });
+        if self.foods.len() > 230 {
+            if let Some(rm) = self.foods.iter().position(|f| f.player_dropped && f.eaten_timer > 10.0) {
+                self.foods.remove(rm);
+            }
+        }
+    }
+
+    /// Cellular live water flow simulation: lets summoned springs & dug canals rush downhill,
+    /// form shimmering waterfalls off cliffs, and fill hoof-dug craters!
+    fn tick_water_flow(&mut self) {
+        let sea_vy = (SEA_LEVEL / VOXEL_SIZE).round() as i32;
+        let mut steps = 0;
+        while steps < 44 {
+            let Some((vx, vy, vz, budget)) = self.water_frontier.pop_front() else {
+                break;
+            };
+            steps += 1;
+            if budget == 0 || vy <= sea_vy - 1 || !VoxelWorld::in_bounds(vx, vy, vz) {
+                continue;
+            }
+            // 1. Gravity first: cascade straight down cliffs into sparkling WaterfallFoam!
+            let below = self.world.get(vx, vy - 1, vz);
+            if below == Mat::Air as u8 {
+                if self.world.set_live(vx, vy - 1, vz, Mat::WaterfallFoam as u8) {
+                    self.water_frontier.push_back((vx, vy - 1, vz, budget.saturating_sub(1)));
+                    if steps % 4 == 0 {
+                        let wp = VoxelWorld::voxel_to_world(vx, vy - 1, vz);
+                        self.spawn_burst_particle(wp, [0.42, 0.94, 1.0], 1.7, 0.09, 2.2);
+                    }
+                }
+                continue;
+            }
+
+            // 2. Spread sideways into open air or hoof-dug trenches!
+            let dirs = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+            for (ox, oz) in dirs {
+                let nx = vx + ox;
+                let nz = vz + oz;
+                if !VoxelWorld::in_bounds(nx, vy, nz) {
+                    continue;
+                }
+                if self.world.get(nx, vy, nz) == Mat::Air as u8 {
+                    let nb_below = self.world.get(nx, vy - 1, nz);
+                    // Prefer flowing over edges/downhill or filling craters (budget controls pool radius)
+                    let mat = if nb_below == Mat::Air as u8 {
+                        Mat::WaterfallFoam as u8
+                    } else {
+                        Mat::SpringWater as u8
+                    };
+                    let cost = if nb_below == Mat::Air as u8 { 1 } else { 3 };
+                    if budget >= cost && self.world.set_live(nx, vy, nz, mat) {
+                        self.water_frontier.push_back((nx, vy, nz, budget - cost));
+                    }
+                }
+            }
         }
     }
 
@@ -437,7 +980,6 @@ impl Engine {
             self.foods[fi].eaten_timer = if self.foods[fi].player_dropped { 9999.0 } else { 26.0 };
             self.consume_food_for_unicorn(self.active_idx, kind, fpos, true);
         } else {
-            // Even in open meadow, player can graze Starlight Forest Moss anywhere on land!
             let biome = self.world.biome_at(p_pos.x, p_pos.y, p_pos.z);
             let fallback_kind = match biome {
                 BiomeZone::CocoaPuffMeadow => DietKind::CocoaPuffs,
@@ -463,50 +1005,39 @@ impl Engine {
             u.magic = clamp(u.magic + m_gain, 0.0, 100.0);
             u.bond = clamp(u.bond + b_gain, 0.0, 100.0);
             u.graze_timer = 1.15;
-            // Rebuild micro-voxel coat mesh periodically to reflect epigenetic Cocoa/Rainbow glaze shift!
             let total: u32 = u.diet.total_eaten.iter().sum();
             if total % 2 == 1 {
                 u.rebuild_mesh();
             }
         }
 
-        // Burst of rich micro-voxel crumbs / sugar-glaze sparkles!
         match kind {
             DietKind::CocoaPuffs => {
-                if is_player {
-                    self.audio_events.push(SFX_EAT_COCOA);
-                }
+                if is_player { self.audio_events.push(SFX_EAT_COCOA); }
                 for _ in 0..24 {
                     self.spawn_burst_particle(fpos.add(Vec3::new(0.0, 0.4, 0.0)), [0.36, 0.19, 0.09], 0.35, 0.10, 3.6);
                 }
             }
             DietKind::RainbowCereal => {
-                if is_player {
-                    self.audio_events.push(SFX_EAT_CEREAL);
-                }
+                if is_player { self.audio_events.push(SFX_EAT_CEREAL); }
                 for k in 0..28 {
                     let col = rainbow_spectral(k as f32 / 28.0);
                     self.spawn_burst_particle(fpos.add(Vec3::new(0.0, 0.45, 0.0)), col, 1.9, 0.09, 4.4);
                 }
             }
             DietKind::YggdrasilApple => {
-                if is_player {
-                    self.audio_events.push(SFX_EAT_CEREAL);
-                }
+                if is_player { self.audio_events.push(SFX_EAT_CEREAL); }
                 for _ in 0..26 {
                     self.spawn_burst_particle(fpos.add(Vec3::new(0.0, 0.5, 0.0)), [1.0, 0.85, 0.32], 2.2, 0.09, 4.2);
                 }
             }
             _ => {
-                if is_player {
-                    self.audio_events.push(SFX_EAT_NATURE);
-                }
+                if is_player { self.audio_events.push(SFX_EAT_NATURE); }
                 for _ in 0..18 {
                     self.spawn_burst_particle(fpos.add(Vec3::new(0.0, 0.4, 0.0)), [0.35, 0.96, 0.84], 1.4, 0.08, 3.0);
                 }
             }
         }
-
         if is_player {
             self.set_banner(msg);
         }
@@ -519,32 +1050,10 @@ impl Engine {
         let fz = u.pos.z + u.yaw.cos() * 2.2 - u.yaw.sin() * spread;
         let fy = self.world.query_ground_height(fx, fz, u.pos.y + 1.5);
         let pos = Vec3::new(fx, fy + 0.08, fz);
+        self.spawn_dropped_food(kind, pos);
 
-        let id = self.next_food_id;
-        self.next_food_id += 1;
-        self.foods.push(FoodItem {
-            id,
-            kind,
-            pos,
-            yaw: self.rng.range(0.0, TAU),
-            bob_phase: self.rng.range(0.0, TAU),
-            color_variant: (id % 6) as u8,
-            eaten_timer: 0.0,
-            player_dropped: true,
-        });
-
-        // Cap dropped foods cleanly so memory stays tight
-        if self.foods.len() > 210 {
-            if let Some(rm) = self.foods.iter().position(|f| f.player_dropped && f.eaten_timer > 10.0) {
-                self.foods.remove(rm);
-            }
-        }
-
-        // Lure nearby unicorns who love this treat!
         for (i, other) in self.unicorns.iter_mut().enumerate() {
-            if i == self.active_idx {
-                continue;
-            }
+            if i == self.active_idx { continue; }
             if other.pos.sub(pos).len() < 18.0 {
                 other.ai_target = pos;
                 other.ai_timer = 7.0;
@@ -582,7 +1091,6 @@ impl Engine {
         self.unicorns[self.active_idx].call_timer = 1.4;
         self.audio_events.push(SFX_HERD_CALL);
 
-        // Radiant harmonic ring of particles
         for k in 0..36 {
             let a = (k as f32 / 36.0) * TAU;
             let vel = Vec3::new(a.cos() * 5.2, 1.6 + (k % 3) as f32 * 0.4, a.sin() * 5.2);
@@ -601,11 +1109,8 @@ impl Engine {
 
         let mut called = 0usize;
         for (i, u) in self.unicorns.iter_mut().enumerate() {
-            if i == self.active_idx {
-                continue;
-            }
-            let d = u.pos.sub(p_pos).len();
-            if d < 28.0 {
+            if i == self.active_idx { continue; }
+            if u.pos.sub(p_pos).len() < 32.0 {
                 let ang = (i as f32) * 1.1;
                 u.ai_target = p_pos.add(Vec3::new(ang.cos() * 3.4, 0.0, ang.sin() * 3.4));
                 u.ai_timer = 9.0;
@@ -623,10 +1128,8 @@ impl Engine {
     fn action_horn_magic(&mut self) {
         let (p_pos, horn_col, magic, cocoa_active, rainbow_active) = {
             let u = &mut self.unicorns[self.active_idx];
-            if u.magic < 15.0 {
-                return;
-            }
-            u.magic = (u.magic - 22.0).max(0.0);
+            if u.magic < 12.0 { return; }
+            u.magic = (u.magic - 20.0).max(0.0);
             u.magic_timer = 1.6;
             (
                 u.pos,
@@ -637,6 +1140,7 @@ impl Engine {
             )
         };
         self.audio_events.push(SFX_HORN_MAGIC);
+        self.add_ripple(p_pos.x, p_pos.z, 2.0);
 
         let count = (48.0 * magic) as usize;
         for k in 0..count {
@@ -650,7 +1154,7 @@ impl Engine {
             } else {
                 blend_rgb(horn_col, rainbow_spectral(k as f32 / count as f32), 0.4)
             };
-            self.push_particle(Particle {
+            let p = Particle {
                 pos: p_pos.add(Vec3::new(0.0, 1.9, 0.0)),
                 vel: Vec3::new(a.cos() * spd, elev, a.sin() * spd),
                 color: col,
@@ -659,12 +1163,12 @@ impl Engine {
                 life: 1.8,
                 max_life: 1.8,
                 gravity: -1.4,
-            });
+            };
+            self.push_particle(p);
         }
 
-        // Heal & energize nearby herd members!
         for u in &mut self.unicorns {
-            if u.pos.sub(p_pos).len() < 15.0 {
+            if u.pos.sub(p_pos).len() < 16.0 {
                 u.energy = clamp(u.energy + 18.0, 0.0, 100.0);
                 u.stamina = clamp(u.stamina + 25.0, 0.0, 100.0);
                 u.bond = clamp(u.bond + 12.0, 0.0, 100.0);
@@ -678,7 +1182,7 @@ impl Engine {
         } else {
             "Yggdrasil Horn Radiance Pulse!"
         };
-        self.set_banner(format!("Cast {} Herd energized & bonded.", spell_name));
+        self.set_banner(format!("Cast {} Herd energized & waters rippled!", spell_name));
     }
 
     fn action_breed_nearby(&mut self) {
@@ -692,13 +1196,10 @@ impl Engine {
             return;
         }
 
-        // Find nearest adult partner within 8.5m
         let mut partner_idx = None;
         let mut best_d = 8.5f32;
         for (i, u) in self.unicorns.iter().enumerate() {
-            if i == self.active_idx || !u.is_adult() {
-                continue;
-            }
+            if i == self.active_idx || !u.is_adult() { continue; }
             let d = u.pos.sub(a_pos).len();
             if d < best_d {
                 best_d = d;
@@ -732,11 +1233,7 @@ impl Engine {
             foal_diet.shares[DietKind::RainbowCereal as usize],
         );
 
-        let mutation_banner = foal_genome
-            .mutation_note
-            .clone()
-            .map(|m| format!(" ★ {}", m))
-            .unwrap_or_default();
+        let mutation_banner = foal_genome.mutation_note.clone().map(|m| format!(" ★ {}", m)).unwrap_or_default();
         let foal_gen = foal_genome.generation;
         let foal_horn = foal_pheno.horn.label();
         let foal_wings = foal_pheno.wings.label();
@@ -758,9 +1255,12 @@ impl Engine {
             gait_phase: 0.0,
             speed_smooth: 0.0,
             graze_timer: 0.0,
+            dig_timer: 0.0,
+            stomp_timer: 0.0,
             magic_timer: 1.5,
             call_timer: 1.2,
             wing_flap_phase: 0.0,
+            splash_cooldown: 0.0,
             age: 0.0,
             energy: 100.0,
             stamina: 100.0,
@@ -779,16 +1279,14 @@ impl Engine {
         self.total_bred += 1;
         self.audio_events.push(SFX_BREED_FOAL);
 
-        // Sparkling double-helix DNA rainbow burst!
         for k in 0..64 {
             let t = k as f32 / 64.0;
             let a = t * TAU * 3.0;
             let r = 1.4 + t * 1.2;
-            let col = rainbow_spectral(t);
             self.push_particle(Particle {
                 pos: final_pos.add(Vec3::new(a.cos() * r, 0.4 + t * 2.8, a.sin() * r)),
                 vel: Vec3::new(a.cos() * 1.6, 2.2, a.sin() * 1.6),
-                color: col,
+                color: rainbow_spectral(t),
                 emissive: 2.6,
                 size: 0.11,
                 life: 2.4,
@@ -805,7 +1303,7 @@ impl Engine {
 
     pub fn trigger_rainbow_wave(&mut self, by_player: bool) {
         self.surge_active = true;
-        self.surge_radius = 78.0;
+        self.surge_radius = 84.0;
         self.surge_strength = 1.0;
         self.surge_washed_shore = false;
         self.wave_cooldown = 44.0;
@@ -823,60 +1321,86 @@ impl Engine {
         self.time += dt;
         self.status_banner_timer = (self.status_banner_timer - dt).max(0.0);
 
-        // 1. Dynamic time-of-day cycle (if enabled)
         if self.lighting_preset == LightingPreset::DynamicCycle {
             self.day_time = (self.day_time + dt * 0.011).rem_euclid(1.0);
         }
 
-        // 2. Rainbow Ocean Wave Surge progression & beach Rainbow Cereal wash-up!
-        self.tick_rainbow_waves(dt);
+        // Age & prune ocean splash ripples
+        let mut ri = 0;
+        while ri < self.ripples.len() {
+            self.ripples[ri].age += dt;
+            if self.ripples[ri].age > 3.6 {
+                self.ripples.swap_remove(ri);
+            } else {
+                ri += 1;
+            }
+        }
 
-        // 3. Respawn eaten world foods
+        self.tick_rainbow_waves(dt);
+        self.tick_water_flow();
+
         for f in &mut self.foods {
             if f.eaten_timer > 0.0 && !f.player_dropped {
                 f.eaten_timer = (f.eaten_timer - dt).max(0.0);
             }
         }
 
-        // 4. Update camera orbit from keyboard (Q/E/R/Z)
+        // Keyboard camera orbit
         let cam_turn_spd = 1.85;
-        if self.keys & KEY_CAM_LEFT != 0 {
-            self.cam_yaw += cam_turn_spd * dt;
-        }
-        if self.keys & KEY_CAM_RIGHT != 0 {
-            self.cam_yaw -= cam_turn_spd * dt;
-        }
-        if self.keys & KEY_CAM_UP != 0 {
-            self.cam_pitch = clamp(self.cam_pitch + 1.1 * dt, -0.05, 1.15);
-        }
-        if self.keys & KEY_CAM_DOWN != 0 {
-            self.cam_pitch = clamp(self.cam_pitch - 1.1 * dt, -0.05, 1.15);
-        }
+        if self.keys & KEY_CAM_LEFT != 0 { self.cam_yaw += cam_turn_spd * dt; }
+        if self.keys & KEY_CAM_RIGHT != 0 { self.cam_yaw -= cam_turn_spd * dt; }
+        if self.keys & KEY_CAM_UP != 0 { self.cam_pitch = clamp(self.cam_pitch + 1.1 * dt, -0.10, 1.20); }
+        if self.keys & KEY_CAM_DOWN != 0 { self.cam_pitch = clamp(self.cam_pitch - 1.1 * dt, -0.10, 1.20); }
         if self.camera_mode == CameraMode::OrbitalShowcase {
             self.cam_yaw += 0.24 * dt;
         }
 
-        // 5. Simulate active keyboard-controlled Player Unicorn + Autonomous Herd AI
-        self.tick_player_unicorn(dt);
+        if self.camera_mode == CameraMode::FreeExplore {
+            self.tick_free_explore_camera(dt);
+        } else {
+            self.tick_player_unicorn(dt);
+        }
         self.tick_ai_unicorns(dt);
-
-        // 6. Smooth follow camera tracking active unicorn
         self.tick_camera(dt);
-
-        // 7. Update micro-voxel particles (ambient leaves, fireflies, waterfall mist, bursts)
         self.tick_particles(dt);
 
-        // 8. Pack zero-copy GPU buffers for WebGL2!
+        // Re-mesh any chunks modified by Hoof Digging, Water Springs, Crystal Spires, or Flora Blooms (< 2ms!)
+        let rebuilt = remesh_dirty_chunks(&mut self.world, &mut self.chunks, 12);
+        if rebuilt > 0 {
+            let (v, t) = Self::sum_chunk_counts(&self.chunks);
+            self.world_verts_total = v;
+            self.world_tris_total = t;
+        }
+
         self.pack_render_frame();
         self.rebuild_hud_json();
+    }
+
+    fn tick_free_explore_camera(&mut self, dt: f32) {
+        let fwd_in = (if self.keys & KEY_FORWARD != 0 { 1.0 } else { 0.0 })
+            - (if self.keys & KEY_BACK != 0 { 1.0 } else { 0.0 });
+        let right_in = (if self.keys & KEY_RIGHT != 0 { 1.0 } else { 0.0 })
+            - (if self.keys & KEY_LEFT != 0 { 1.0 } else { 0.0 });
+        let up_in = (if self.keys & KEY_JUMP != 0 { 1.0 } else { 0.0 })
+            - (if self.keys & KEY_SPRINT != 0 { 1.0 } else { 0.0 });
+
+        let spd = 22.0 * dt;
+        let fwd = Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos());
+        let right = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin());
+        self.free_cam_focus = self.free_cam_focus
+            .add(fwd.scale(fwd_in * spd))
+            .add(right.scale(right_in * spd))
+            .add(Vec3::new(0.0, up_in * spd * 0.75, 0.0));
+        self.free_cam_focus.x = clamp(self.free_cam_focus.x, -46.0, 46.0);
+        self.free_cam_focus.z = clamp(self.free_cam_focus.z, -46.0, 46.0);
+        self.free_cam_focus.y = clamp(self.free_cam_focus.y, 3.0, 44.0);
     }
 
     fn tick_rainbow_waves(&mut self, dt: f32) {
         if self.surge_active {
             self.surge_radius -= dt * 7.8;
-            if self.surge_radius < 32.5 && !self.surge_washed_shore {
+            if self.surge_radius < 34.5 && !self.surge_washed_shore {
                 self.surge_washed_shore = true;
-                // Wave breaks along Yggdrasil's shoreline -> prismatic mist + fresh Rainbow Cereal washed ashore!
                 let beach_len = self.world.beach_points.len();
                 for i in 0..beach_len {
                     let bp = self.world.beach_points[i];
@@ -884,20 +1408,9 @@ impl Engine {
                         let col = rainbow_spectral((i as f32 * 0.13) + k as f32 * 0.18);
                         self.spawn_burst_particle(bp.add(Vec3::new(0.0, 0.7, 0.0)), col, 2.0, 0.13, 4.5);
                     }
-                    // Wash fresh Rainbow Cereal onto beach spots!
-                    if i % 3 == 0 && self.foods.len() < 195 {
-                        let id = self.next_food_id;
-                        self.next_food_id += 1;
-                        self.foods.push(FoodItem {
-                            id,
-                            kind: DietKind::RainbowCereal,
-                            pos: bp.add(Vec3::new(self.rng.range(-1.2, 1.2), 0.1, self.rng.range(-1.2, 1.2))),
-                            yaw: self.rng.range(0.0, TAU),
-                            bob_phase: self.rng.range(0.0, TAU),
-                            color_variant: (id % 6) as u8,
-                            eaten_timer: 0.0,
-                            player_dropped: true,
-                        });
+                    if i % 3 == 0 && self.foods.len() < 220 {
+                        let pos = bp.add(Vec3::new(self.rng.range(-1.2, 1.2), 0.1, self.rng.range(-1.2, 1.2)));
+                        self.spawn_dropped_food(DietKind::RainbowCereal, pos);
                     }
                 }
             }
@@ -924,13 +1437,13 @@ impl Engine {
         let sprinting = self.keys & KEY_SPRINT != 0;
         let jumping = self.keys & KEY_JUMP != 0;
 
-        // Camera-relative horizontal movement vectors (so WASD always moves intuitively relative to view!)
         let cam_fwd = Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos()).norm();
         let cam_right = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin()).norm();
         let move_dir = cam_fwd.scale(forward_in).add(cam_right.scale(right_in));
         let has_move = move_dir.len() > 0.05;
 
         let mut spawn_hoof_trail = None;
+        let mut spawn_water_splash = None;
         let mut trigger_jump_sfx = false;
         let mut trigger_hoof_sfx = false;
 
@@ -939,33 +1452,34 @@ impl Engine {
             u.age += dt;
             u.breed_cooldown = (u.breed_cooldown - dt).max(0.0);
             u.graze_timer = (u.graze_timer - dt).max(0.0);
+            u.dig_timer = (u.dig_timer - dt).max(0.0);
+            u.stomp_timer = (u.stomp_timer - dt).max(0.0);
             u.magic_timer = (u.magic_timer - dt).max(0.0);
             u.call_timer = (u.call_timer - dt).max(0.0);
+            u.splash_cooldown = (u.splash_cooldown - dt).max(0.0);
             u.diet.tick(dt);
-            u.magic = clamp(u.magic + dt * 4.5, 0.0, 100.0);
-            u.energy = clamp(u.energy - dt * 0.28, 12.0, 100.0);
+            u.magic = clamp(u.magic + dt * 4.8, 0.0, 100.0);
+            u.energy = clamp(u.energy - dt * 0.24, 12.0, 100.0);
 
-            // Diet + Genetics speed & stamina modifiers!
-            let mut max_speed = 6.8 * u.pheno.speed_mult;
-            if u.diet.rainbow_rush_timer > 0.0 {
-                max_speed *= 1.32;
-            }
-            if u.diet.cocoa_zoomies_timer > 0.0 {
-                max_speed *= 1.16;
-            }
-            let in_water = u.pos.y < SEA_LEVEL + 0.35;
+            let mut max_speed = 7.0 * u.pheno.speed_mult;
+            if u.diet.rainbow_rush_timer > 0.0 { max_speed *= 1.32; }
+            if u.diet.cocoa_zoomies_timer > 0.0 { max_speed *= 1.16; }
+
+            let in_ocean = u.pos.y < SEA_LEVEL + 0.45;
+            let in_spring = self.world.has_local_water(u.pos.x, u.pos.y, u.pos.z);
+            let in_water = in_ocean || in_spring;
             if in_water {
                 let water_factor = if u.diet.wave_stride_timer > 0.0 || u.diet.rainbow_rush_timer > 0.0 {
-                    1.15
+                    1.18
                 } else {
-                    0.78
+                    0.82
                 };
                 max_speed *= water_factor;
             }
 
             let can_sprint = sprinting && has_move && u.stamina > 4.0;
             if can_sprint {
-                max_speed *= 1.62;
+                max_speed *= 1.64;
                 let drain = if u.diet.cocoa_zoomies_timer > 0.0 { 4.5 } else { 13.5 } / u.pheno.stamina_mult;
                 u.stamina = (u.stamina - drain * dt).max(0.0);
             } else {
@@ -976,7 +1490,6 @@ impl Engine {
             if has_move {
                 let dir = move_dir.norm();
                 let target_yaw = dir.x.atan2(dir.z);
-                // Smooth shortest-angle yaw interpolation
                 let mut diff = (target_yaw - u.yaw + PI).rem_euclid(TAU) - PI;
                 diff = clamp(diff, -8.5 * dt, 8.5 * dt);
                 u.yaw += diff;
@@ -990,18 +1503,19 @@ impl Engine {
                 u.vel.z = lerp(u.vel.z, 0.0, clamp(damp * dt, 0.0, 1.0));
             }
 
-            // Jump + Wing-Glide / Rainbow-Cereal Sugar Lift!
             if jumping && u.grounded {
                 let sugar_lift = if u.diet.rainbow_rush_timer > 0.0 { 1.24 } else { 1.0 };
-                u.vel.y = 8.4 * u.pheno.jump_mult * sugar_lift;
+                u.vel.y = 8.5 * u.pheno.jump_mult * sugar_lift;
                 u.grounded = false;
                 trigger_jump_sfx = true;
+                if in_water {
+                    spawn_water_splash = Some((u.pos, 1.6));
+                }
             }
 
             let mut gravity = 20.5;
             if !u.grounded && jumping && u.vel.y < 0.0 {
-                let glide = u.pheno.glide_lift
-                    + if u.diet.rainbow_rush_timer > 0.0 { 0.35 } else { 0.0 };
+                let glide = u.pheno.glide_lift + if u.diet.rainbow_rush_timer > 0.0 { 0.35 } else { 0.0 };
                 if glide > 0.05 {
                     gravity *= clamp(1.0 - glide * 0.72, 0.22, 1.0);
                     u.vel.y = u.vel.y.max(-2.6);
@@ -1012,11 +1526,10 @@ impl Engine {
             }
 
             u.vel.y -= gravity * dt;
-            let next_x = clamp(u.pos.x + u.vel.x * dt, -38.5, 38.5);
-            let next_z = clamp(u.pos.z + u.vel.z * dt, -38.5, 38.5);
+            let next_x = clamp(u.pos.x + u.vel.x * dt, -47.0, 47.0);
+            let next_z = clamp(u.pos.z + u.vel.z * dt, -47.0, 47.0);
             let ground_y = self.world.query_smooth_ground(next_x, next_z, u.pos.y);
 
-            // Prevent walking straight through steep vertical rock walls (> 1.55m jump needed)
             if ground_y - u.pos.y > 1.55 && u.grounded {
                 u.vel.x *= -0.2;
                 u.vel.z *= -0.2;
@@ -1025,26 +1538,24 @@ impl Engine {
                 u.pos.z = next_z;
             }
 
+            let was_airborne = !u.grounded && u.vel.y < -3.0;
             u.pos.y += u.vel.y * dt;
 
-            // Rainbow Ocean buoyancy so unicorns can swim/wade joyfully out into the Rainbow Waves!
             let wave_y = sample_rainbow_wave_height(
-                u.pos.x,
-                u.pos.z,
-                self.time,
-                self.surge_strength,
-                self.surge_radius,
+                u.pos.x, u.pos.z, self.time, self.surge_strength, self.surge_radius,
             );
             let floor_y = ground_y.max(wave_y - 0.68);
             if u.pos.y <= floor_y {
                 u.pos.y = floor_y;
                 u.vel.y = 0.0;
                 u.grounded = true;
+                if was_airborne && (u.pos.y < SEA_LEVEL + 0.5 || in_spring) {
+                    spawn_water_splash = Some((u.pos, 1.8));
+                }
             } else if u.pos.y > floor_y + 0.18 {
                 u.grounded = false;
             }
 
-            // Compute terrain slope pitch for realistic uphill/downhill mountain galloping!
             let ahead_h = self.world.query_smooth_ground(
                 u.pos.x + u.yaw.sin() * 0.9,
                 u.pos.z + u.yaw.cos() * 0.9,
@@ -1061,7 +1572,12 @@ impl Engine {
             u.speed_smooth = lerp(u.speed_smooth, hspd, clamp(dt * 10.0, 0.0, 1.0));
             u.gait_phase += dt * (2.2 + u.speed_smooth * 1.45);
 
-            // Hoofbeat SFX & diet-infused hoof spark trails!
+            // Live Water Wake Ripples & Spray when galloping through Rainbow Ocean or Spring Pools!
+            if in_water && u.speed_smooth > 1.4 && u.splash_cooldown <= 0.0 {
+                u.splash_cooldown = 0.32;
+                spawn_water_splash = Some((u.pos, clamp(u.speed_smooth / 8.0, 0.6, 1.5)));
+            }
+
             if u.grounded && u.speed_smooth > 1.8 {
                 self.hoof_accum += dt * (1.2 + u.speed_smooth * 0.32);
                 if self.hoof_accum >= 1.0 {
@@ -1073,29 +1589,33 @@ impl Engine {
                         rainbow_spectral(self.time * 1.4)
                     } else if u.diet.cocoa_zoomies_timer > 0.0 {
                         [0.52, 0.28, 0.12]
-                    } else if u.pos.y <= wave_y + 0.1 {
+                    } else if in_water {
                         rainbow_spectral(self.time * 0.9 + 0.4)
                     } else {
                         u.pheno.horn_color
                     };
-                    spawn_hoof_trail = Some((u.pos, col, u.diet.rainbow_rush_timer > 0.0));
+                    spawn_hoof_trail = Some((u.pos, col, u.diet.rainbow_rush_timer > 0.0 || in_water));
                 }
             }
         }
 
-        if trigger_jump_sfx {
-            self.audio_events.push(SFX_JUMP);
+        if trigger_jump_sfx { self.audio_events.push(SFX_JUMP); }
+        if trigger_hoof_sfx { self.audio_events.push(SFX_HOOF); }
+        if let Some((wpos, str_)) = spawn_water_splash {
+            self.add_ripple(wpos.x, wpos.z, str_);
+            self.audio_events.push(SFX_WATER_SPLASH);
+            for k in 0..14 {
+                let col = blend_rgb([0.36, 0.94, 1.0], rainbow_spectral(self.time + k as f32 * 0.1), 0.45);
+                self.spawn_burst_particle(wpos.add(Vec3::new(0.0, 0.3, 0.0)), col, 1.8, 0.085, 3.2 * str_);
+            }
         }
-        if trigger_hoof_sfx {
-            self.audio_events.push(SFX_HOOF);
-        }
-        if let Some((pos, col, rainbow)) = spawn_hoof_trail {
+        if let Some((pos, col, bright)) = spawn_hoof_trail {
             if self.rng.chance(0.55) {
                 let p = Particle {
                     pos: pos.add(Vec3::new(self.rng.range(-0.3, 0.3), 0.15, self.rng.range(-0.3, 0.3))),
                     vel: Vec3::new(self.rng.range(-0.8, 0.8), self.rng.range(0.6, 1.8), self.rng.range(-0.8, 0.8)),
                     color: col,
-                    emissive: if rainbow { 2.1 } else { 1.1 },
+                    emissive: if bright { 2.1 } else { 1.1 },
                     size: 0.075,
                     life: 0.75,
                     max_life: 0.75,
@@ -1109,9 +1629,10 @@ impl Engine {
     fn tick_ai_unicorns(&mut self, dt: f32) {
         let n = self.unicorns.len();
         let mut eat_events: Vec<(usize, usize, DietKind, Vec3)> = Vec::new();
+        let mut ai_ripples: Vec<(f32, f32)> = Vec::new();
 
         for i in 0..n {
-            if i == self.active_idx {
+            if i == self.active_idx && self.camera_mode != CameraMode::FreeExplore {
                 continue;
             }
             let (fav, sec, cur_pos, is_foal) = {
@@ -1125,8 +1646,11 @@ impl Engine {
                 u.age += dt;
                 u.breed_cooldown = (u.breed_cooldown - dt).max(0.0);
                 u.graze_timer = (u.graze_timer - dt).max(0.0);
+                u.dig_timer = (u.dig_timer - dt).max(0.0);
+                u.stomp_timer = (u.stomp_timer - dt).max(0.0);
                 u.magic_timer = (u.magic_timer - dt).max(0.0);
                 u.call_timer = (u.call_timer - dt).max(0.0);
+                u.splash_cooldown = (u.splash_cooldown - dt).max(0.0);
                 u.diet.tick(dt);
                 u.ai_timer -= dt;
                 if u.ai_timer <= 0.0 {
@@ -1135,9 +1659,8 @@ impl Engine {
             }
 
             if need_new_target {
-                // Foals playfully follow the player or nearest adult; adults forage for their favorite diet!
                 let chosen_target;
-                let mut chosen_state: &'static str = "Wandering Forest";
+                let mut chosen_state: &'static str = "Wandering Archipelago";
 
                 if is_foal {
                     let p = self.unicorns[self.active_idx].pos;
@@ -1145,22 +1668,13 @@ impl Engine {
                     chosen_target = p.add(Vec3::new(a.cos() * 3.8, 0.0, a.sin() * 3.8));
                     chosen_state = "Playfully Following Herd";
                 } else {
-                    // Look for available preferred food (Cocoa Puffs, Rainbow Cereal, etc.)
                     let mut best_food = None;
                     let mut best_score = -999.0f32;
                     for f in &self.foods {
-                        if f.eaten_timer > 0.0 {
-                            continue;
-                        }
+                        if f.eaten_timer > 0.0 { continue; }
                         let dist = f.pos.sub(cur_pos).len();
-                        let pref = if f.kind == fav {
-                            22.0
-                        } else if f.kind == sec {
-                            12.0
-                        } else {
-                            2.0
-                        };
-                        let score = pref - dist * 0.65 + self.rng.range(-4.0, 4.0);
+                        let pref = if f.kind == fav { 22.0 } else if f.kind == sec { 12.0 } else { 2.0 };
+                        let score = pref - dist * 0.55 + self.rng.range(-4.0, 4.0);
                         if score > best_score {
                             best_score = score;
                             best_food = Some(f.pos);
@@ -1177,7 +1691,7 @@ impl Engine {
                         chosen_target = fp;
                     } else {
                         let a = self.rng.range(0.0, TAU);
-                        let r = self.rng.range(8.0, 29.0);
+                        let r = self.rng.range(8.0, 34.0);
                         chosen_target = Vec3::new(a.cos() * r, 0.0, a.sin() * r);
                     }
                 }
@@ -1188,7 +1702,6 @@ impl Engine {
                 u.ai_timer = self.rng.range(5.5, 11.5);
             }
 
-            // Steer AI unicorn smoothly toward its target
             let mut close_to_food = false;
             {
                 let u = &mut self.unicorns[i];
@@ -1210,16 +1723,20 @@ impl Engine {
                     close_to_food = true;
                 }
 
-                let nx = clamp(u.pos.x + u.vel.x * dt, -36.5, 36.5);
-                let nz = clamp(u.pos.z + u.vel.z * dt, -36.5, 36.5);
+                let nx = clamp(u.pos.x + u.vel.x * dt, -45.0, 45.0);
+                let nz = clamp(u.pos.z + u.vel.z * dt, -45.0, 45.0);
                 let gy = self.world.query_smooth_ground(nx, nz, u.pos.y);
                 if (gy - u.pos.y).abs() < 1.8 {
                     u.pos.x = nx;
                     u.pos.z = nz;
                     let wave_y = sample_rainbow_wave_height(nx, nz, self.time, self.surge_strength, self.surge_radius);
                     u.pos.y = lerp(u.pos.y, gy.max(wave_y - 0.65), clamp(dt * 12.0, 0.0, 1.0));
+                    if u.pos.y < SEA_LEVEL + 0.35 && u.speed_smooth > 2.2 && u.splash_cooldown <= 0.0 {
+                        u.splash_cooldown = 0.85;
+                        ai_ripples.push((nx, nz));
+                    }
                 } else {
-                    u.ai_timer = 0.0; // Pick a gentler route
+                    u.ai_timer = 0.0;
                 }
 
                 let ahead_h = self.world.query_smooth_ground(
@@ -1245,6 +1762,9 @@ impl Engine {
             }
         }
 
+        for (rx, rz) in ai_ripples {
+            self.add_ripple(rx, rz, 0.75);
+        }
         for (uidx, fi, kind, fpos) in eat_events {
             if self.foods[fi].eaten_timer <= 0.0 {
                 self.foods[fi].eaten_timer = if self.foods[fi].player_dropped { 9999.0 } else { 28.0 };
@@ -1255,21 +1775,38 @@ impl Engine {
 
     fn tick_camera(&mut self, dt: f32) {
         let u = &self.unicorns[self.active_idx];
+        self.cam_dist = lerp(self.cam_dist, self.user_zoom_dist, clamp(dt * 8.0, 0.0, 1.0));
 
         let (desired_pos, look_at) = match self.camera_mode {
             CameraMode::YggdrasilVista => {
-                // Sweeping unobstructed scenic vantage over the Rainbow Ocean framing the entire
-                // Yggdrasil Mountain, Magic Forest, and surging Rainbow Waves!
                 let orbit = self.cam_yaw + 0.35;
-                let dist = 48.0;
-                let eye = Vec3::new(orbit.sin() * dist, 23.5, orbit.cos() * dist);
-                let target = Vec3::new(0.0, 14.5, 0.0);
+                let dist = clamp(self.cam_dist, 22.0, 68.0);
+                let pitch = clamp(self.cam_pitch + 0.36, 0.14, 1.05);
+                let cp = pitch.cos();
+                let target = Vec3::new(0.0, 15.0, 0.0);
+                let eye = Vec3::new(
+                    orbit.sin() * cp * dist,
+                    target.y + pitch.sin() * dist * 0.72,
+                    orbit.cos() * cp * dist,
+                );
+                (eye, target)
+            }
+            CameraMode::FreeExplore => {
+                let dist = clamp(self.cam_dist, 4.0, 66.0);
+                let pitch = clamp(self.cam_pitch + 0.25, -0.10, 1.15);
+                let cp = pitch.cos();
+                let target = self.free_cam_focus;
+                let eye = Vec3::new(
+                    target.x + self.cam_yaw.sin() * cp * dist,
+                    target.y + pitch.sin() * dist,
+                    target.z + self.cam_yaw.cos() * cp * dist,
+                );
                 (eye, target)
             }
             CameraMode::OrbitalShowcase => {
                 let look = u.pos.add(Vec3::new(0.0, 1.8, 0.0));
-                let dist = 10.5;
-                let pitch = 0.26f32;
+                let dist = clamp(self.cam_dist, 4.5, 42.0);
+                let pitch = clamp(self.cam_pitch + 0.24, 0.05, 0.95);
                 let cp = pitch.cos();
                 let raw_eye = Vec3::new(
                     look.x + self.cam_yaw.sin() * cp * dist,
@@ -1277,48 +1814,48 @@ impl Engine {
                     look.z + self.cam_yaw.cos() * cp * dist,
                 );
                 let hit = self.world.raycast_camera_hit(look, raw_eye);
-                let eye = look.add(raw_eye.sub(look).scale(hit));
-                (eye, look)
+                (look.add(raw_eye.sub(look).scale(hit)), look)
             }
             CameraMode::ClosePortrait => {
                 let look = u.pos.add(Vec3::new(0.0, 1.25, 0.0));
-                let dist = 3.85;
-                let pitch = 0.14f32;
-                let cp = pitch.cos();
-                // Front-3/4 portrait angle showing horn, eyes, wings, and nearby Cocoa Puffs / Rainbow Cereal!
-                let portrait_yaw = self.cam_yaw;
-                let raw_eye = Vec3::new(
-                    look.x + portrait_yaw.sin() * cp * dist,
-                    look.y + pitch.sin() * dist + 0.35,
-                    look.z + portrait_yaw.cos() * cp * dist,
-                );
-                let hit = self.world.raycast_camera_hit(look, raw_eye);
-                let eye = look.add(raw_eye.sub(look).scale(hit));
-                (eye, look)
-            }
-            CameraMode::CinematicFollow => {
-                // Slightly raised look-ahead so Yggdrasil's golden trunk & canopy soar right above the unicorn!
-                let look = u.pos.add(Vec3::new(
-                    -self.cam_yaw.sin() * 1.6,
-                    2.30,
-                    -self.cam_yaw.cos() * 1.6,
-                ));
-                let dist = 7.4;
-                let pitch = clamp(self.cam_pitch, -0.06, 0.85);
+                let dist = clamp(self.cam_dist, 2.4, 14.0);
+                let pitch = clamp(self.cam_pitch + 0.12, -0.05, 0.75);
                 let cp = pitch.cos();
                 let raw_eye = Vec3::new(
                     look.x + self.cam_yaw.sin() * cp * dist,
-                    look.y + pitch.sin() * dist + 0.15,
+                    look.y + pitch.sin() * dist + 0.35,
                     look.z + self.cam_yaw.cos() * cp * dist,
                 );
-                // True 3D Voxel Spring-Arm Collision: never clip into cliffs or hide behind foliage cubes!
                 let hit = self.world.raycast_camera_hit(look, raw_eye);
-                let eye = look.add(raw_eye.sub(look).scale(hit));
+                (look.add(raw_eye.sub(look).scale(hit)), look)
+            }
+            CameraMode::CinematicFollow => {
+                // Scroll wheel seamlessly zooms from 2.4m macro close-up all the way to 66m archipelago exploration!
+                let dist = clamp(self.cam_dist, 2.4, 66.0);
+                let zoom_t = clamp((dist - 7.5) / 40.0, 0.0, 1.0);
+                let look = u.pos.add(Vec3::new(
+                    -self.cam_yaw.sin() * lerp(1.6, 0.0, zoom_t),
+                    lerp(2.25, 6.0, zoom_t),
+                    -self.cam_yaw.cos() * lerp(1.6, 0.0, zoom_t),
+                ));
+                let pitch = clamp(self.cam_pitch + zoom_t * 0.35, -0.06, 1.15);
+                let cp = pitch.cos();
+                let raw_eye = Vec3::new(
+                    look.x + self.cam_yaw.sin() * cp * dist,
+                    look.y + pitch.sin() * dist + lerp(0.18, 4.0, zoom_t),
+                    look.z + self.cam_yaw.cos() * cp * dist,
+                );
+                // Only spring-arm clamp at close/medium distances; high zoomed-out aerial views stay unobstructed!
+                let eye = if dist < 24.0 {
+                    let hit = self.world.raycast_camera_hit(look, raw_eye);
+                    look.add(raw_eye.sub(look).scale(hit))
+                } else {
+                    raw_eye
+                };
                 (eye, look)
             }
         };
 
-        // Keep camera safely above walkable terrain & ocean surface
         let cam_ground = self.world.query_ground_height(desired_pos.x, desired_pos.z, desired_pos.y + 3.0);
         let safe_y = desired_pos.y.max(cam_ground + 0.85).max(SEA_LEVEL + 1.1);
         let safe_pos = Vec3::new(desired_pos.x, safe_y, desired_pos.z);
@@ -1360,17 +1897,12 @@ impl Engine {
 
     fn spawn_ambient_particle(&mut self) {
         let roll = self.rng.next_f32();
-        if roll < 0.45 {
-            // Drifting golden/aurora Yggdrasil leaves descending from the World-Tree canopy!
+        if roll < 0.44 {
             let a = self.rng.range(0.0, TAU);
-            let r = self.rng.range(2.0, 19.0);
-            let col = if self.rng.chance(0.55) {
-                [0.42, 0.98, 0.80]
-            } else {
-                [1.0, 0.86, 0.34]
-            };
+            let r = self.rng.range(2.0, 21.0);
+            let col = if self.rng.chance(0.55) { [0.42, 0.98, 0.80] } else { [1.0, 0.86, 0.34] };
             let p = Particle {
-                pos: Vec3::new(a.cos() * r, self.rng.range(24.0, 40.0), a.sin() * r),
+                pos: Vec3::new(a.cos() * r, self.rng.range(26.0, 44.0), a.sin() * r),
                 vel: Vec3::new(self.rng.range(-0.6, 0.6), self.rng.range(-1.2, -0.5), self.rng.range(-0.6, 0.6)),
                 color: col,
                 emissive: 1.65,
@@ -1380,18 +1912,16 @@ impl Engine {
                 gravity: -0.05,
             };
             self.push_particle(p);
-        } else if roll < 0.78 {
-            // Forest bioluminescent fireflies / magic spores
+        } else if roll < 0.76 {
             let a = self.rng.range(0.0, TAU);
-            let r = self.rng.range(8.0, 29.0);
+            let r = self.rng.range(8.0, 36.0);
             let wx = a.cos() * r;
             let wz = a.sin() * r;
-            let wy = self.world.query_ground_height(wx, wz, 26.0) + self.rng.range(0.6, 4.2);
-            let col = rainbow_spectral(self.rng.next_f32());
+            let wy = self.world.query_ground_height(wx, wz, 28.0) + self.rng.range(0.6, 4.2);
             let p = Particle {
                 pos: Vec3::new(wx, wy, wz),
                 vel: Vec3::new(self.rng.range(-0.4, 0.4), self.rng.range(-0.15, 0.35), self.rng.range(-0.4, 0.4)),
-                color: col,
+                color: rainbow_spectral(self.rng.next_f32()),
                 emissive: 2.1,
                 size: 0.065,
                 life: self.rng.range(3.0, 6.5),
@@ -1399,21 +1929,19 @@ impl Engine {
                 gravity: 0.0,
             };
             self.push_particle(p);
-        } else {
-            // Prismatic waterfall mist particles along the eastern cascade!
-            let t = self.rng.next_f32();
-            let wx = lerp(11.0, 22.8, t) + self.rng.range(-1.0, 1.0);
-            let wz = 0.5 + (t * PI * 1.5).sin() * 1.4 + self.rng.range(-1.0, 1.0);
-            let wy = self.world.query_ground_height(wx, wz, 25.0) + self.rng.range(0.2, 1.6);
+        } else if !self.world.spring_sources.is_empty() {
+            // Shimmering geothermal & waterfall mist rising from randomized springs!
+            let idx = self.rng.range_usize(0, self.world.spring_sources.len());
+            let src = self.world.spring_sources[idx];
             let p = Particle {
-                pos: Vec3::new(wx, wy, wz),
-                vel: Vec3::new(self.rng.range(0.3, 1.2), self.rng.range(0.4, 1.4), self.rng.range(-0.4, 0.4)),
-                color: rainbow_spectral(t * 1.5 + self.time * 0.2),
-                emissive: 1.4,
+                pos: src.add(Vec3::new(self.rng.range(-1.5, 1.5), 0.4, self.rng.range(-1.5, 1.5))),
+                vel: Vec3::new(self.rng.range(-0.3, 0.3), self.rng.range(0.6, 1.7), self.rng.range(-0.3, 0.3)),
+                color: rainbow_spectral(self.time * 0.25 + idx as f32 * 0.3),
+                emissive: 1.55,
                 size: 0.11,
-                life: self.rng.range(1.2, 2.4),
-                max_life: 2.4,
-                gravity: -0.6,
+                life: self.rng.range(1.4, 2.8),
+                max_life: 2.8,
+                gravity: -0.2,
             };
             self.push_particle(p);
         }
@@ -1434,17 +1962,14 @@ impl Engine {
             p.pos.z += p.vel.z * dt;
             i += 1;
         }
-        // Maintain lush living ambient particle atmosphere
         for _ in 0..4 {
-            if self.particles.len() < 320 {
+            if self.particles.len() < 340 {
                 self.spawn_ambient_particle();
             }
         }
     }
 
     fn compute_sun_and_sky(&self) -> (Vec3, [f32; 3], [f32; 3], [f32; 3], [f32; 3], f32) {
-        // day_time in 0..1 -> sun arcs behind & around Yggdrasil (-Z north-east at golden hour!)
-        // so volumetric crepuscular god-rays pour straight through Yggdrasil's canopy onto the player!
         let angle = (self.day_time - 0.20) * TAU;
         let elev = angle.sin();
         let az = -1.25 + (self.day_time - 0.27) * 3.2;
@@ -1460,7 +1985,7 @@ impl Engine {
         let night_factor = clamp((-elev + 0.04) / 0.34, 0.0, 1.0);
 
         let sun_col = if night_factor > 0.5 {
-            [0.44, 0.66, 1.0] // Moonlit silver-azure key light
+            [0.44, 0.66, 1.0]
         } else {
             blend_rgb(
                 blend_rgb([1.0, 0.96, 0.88], [1.0, 0.54, 0.24], sunset_factor * 0.85),
@@ -1485,22 +2010,21 @@ impl Engine {
 
     pub fn pack_render_frame(&mut self) {
         let aspect = self.viewport_w / self.viewport_h.max(1.0);
-        let proj = mat4_perspective(52.0_f32.to_radians(), aspect, 0.25, 260.0);
+        let proj = mat4_perspective(52.0_f32.to_radians(), aspect, 0.25, 320.0);
         let view = mat4_look_at(self.cam_pos, self.cam_target, Vec3::new(0.0, 1.0, 0.0));
         let view_proj = mat4_mul(&proj, &view);
 
         let (sun_dir, sun_col, sky_zenith, sky_horizon, fog_col, night_factor) = self.compute_sun_and_sky();
 
-        // Tighter shadow camera around the Yggdrasil mountain & unicorn forest for crisp cast shadows!
-        let shadow_eye = sun_dir.scale(66.0).add(Vec3::new(0.0, 12.0, 0.0));
-        let shadow_view = mat4_look_at(shadow_eye, Vec3::new(0.0, 10.0, 4.0), Vec3::new(0.0, 1.0, 0.0));
-        let shadow_proj = mat4_ortho(-38.0, 38.0, -38.0, 38.0, 12.0, 130.0);
+        // Shadow camera framing the expanded Yggdrasil mountain & islets
+        let shadow_eye = sun_dir.scale(74.0).add(Vec3::new(0.0, 14.0, 0.0));
+        let shadow_view = mat4_look_at(shadow_eye, Vec3::new(0.0, 10.0, 2.0), Vec3::new(0.0, 1.0, 0.0));
+        let shadow_proj = mat4_ortho(-48.0, 48.0, -48.0, 48.0, 12.0, 150.0);
         let light_vp = mat4_mul(&shadow_proj, &shadow_view);
 
-        let sun_world = self.cam_pos.add(sun_dir.scale(160.0));
+        let sun_world = self.cam_pos.add(sun_dir.scale(180.0));
         let (sun_sx, sun_sy, sun_vis) = project_point(sun_world, &view_proj);
 
-        // Pack `globals_buf` (96 floats)
         self.globals_buf.fill(0.0);
         self.globals_buf[0..16].copy_from_slice(&view_proj);
         self.globals_buf[16..32].copy_from_slice(&light_vp);
@@ -1543,7 +2067,16 @@ impl Engine {
         self.globals_buf[91] = self.viewport_w;
         self.globals_buf[92] = self.viewport_h;
 
-        // Pack Dynamic Articulated Unicorn + Micro-Voxel Food Draw Commands!
+        // Pack live ocean splash ripple rings (MAX_RIPPLES * 4 floats)
+        self.ripples_buf.fill(0.0);
+        for (i, r) in self.ripples.iter().take(MAX_RIPPLES).enumerate() {
+            self.ripples_buf[i * 4 + 0] = r.x;
+            self.ripples_buf[i * 4 + 1] = r.z;
+            self.ripples_buf[i * 4 + 2] = r.age;
+            self.ripples_buf[i * 4 + 3] = r.strength;
+        }
+
+        // Pack Dynamic Articulated Unicorn + Food Draw Commands!
         self.draw_cmds_buf.clear();
         let draw_buf = &mut self.draw_cmds_buf;
         let push_cmd = |buf: &mut Vec<f32>, m: &Mat4, group: f32, sub_id: f32, v0: f32, v1: f32| {
@@ -1562,53 +2095,66 @@ impl Engine {
             } else {
                 0.08
             };
+            let stomp_rear = if u.stomp_timer > 0.0 {
+                -(u.stomp_timer / 0.72 * PI).sin() * 0.42
+            } else {
+                0.0
+            };
+            let dig_lean = if u.dig_timer > 0.0 {
+                (u.dig_timer / 0.72 * PI).sin() * 0.18
+            } else {
+                0.0
+            };
             let body_roll = u.gait_phase.sin() * 0.045 * stride_amp;
-            let base_y = u.pos.y + 0.78 * s + bounce;
+            let base_y = u.pos.y + 0.78 * s + bounce + stomp_rear.abs() * 0.42;
 
-            // Root transform for the unicorn's torso
-            let root = mat4_trs(u.pos.x, base_y, u.pos.z, u.pitch, u.yaw, body_roll, s, s, s);
+            let root = mat4_trs(u.pos.x, base_y, u.pos.z, u.pitch + stomp_rear + dig_lean, u.yaw, body_roll, s, s, s);
             push_cmd(draw_buf, &root, 0.0, (ui * 8) as f32, u.mesh_version as f32, 0.0);
 
-            // Articulated Neck + Head + Genetic Horn
             let graze_dip = if u.graze_timer > 0.0 {
                 (u.graze_timer * PI).sin().abs() * 0.85
+            } else if u.dig_timer > 0.0 {
+                (u.dig_timer / 0.72 * PI).sin() * 0.45
             } else {
                 0.0
             };
             let head_lift = if u.magic_timer > 0.0 || u.call_timer > 0.0 { -0.26 } else { 0.0 };
             let head_bob = (u.gait_phase * 2.0 + 0.6).sin() * 0.08 * stride_amp;
-            let head_local = mat4_trs(0.0, 0.24, 0.44, graze_dip + head_lift + head_bob, 0.0, 0.0, 1.0, 1.0, 1.0);
-            let head_m = mat4_mul(&root, &head_local);
+            let head_m = mat4_mul(&root, &mat4_trs(0.0, 0.24, 0.44, graze_dip + head_lift + head_bob, 0.0, 0.0, 1.0, 1.0, 1.0));
             push_cmd(draw_buf, &head_m, 0.0, (ui * 8 + 1) as f32, u.mesh_version as f32, 0.0);
 
-            // 4 Articulated Legs (authentic 4-beat walk / gallop phase offsets + jump tuck!)
+            // 4 Articulated Legs (with expressive front-hoof pawing animation during Hoof Dig & rear-up Stomp!)
             let leg_offsets: [(f32, f32, f32, f32); 4] = [
-                (-0.22, -0.02,  0.40, 0.0),         // Front-Left
-                ( 0.22, -0.02,  0.40, PI * 0.85),   // Front-Right
-                (-0.22, -0.02, -0.44, PI * 1.15),   // Back-Left
-                ( 0.22, -0.02, -0.44, PI * 1.95),   // Back-Right
+                (-0.22, -0.02,  0.40, 0.0),
+                ( 0.22, -0.02,  0.40, PI * 0.85),
+                (-0.22, -0.02, -0.44, PI * 1.15),
+                ( 0.22, -0.02, -0.44, PI * 1.95),
             ];
             for (li, &(lx, ly, lz, ph)) in leg_offsets.iter().enumerate() {
-                let swing = if u.grounded {
+                let swing = if u.dig_timer > 0.0 && li < 2 {
+                    // Energetic alternating front-hoof digging strike!
+                    let dig_cycle = (u.dig_timer * 18.0 + if li == 0 { 0.0 } else { PI }).sin();
+                    -0.35 + dig_cycle * 0.82
+                } else if u.stomp_timer > 0.0 && li < 2 {
+                    -(u.stomp_timer / 0.72 * PI).sin() * 1.15
+                } else if u.grounded {
                     (u.gait_phase + ph).sin() * 0.62 * stride_amp
+                } else if li < 2 {
+                    -0.58
                 } else {
-                    if li < 2 { -0.58 } else { 0.52 }
+                    0.52
                 };
-                let leg_local = mat4_trs(lx, ly, lz, swing, 0.0, 0.0, 1.0, 1.0, 1.0);
-                let leg_m = mat4_mul(&root, &leg_local);
+                let leg_m = mat4_mul(&root, &mat4_trs(lx, ly, lz, swing, 0.0, 0.0, 1.0, 1.0, 1.0));
                 push_cmd(draw_buf, &leg_m, 0.0, (ui * 8 + 2) as f32, u.mesh_version as f32, 0.0);
             }
 
-            // Flowing Articulated Tail
             let tail_sway_y = (self.time * 2.6 + u.gait_phase).sin() * (0.14 + 0.16 * stride_amp);
             let tail_lift_x = 0.20 + stride_amp * 0.36;
-            let tail_local = mat4_trs(0.0, 0.18, -0.60, tail_lift_x, tail_sway_y, 0.0, 1.0, 1.0, 1.0);
-            let tail_m = mat4_mul(&root, &tail_local);
+            let tail_m = mat4_mul(&root, &mat4_trs(0.0, 0.18, -0.60, tail_lift_x, tail_sway_y, 0.0, 1.0, 1.0, 1.0));
             push_cmd(draw_buf, &tail_m, 0.0, (ui * 8 + 3) as f32, u.mesh_version as f32, 0.0);
 
-            // Articulated Genetic Wings (Left + Right) when present!
             if u.pheno.wings != WingAllele::None {
-                let flap = if !u.grounded {
+                let flap = if !u.grounded || u.stomp_timer > 0.0 {
                     u.wing_flap_phase.sin() * 0.72 + 0.25
                 } else {
                     u.wing_flap_phase.sin() * (0.08 + 0.22 * stride_amp) + 0.12
@@ -1620,11 +2166,8 @@ impl Engine {
             }
         }
 
-        // Pack all visible Micro-Voxel Food items (Cocoa Puffs, Rainbow Cereal rings, etc.)
         for f in &self.foods {
-            if f.eaten_timer > 0.0 {
-                continue;
-            }
+            if f.eaten_timer > 0.0 { continue; }
             let bob = (self.time * 2.2 + f.bob_phase).sin() * 0.05;
             let spin = if f.kind == DietKind::RainbowCereal || f.kind == DietKind::YggdrasilApple {
                 f.yaw + self.time * 0.65
@@ -1642,11 +2185,14 @@ impl Engine {
             push_cmd(draw_buf, &m, 1.0, sub_id, 0.0, 0.0);
         }
 
-        // Pack top 16 closest Dynamic Point Lights (Player horn + nearby herd horns + Yggdrasil + mushrooms!)
-        let mut cand: Vec<(f32, [f32; 8])> = Vec::with_capacity(48);
-        let focus = self.unicorns[self.active_idx].pos;
+        // Top 16 closest Dynamic Point Lights
+        let mut cand: Vec<(f32, [f32; 8])> = Vec::with_capacity(64);
+        let focus = if self.camera_mode == CameraMode::FreeExplore {
+            self.free_cam_focus
+        } else {
+            self.unicorns[self.active_idx].pos
+        };
 
-        // Unicorn Horn Point Lights!
         for (i, u) in self.unicorns.iter().enumerate() {
             let horn_pos = u.pos.add(Vec3::new(u.yaw.sin() * 0.9, 1.95 * u.scale(), u.yaw.cos() * 0.9));
             let boost: f32 = if u.magic_timer > 0.0 { 2.4 } else if i == self.active_idx { 1.45 } else { 1.0 };
@@ -1667,13 +2213,9 @@ impl Engine {
             ));
         }
 
-        // World landmark point lights (Yggdrasil Heart, Sap Veins, Crystals, Shrooms, Cereal Bowls, Cocoa Grove)
         for l in &self.world.lights {
             let d = l.pos.sub(focus).len();
-            cand.push((
-                d,
-                [l.pos.x, l.pos.y, l.pos.z, l.radius, l.color[0], l.color[1], l.color[2], l.intensity],
-            ));
+            cand.push((d, [l.pos.x, l.pos.y, l.pos.z, l.radius, l.color[0], l.color[1], l.color[2], l.intensity]));
         }
         cand.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         self.light_count = cand.len().min(16);
@@ -1682,18 +2224,14 @@ impl Engine {
             self.lights_buf[i * 8..(i + 1) * 8].copy_from_slice(&arr);
         }
 
-        // Pack Instanced Micro-Voxel Particles (8 floats/particle: x,y,z,size,r,g,b,emissive)
+        // Pack Instanced Micro-Voxel Particles
         self.particles_buf.clear();
         for p in &self.particles {
             let fade = clamp(p.life / p.max_life.max(0.01), 0.0, 1.0);
             self.particles_buf.extend_from_slice(&[
-                p.pos.x,
-                p.pos.y,
-                p.pos.z,
+                p.pos.x, p.pos.y, p.pos.z,
                 p.size * (0.4 + 0.6 * fade),
-                p.color[0],
-                p.color[1],
-                p.color[2],
+                p.color[0], p.color[1], p.color[2],
                 p.emissive * fade,
             ]);
         }
@@ -1707,13 +2245,10 @@ impl Engine {
         let u = &self.unicorns[self.active_idx];
         let biome = self.world.biome_at(u.pos.x, u.pos.y, u.pos.z);
 
-        // Find nearest partner for breeding indicator & nearest food hint
         let mut nearest_partner = String::new();
         let mut partner_dist = 999.0f32;
         for (i, o) in self.unicorns.iter().enumerate() {
-            if i == self.active_idx || !o.is_adult() {
-                continue;
-            }
+            if i == self.active_idx || !o.is_adult() { continue; }
             let d = o.pos.sub(u.pos).len();
             if d < partner_dist {
                 partner_dist = d;
@@ -1724,9 +2259,7 @@ impl Engine {
         let mut nearest_food = String::new();
         let mut food_dist = 999.0f32;
         for f in &self.foods {
-            if f.eaten_timer > 0.0 {
-                continue;
-            }
+            if f.eaten_timer > 0.0 { continue; }
             let d = f.pos.sub(u.pos).len();
             if d < food_dist {
                 food_dist = d;
@@ -1736,9 +2269,7 @@ impl Engine {
 
         let mut herd_items = String::new();
         for (i, h) in self.unicorns.iter().enumerate() {
-            if i > 0 {
-                herd_items.push(',');
-            }
+            if i > 0 { herd_items.push(','); }
             let parents = match (&h.genome.parent_a, &h.genome.parent_b) {
                 (Some(a), Some(b)) => format!("{} × {}", a, b),
                 _ => "Gen-1 Yggdrasil Founder".to_string(),
@@ -1751,36 +2282,16 @@ impl Engine {
 \"genotype\":\"{}\",\"parents\":\"{}\",\"mutation\":\"{}\",\"aiState\":\"{}\",\
 \"speed\":{:.2},\"jump\":{:.2},\"staminaMult\":{:.2},\"magicPow\":{:.2},\
 \"shares\":[{:.2},{:.2},{:.2},{:.2},{:.2}],\"buffs\":\"{}\"}}",
-                i,
-                h.id,
-                Self::escape_json(&h.name),
-                h.genome.generation,
-                h.is_adult(),
-                h.maturity(),
-                h.pheno.coat_hex,
-                h.pheno.horn_hex,
-                h.genome.coat[0].label(),
-                h.genome.coat[1].label(),
-                h.pheno.pattern.label(),
-                h.pheno.sheen.label(),
-                h.pheno.horn.label(),
-                h.pheno.mane.label(),
-                h.pheno.wings.label(),
-                h.pheno.favorite_diet.label(),
-                h.diet.dominant_diet().label(),
+                i, h.id, Self::escape_json(&h.name), h.genome.generation, h.is_adult(), h.maturity(),
+                h.pheno.coat_hex, h.pheno.horn_hex,
+                h.genome.coat[0].label(), h.genome.coat[1].label(),
+                h.pheno.pattern.label(), h.pheno.sheen.label(),
+                h.pheno.horn.label(), h.pheno.mane.label(), h.pheno.wings.label(),
+                h.pheno.favorite_diet.label(), h.diet.dominant_diet().label(),
                 Self::escape_json(&h.genome.genotype_summary()),
-                Self::escape_json(&parents),
-                Self::escape_json(mutation),
-                Self::escape_json(h.ai_state),
-                h.pheno.speed_mult,
-                h.pheno.jump_mult,
-                h.pheno.stamina_mult,
-                h.pheno.magic_power,
-                h.diet.shares[0],
-                h.diet.shares[1],
-                h.diet.shares[2],
-                h.diet.shares[3],
-                h.diet.shares[4],
+                Self::escape_json(&parents), Self::escape_json(mutation), Self::escape_json(h.ai_state),
+                h.pheno.speed_mult, h.pheno.jump_mult, h.pheno.stamina_mult, h.pheno.magic_power,
+                h.diet.shares[0], h.diet.shares[1], h.diet.shares[2], h.diet.shares[3], h.diet.shares[4],
                 Self::escape_json(&h.diet.active_buff_label()),
             ));
         }
@@ -1788,45 +2299,27 @@ impl Engine {
         self.hud_json.clear();
         self.hud_json.push_str(&format!(
             "{{\"activeIdx\":{},\"herdCount\":{},\"totalBred\":{},\"biome\":\"{}\",\"altitude\":{:.1},\
+\"worldSeed\":{},\"worldTheme\":\"{}\",\"dugVoxels\":{},\"transforms\":{},\"zoomDist\":{:.1},\
 \"lighting\":\"{}\",\"camera\":\"{}\",\"dayTime\":{:.2},\
 \"energy\":{:.0},\"stamina\":{:.0},\"magic\":{:.0},\"bond\":{:.0},\
 \"speed\":{:.1},\"cocoaBuff\":{:.1},\"rainbowBuff\":{:.1},\"yggBuff\":{:.1},\"waveBuff\":{:.1},\"harmony\":{},\
 \"surgeActive\":{},\"surgeRadius\":{:.1},\"waveCooldown\":{:.0},\"wavesSeen\":{},\
 \"nearestFood\":\"{}\",\"foodDist\":{:.1},\"nearestPartner\":\"{}\",\"partnerDist\":{:.1},\
 \"banner\":\"{}\",\"bannerTimer\":{:.1},\
-\"worldVerts\":{},\"worldTris\":{},\"particleCount\":{},\
+\"worldVerts\":{},\"worldTris\":{},\"particleCount\":{},\"rippleCount\":{},\
 \"herd\":[{}]}}",
-            self.active_idx,
-            self.unicorns.len(),
-            self.total_bred,
-            biome.label(),
-            u.pos.y,
-            self.lighting_preset.label(),
-            self.camera_mode.label(),
-            self.day_time,
-            u.energy,
-            u.stamina,
-            u.magic,
-            u.bond,
-            u.speed_smooth,
-            u.diet.cocoa_zoomies_timer,
-            u.diet.rainbow_rush_timer,
-            u.diet.yggdrasil_radiance_timer,
-            u.diet.wave_stride_timer,
-            u.diet.harmony_bonus,
-            self.surge_active,
-            self.surge_radius,
-            self.wave_cooldown.max(0.0),
-            self.total_waves_seen,
-            Self::escape_json(&nearest_food),
-            food_dist,
-            Self::escape_json(&nearest_partner),
-            partner_dist,
-            Self::escape_json(&self.status_banner),
-            self.status_banner_timer,
-            self.world_mesh.vertices.len(),
-            self.world_mesh.indices.len() / 3,
-            self.particles.len(),
+            self.active_idx, self.unicorns.len(), self.total_bred, biome.label(), u.pos.y,
+            self.world_seed, Self::escape_json(self.world.theme.label()),
+            self.total_dug_voxels, self.total_transforms, self.cam_dist,
+            self.lighting_preset.label(), self.camera_mode.label(), self.day_time,
+            u.energy, u.stamina, u.magic, u.bond, u.speed_smooth,
+            u.diet.cocoa_zoomies_timer, u.diet.rainbow_rush_timer, u.diet.yggdrasil_radiance_timer,
+            u.diet.wave_stride_timer, u.diet.harmony_bonus,
+            self.surge_active, self.surge_radius, self.wave_cooldown.max(0.0), self.total_waves_seen,
+            Self::escape_json(&nearest_food), food_dist,
+            Self::escape_json(&nearest_partner), partner_dist,
+            Self::escape_json(&self.status_banner), self.status_banner_timer,
+            self.world_verts_total, self.world_tris_total, self.particles.len(), self.ripples.len(),
             herd_items,
         ));
     }

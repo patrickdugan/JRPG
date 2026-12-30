@@ -217,7 +217,7 @@ pub fn populate_world_foods(world: &VoxelWorld, rng: &mut Rng) -> Vec<FoodItem> 
         }
     }
     // Plus welcoming starter Cocoa Puffs right in the opening clearing to the left of Aurelia!
-    for (x, z) in [(-2.6, 22.8), (-4.4, 21.4), (-1.9, 25.0), (-7.2, 19.5)] {
+    for (x, z) in [(-2.6, 24.4), (-4.5, 23.0), (-1.9, 26.6), (-7.2, 21.2)] {
         push_food(DietKind::CocoaPuffs, x, z, rng);
     }
 
@@ -230,8 +230,15 @@ pub fn populate_world_foods(world: &VoxelWorld, rng: &mut Rng) -> Vec<FoodItem> 
         }
     }
     // Welcoming starter Rainbow Cereal rings right in the opening clearing to the right of Aurelia!
-    for (x, z) in [(2.5, 22.8), (4.3, 21.6), (1.8, 25.2), (7.5, 20.0)] {
+    for (x, z) in [(2.5, 24.4), (4.4, 23.1), (1.8, 26.8), (7.5, 21.4)] {
         push_food(DietKind::RainbowCereal, x, z, rng);
+    }
+
+    // 2b. Bonus rare foods out on the outer Satellite Sea-Stack Islets!
+    for (idx, isl) in world.islet_centers.iter().enumerate() {
+        let kind = if idx % 2 == 0 { DietKind::RainbowCereal } else { DietKind::CocoaPuffs };
+        push_food(kind, isl.x + 1.4, isl.z + 1.0, rng);
+        push_food(DietKind::YggdrasilApple, isl.x - 1.2, isl.z - 1.2, rng);
     }
 
     // 3. Starlight Moss clearings across the middle mountain magic forest

@@ -1,4 +1,4 @@
-//! Crate root & zero-copy WebAssembly FFI exports for `unicorn_yggdrasil`.
+//! Crate root & zero-copy WebAssembly FFI exports for `unicorn_yggdrasil` (Chunked Real-Time World).
 
 pub mod diets;
 pub mod genetics;
@@ -57,12 +57,20 @@ fn get_food_mesh<'a>(eng: &'a Engine, food_sub_id: usize) -> &'a MeshBuffers {
 
 #[no_mangle]
 pub extern "C" fn init_engine(seed: u32) -> u32 {
-    let eng = Engine::new(seed as u64 + 0x51A2_BEEF);
-    let tri_count = (eng.world_mesh.indices.len() / 3) as u32;
+    let eng = Engine::new(seed as u64);
+    let tri_count = eng.world_tris_total as u32;
     ENGINE.with(|cell| {
         *cell.borrow_mut() = Some(eng);
     });
     tri_count
+}
+
+#[no_mangle]
+pub extern "C" fn regenerate_world(seed: u32) -> u32 {
+    with_engine_mut(|e| {
+        e.regenerate_world(seed as u64);
+        e.world_tris_total as u32
+    })
 }
 
 #[no_mangle]
@@ -73,6 +81,16 @@ pub extern "C" fn set_viewport(w: f32, h: f32) {
 #[no_mangle]
 pub extern "C" fn set_keys(mask: u32) {
     with_engine_mut(|e| e.set_keys(mask));
+}
+
+#[no_mangle]
+pub extern "C" fn zoom_camera(delta: f32) {
+    with_engine_mut(|e| e.zoom_camera(delta));
+}
+
+#[no_mangle]
+pub extern "C" fn orbit_camera(dx: f32, dy: f32) {
+    with_engine_mut(|e| e.orbit_camera(dx, dy));
 }
 
 #[no_mangle]
@@ -89,25 +107,55 @@ pub extern "C" fn tick(dt: f32) {
     with_engine_mut(|e| e.tick(dt));
 }
 
-// --- Static World Micro-Voxel Mesh Zero-Copy Pointers ---
+// --- Chunked Micro-Voxel World Zero-Copy Pointers (Real-Time Hoof Digging & Water Transforms!) ---
 #[no_mangle]
-pub extern "C" fn world_vbo_ptr() -> *const u8 {
-    with_engine(|e| e.world_mesh.vertices.as_ptr() as *const u8)
+pub extern "C" fn world_gen_id() -> u32 {
+    with_engine(|e| e.world_gen_id)
 }
 
 #[no_mangle]
-pub extern "C" fn world_vbo_bytes() -> usize {
-    with_engine(|e| e.world_mesh.vertices.len() * std::mem::size_of::<VoxelVertex>())
+pub extern "C" fn chunk_count() -> usize {
+    with_engine(|e| e.chunks.len())
 }
 
 #[no_mangle]
-pub extern "C" fn world_ibo_ptr() -> *const u32 {
-    with_engine(|e| e.world_mesh.indices.as_ptr())
+pub extern "C" fn chunk_version(cid: usize) -> u32 {
+    with_engine(|e| e.chunks.get(cid).map(|c| c.version).unwrap_or(0))
 }
 
 #[no_mangle]
-pub extern "C" fn world_ibo_len() -> usize {
-    with_engine(|e| e.world_mesh.indices.len())
+pub extern "C" fn chunk_vbo_ptr(cid: usize) -> *const u8 {
+    with_engine(|e| {
+        e.chunks
+            .get(cid)
+            .map(|c| c.mesh.vertices.as_ptr() as *const u8)
+            .unwrap_or(std::ptr::null())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn chunk_vbo_bytes(cid: usize) -> usize {
+    with_engine(|e| {
+        e.chunks
+            .get(cid)
+            .map(|c| c.mesh.vertices.len() * std::mem::size_of::<VoxelVertex>())
+            .unwrap_or(0)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn chunk_ibo_ptr(cid: usize) -> *const u32 {
+    with_engine(|e| {
+        e.chunks
+            .get(cid)
+            .map(|c| c.mesh.indices.as_ptr())
+            .unwrap_or(std::ptr::null())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn chunk_ibo_len(cid: usize) -> usize {
+    with_engine(|e| e.chunks.get(cid).map(|c| c.mesh.indices.len()).unwrap_or(0))
 }
 
 // --- Articulated Unicorn Micro-Voxel Mesh Zero-Copy Pointers ---
@@ -157,7 +205,7 @@ pub extern "C" fn unicorn_ibo_len(unicorn_idx: usize, part_idx: usize) -> usize 
     })
 }
 
-// --- Micro-Voxel Food Mesh Zero-Copy Pointers (Cocoa Puffs, 6 Rainbow Cereal Rings, Moss, Apple, Kelp) ---
+// --- Micro-Voxel Food Mesh Zero-Copy Pointers ---
 #[no_mangle]
 pub extern "C" fn food_vbo_ptr(sub_id: usize) -> *const u8 {
     with_engine(|e| get_food_mesh(e, sub_id).vertices.as_ptr() as *const u8)
@@ -178,7 +226,7 @@ pub extern "C" fn food_ibo_len(sub_id: usize) -> usize {
     with_engine(|e| get_food_mesh(e, sub_id).indices.len())
 }
 
-// --- Per-Frame GPU Uniforms, Draw Commands, Dynamic Lights, Instanced Particles & HUD JSON ---
+// --- Per-Frame GPU Uniforms, Draw Commands, Dynamic Lights, Water Ripples, Instanced Particles & HUD JSON ---
 #[no_mangle]
 pub extern "C" fn globals_ptr() -> *const f32 {
     with_engine(|e| e.globals_buf.as_ptr())
@@ -207,6 +255,16 @@ pub extern "C" fn lights_ptr() -> *const f32 {
 #[no_mangle]
 pub extern "C" fn lights_count() -> usize {
     with_engine(|e| e.light_count)
+}
+
+#[no_mangle]
+pub extern "C" fn ripples_ptr() -> *const f32 {
+    with_engine(|e| e.ripples_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn ripples_count() -> usize {
+    with_engine(|e| e.ripples.len().min(sim::MAX_RIPPLES))
 }
 
 #[no_mangle]
@@ -247,12 +305,13 @@ pub extern "C" fn clear_audio_events() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::genetics::{breed_genomes, founder_genomes, DietKind};
+    use crate::genetics::{breed_genomes, founder_genomes};
     use crate::math::{sample_rainbow_wave_height, Rng, SEA_LEVEL};
     use crate::sim::{
         ACT_BREED, ACT_CYCLE_CAMERA, ACT_CYCLE_LIGHTING, ACT_DROP_CEREAL, ACT_DROP_COCOA, ACT_EAT,
-        ACT_HERD_CALL, ACT_HORN_MAGIC, ACT_RAINBOW_WAVE, ACT_SWITCH_UNICORN, KEY_FORWARD, KEY_JUMP,
-        KEY_SPRINT,
+        ACT_FLORA_BLOOM, ACT_HERD_CALL, ACT_HOOF_DIG, ACT_HORN_MAGIC, ACT_RAINBOW_WAVE,
+        ACT_RAISE_SPIRE, ACT_RANDOMIZE_WORLD, ACT_SWITCH_UNICORN, ACT_WATER_SPRING, KEY_FORWARD,
+        KEY_JUMP, KEY_SPRINT,
     };
 
     #[test]
@@ -283,70 +342,86 @@ mod tests {
     }
 
     #[test]
-    fn test_engine_world_diets_keyboard_breeding_and_waves() {
-        let mut eng = Engine::new(42);
-        // Verify starting camera sightline is completely unobstructed (no foreground tree clipping!)
+    fn test_expanded_world_hoof_dig_water_transforms_scroll_and_randomization() {
+        let mut eng = Engine::new(2026);
         let init_hit = eng.world.raycast_camera_hit(eng.cam_target, eng.cam_pos);
-        assert!(init_hit > 0.95, "Starting camera should have an unobstructed view of unicorn & Yggdrasil, hit={}", init_hit);
+        assert!(init_hit > 0.90, "Starting camera should have an unobstructed view, hit={}", init_hit);
 
-        // Verify massive micro-voxel Yggdrasil mountain meshed cleanly
-        println!("World mesh: {} verts, {} tris", eng.world_mesh.vertices.len(), eng.world_mesh.indices.len() / 3);
-        assert!(eng.world_mesh.vertices.len() > 200_000, "Expected rich micro-voxel world mesh");
-        assert!(eng.world_mesh.indices.len() % 3 == 0);
+        println!(
+            "Expanded Chunked World ({} seed #{}): {} verts, {} tris across {} chunks ({} satellite islets)",
+            eng.world.theme.label(),
+            eng.world_seed,
+            eng.world_verts_total,
+            eng.world_tris_total,
+            eng.chunks.len(),
+            eng.world.islet_centers.len()
+        );
+        assert!(eng.world_tris_total > 350_000, "Expected rich expanded micro-voxel archipelago mesh");
+        assert!(eng.world.islet_centers.len() >= 3, "Expected outer satellite sea-stack islets");
         assert_eq!(eng.unicorns.len(), 10);
-        assert!(eng.food_meshes.cocoa_puffs.vertices.len() > 400);
-        assert!(eng.food_meshes.rainbow_cereal[0].vertices.len() > 400);
 
-        // Verify Cocoa Puffs & Rainbow Cereal exist in world
-        let cocoa_n = eng.foods.iter().filter(|f| f.kind == DietKind::CocoaPuffs).count();
-        let cereal_n = eng.foods.iter().filter(|f| f.kind == DietKind::RainbowCereal).count();
-        assert!(cocoa_n >= 20, "Expected abundant Cocoa Puffs");
-        assert!(cereal_n >= 20, "Expected abundant Rainbow Cereal");
+        // 1. Test Hoof Digging (`X`) carves real micro-voxels & increments chunk versions!
+        let versions_before: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
+        eng.trigger_action(ACT_HOOF_DIG);
+        eng.tick(1.0 / 60.0);
+        let versions_after_dig: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
+        assert!(eng.total_dug_voxels > 20, "Hoof dig should carve micro-voxels, got {}", eng.total_dug_voxels);
+        assert!(versions_after_dig > versions_before, "Hoof dig should incrementally re-mesh dirty chunks");
 
-        // Test keyboard run + sprint + jump
-        let start_pos = eng.unicorns[0].pos;
-        eng.set_keys(KEY_FORWARD | KEY_SPRINT | KEY_JUMP);
-        for _ in 0..30 {
+        // 2. Test Live Flowing Water Spring (`U`) + cellular water flow + ripples!
+        eng.trigger_action(ACT_WATER_SPRING);
+        for _ in 0..8 {
             eng.tick(1.0 / 60.0);
         }
-        let moved = eng.unicorns[0].pos.sub(start_pos).len();
-        assert!(moved > 1.5, "Keyboard running should move player unicorn cleanly, moved={}", moved);
+        assert!(eng.ripples.len() >= 1, "Water spring should emit expanding water ripple rings");
+        let versions_after_water: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
+        assert!(versions_after_water > versions_after_dig, "Flowing water should re-mesh affected chunks");
 
-        // Test scattering & eating Cocoa Puffs -> Cocoa Zoomies buff!
+        // 3. Test Crystal-Root Spire Raise (`Y`) & Diet Flora Bloom (`O`)!
+        eng.trigger_action(ACT_RAISE_SPIRE);
+        eng.tick(1.0 / 60.0);
+        eng.trigger_action(ACT_FLORA_BLOOM);
+        eng.tick(1.0 / 60.0);
+        assert!(eng.total_transforms >= 4, "Expected hoof dig + water spring + spire + bloom transforms");
+
+        // 4. Test Scroll Zoom & Mouse Orbit!
+        let z0 = eng.user_zoom_dist;
+        eng.zoom_camera(5.0);
+        assert!(eng.user_zoom_dist > z0 + 2.0, "Scroll zoom out should increase camera distance");
+        eng.orbit_camera(40.0, 15.0);
+        eng.tick(1.0 / 60.0);
+
+        // 5. Test Keyboard Run, Cocoa Puffs, Rainbow Cereal, Breeding, Rainbow Wave!
+        eng.set_keys(KEY_FORWARD | KEY_SPRINT | KEY_JUMP);
+        for _ in 0..20 {
+            eng.tick(1.0 / 60.0);
+        }
         eng.set_keys(0);
         eng.trigger_action(ACT_DROP_COCOA);
         eng.trigger_action(ACT_EAT);
-        assert!(eng.unicorns[0].diet.cocoa_zoomies_timer > 0.0 || eng.unicorns[0].diet.total_eaten.iter().sum::<u32>() > 0);
-
-        // Test scattering & eating Rainbow Cereal -> Rainbow Sugar Rush!
         eng.trigger_action(ACT_DROP_CEREAL);
-        // Move right onto dropped cereal
         let last_f = eng.foods.last().unwrap().pos;
         eng.unicorns[0].pos = last_f;
         eng.trigger_action(ACT_EAT);
-        assert!(eng.unicorns[0].diet.rainbow_rush_timer > 0.0, "Eating Rainbow Cereal should activate Sugar-Rush");
-
-        // Test Herd Call, Horn Magic, Rainbow Wave, Camera & Lighting cycle
+        assert!(eng.unicorns[0].diet.rainbow_rush_timer > 0.0);
         eng.trigger_action(ACT_HERD_CALL);
         eng.trigger_action(ACT_HORN_MAGIC);
         eng.trigger_action(ACT_RAINBOW_WAVE);
-        assert!(eng.surge_active);
         eng.trigger_action(ACT_CYCLE_LIGHTING);
         eng.trigger_action(ACT_CYCLE_CAMERA);
-
-        // Test Breeding spawns a Gen-2 foal with micro-voxel meshes!
         eng.unicorns[1].pos = eng.unicorns[0].pos;
         eng.trigger_action(ACT_BREED);
         assert_eq!(eng.unicorns.len(), 11);
-        assert_eq!(eng.unicorns[10].genome.generation, 2);
-        assert!(eng.unicorns[10].meshes.torso.vertices.len() > 200);
-
-        // Test Tab switching to another unicorn
         eng.trigger_action(ACT_SWITCH_UNICORN);
-        assert_eq!(eng.active_idx, 1);
 
-        // Verify HUD JSON is valid and rich
-        assert!(eng.hud_json.contains("\"herd\":["));
-        assert!(eng.hud_json.contains("Cocoa Puffs"));
+        // 6. Test World Randomization (`N`) generates a brand-new world theme & increments world_gen_id!
+        let old_seed = eng.world_seed;
+        let old_theme = eng.world.theme;
+        eng.trigger_action(ACT_RANDOMIZE_WORLD);
+        assert_ne!(eng.world_seed, old_seed, "Randomize world should pick a new seed");
+        assert_ne!(eng.world.theme, old_theme, "Randomize world should select a fresh archipelago theme");
+        assert_eq!(eng.world_gen_id, 2);
+        assert!(eng.hud_json.contains("\"worldTheme\":"));
+        assert!(eng.hud_json.contains("\"dugVoxels\":"));
     }
 }

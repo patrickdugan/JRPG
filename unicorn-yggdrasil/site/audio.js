@@ -87,6 +87,10 @@ export class Soundscape {
       case 7: this._playBreedFanfare(); break;
       case 8: this._playRainbowWaveSurge(); break;
       case 9: this._playHoof(); break;
+      case 10: this._playHoofDig(); break;
+      case 11: this._playWaterSplash(); break;
+      case 12: this._playSpireRaise(); break;
+      case 13: this._playNewWorldArp(); break;
     }
   }
 
@@ -178,5 +182,31 @@ export class Soundscape {
 
   _playHoof() {
     this._noiseBurst(0.035, 380 + Math.random() * 140, 0.035, 0.0);
+  }
+
+  _playHoofDig() {
+    this._noiseBurst(0.11, 520, 0.14, 0.0);
+    this._noiseBurst(0.13, 340, 0.13, 0.08);
+    this._tone(125, 0.18, 'triangle', 0.08, 0.0, 72);
+  }
+
+  _playWaterSplash() {
+    this._noiseBurst(0.22, 1350, 0.11, 0.0);
+    this._noiseBurst(0.28, 860, 0.09, 0.06);
+    this._tone(580, 0.20, 'sine', 0.04, 0.02, 920);
+    this._tone(740, 0.24, 'sine', 0.035, 0.08, 1180);
+  }
+
+  _playSpireRaise() {
+    this._noiseBurst(0.24, 240, 0.12, 0.0);
+    [220, 329.63, 440, 659.25].forEach((f, i) => {
+      this._tone(f, 0.42, 'triangle', 0.055, i * 0.055, f * 1.06);
+    });
+  }
+
+  _playNewWorldArp() {
+    [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this._tone(f, 0.55, 'sine', 0.05, i * 0.05);
+    });
   }
 }

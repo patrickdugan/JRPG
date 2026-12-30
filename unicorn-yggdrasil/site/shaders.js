@@ -340,11 +340,13 @@ void main() {
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Micro-voxel cell coordinate (0.20m for world terrain/Yggdrasil, 0.056m for unicorns/foods!)
-  bool isEntity = vFlags > 0.5;
+  // Micro-voxel cell coordinate (0.22m for expanded 448x224x448 world, 0.056m for unicorns/foods!)
+  int flagBits = int(floor(vFlags + 0.5));
+  bool isEntity = (flagBits & 1) != 0;
+  bool isFlowWater = (flagBits & 2) != 0;
   vec3 cellPos = isEntity
     ? (vLocalPos / 0.056)
-    : ((vWorldPos + vec3(38.4, 0.0, 38.4)) / 0.20);
+    : ((vWorldPos + vec3(49.28, 0.0, 49.28)) / 0.22);
 
   vec3 cellId = floor(cellPos - N * 0.02);
   vec3 f = fract(cellPos);
@@ -360,6 +362,18 @@ void main() {
   // Individual micro-voxel organic micro-grain variation (preserves crisp micro-voxel richness across greedy quads!)
   float grain = (hash31(cellId) - 0.5) * (isEntity ? 0.045 : 0.105);
   vec3 albedo = clamp(vColor * (1.0 + grain), 0.0, 1.0);
+  float dynEmissive = vEmissive;
+
+  // Animated sparkling flow streaks & concentric ripples on live carved SpringWater & WaterfallFoam!
+  if (isFlowWater) {
+    float flowWave = sin(vWorldPos.y * 4.8 + uTime * 7.2 + sin(vWorldPos.x * 2.2 + vWorldPos.z * 2.2) * 1.5);
+    float poolRip = sin(length(vWorldPos.xz) * 3.4 - uTime * 4.8 + sin(vWorldPos.x * 1.8) * 1.2);
+    float foamStreak = smoothstep(0.45, 0.95, 0.5 + 0.5 * mix(flowWave, poolRip, an.y));
+    vec3 prismFlow = spectral(vWorldPos.y * 0.14 + (vWorldPos.x + vWorldPos.z) * 0.06 - uTime * 0.35);
+    albedo = mix(albedo, mix(vec3(0.92, 0.99, 1.0), prismFlow, 0.45), foamStreak * 0.65);
+    dynEmissive += foamStreak * 0.85;
+    N = normalize(N + vec3(flowWave * 0.08, 0.0, poolRip * 0.08));
+  }
 
   // Iridescent / Rainbow-tinted materials (Rainbow Sand, Prism Coral, Aurora Leaves, Rainbow Cereal, Prismatic Unicorns!)
   if (vRainbow > 0.01) {
@@ -445,8 +459,8 @@ void main() {
     baseCol = mix(baseCol, baseCol * vec3(0.55, 0.92, 1.05), subDepth * 0.45);
   }
 
-  // HDR Emissive self-glow (Unicorn horns, Yggdrasil Golden Sap, Shrooms, Crystals, Rainbow Cereal!)
-  vec3 emissive = baseCol * vEmissive * 1.35;
+  // HDR Emissive self-glow (Unicorn horns, Yggdrasil Golden Sap, Shrooms, Crystals, Rainbow Cereal, Live Springs!)
+  vec3 emissive = baseCol * dynEmissive * 1.35;
 
   vec3 color = direct + ambient + localLights + emissive;
 
@@ -533,6 +547,8 @@ uniform float uTime;
 uniform float uNight;
 uniform float uSurgeStrength;
 uniform float uSurgeRadius;
+uniform int uRippleCount;
+uniform vec4 uRipples[12];
 
 vec3 rainbow(float t) {
   return clamp(0.50 + 0.50 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))), 0.0, 1.0);
@@ -542,11 +558,30 @@ void main() {
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Layered animated micro-capillary ripples for photorealistic water sparkle!
+  // Layered animated micro-capillary ripples + live unicorn splash rings!
   float r1 = sin(vWorldPos.x * 1.45 + vWorldPos.z * 0.92 + uTime * 2.8) * 0.045;
   float r2 = cos(vWorldPos.x * 0.88 - vWorldPos.z * 1.72 + uTime * 3.4) * 0.040;
   float r3 = sin((vWorldPos.x + vWorldPos.z) * 2.9 - uTime * 4.1) * 0.022;
-  vec3 N = normalize(vNormal + vec3(r1 + r3, 0.0, r2 - r3));
+
+  float splashFoam = 0.0;
+  vec2 splashGrad = vec2(0.0);
+  for (int i = 0; i < 12; i++) {
+    if (i >= uRippleCount) break;
+    vec4 rp = uRipples[i];
+    vec2 diff = vWorldPos.xz - rp.xy;
+    float d = length(diff);
+    float ringR = rp.z * 5.2;
+    float band = exp(-pow((d - ringR) * 0.72, 2.0));
+    float fade = exp(-rp.z * 0.85) * rp.w;
+    float osc = sin((d - ringR) * 4.4);
+    float amp = band * fade;
+    splashFoam += amp * (0.55 + 0.45 * osc);
+    if (d > 0.05) {
+      splashGrad += (diff / d) * (osc * amp * 0.22);
+    }
+  }
+
+  vec3 N = normalize(vNormal + vec3(r1 + r3 + splashGrad.x, 0.0, r2 - r3 + splashGrad.y));
 
   float NdotV = max(dot(N, V), 0.02);
   float fresnel = pow(1.0 - NdotV, 4.2);
@@ -578,13 +613,13 @@ void main() {
   float foamNoise = 0.5 + 0.5 * sin(vWorldPos.x * 1.9 + sin(vWorldPos.z * 1.6 + uTime * 2.2) * 2.4);
   float coastalFoam = smoothstep(37.5, 29.0, distFromCenter) * smoothstep(0.38, 0.82, foamNoise + sin(distFromCenter * 1.4 - uTime * 3.0) * 0.35);
   float crestFoam = smoothstep(0.45, 1.05, vSurgeMask) * (0.55 + 0.45 * foamNoise);
-  float foam = clamp(coastalFoam * 0.85 + crestFoam * 1.15, 0.0, 1.0);
-  vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), prismBand * 1.55, 0.42 + vSurgeMask * 0.45);
+  float foam = clamp(coastalFoam * 0.85 + crestFoam * 1.15 + splashFoam * 0.95, 0.0, 1.0);
+  vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), prismBand * 1.55, 0.42 + vSurgeMask * 0.45 + clamp(splashFoam, 0.0, 0.5));
 
   vec3 col = mix(waterBody, skyRefl, clamp(0.14 + fresnel * 0.72, 0.0, 0.88));
   col += glintCol * sunGlint * (1.0 - uNight * 0.45);
-  // Luminous emissive lift on the surging Rainbow Wave front!
-  col += prismBand * vSurgeMask * 1.25;
+  // Luminous emissive lift on surging Rainbow Wave front & interactive unicorn splash ripples!
+  col += prismBand * (vSurgeMask * 1.25 + splashFoam * 0.95);
   col = mix(col, foamCol * (1.25 - uNight * 0.35), foam);
 
   // Horizon aerial fog blend

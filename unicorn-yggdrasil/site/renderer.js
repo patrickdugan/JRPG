@@ -1,11 +1,5 @@
-// Zero-Copy WebGL2 Photorealistic Multi-Pass HDR Renderer reading directly from Rust WASM memory.
-// Passes:
-//   1. 2048x2048 Depth Shadow Map (Yggdrasil + Forest + Unicorns + Foods)
-//   2. Half-res Volumetric God-Ray Occlusion Pass -> Radial Crepuscular Sun Shafts
-//   3. Main HDR Scene Pass (Physical Sky + Aurora -> Micro-Voxel PBR + Bevels + 16 Point Lights ->
-//      Gerstner Rainbow Ocean & Rainbow Waves -> Instanced Micro-Voxel Particles)
-//   4. Multi-Pass HDR Bloom (Extract + 2x Ping-Pong Separable Gaussian Blur)
-//   5. ACES Filmic Tone Mapping + Volumetric God-Rays + Bloom + Rainbow Dispersion Composite
+// Zero-Copy WebGL2 Photorealistic Multi-Pass HDR Renderer reading Chunked Micro-Voxel Meshes,
+// Live Water Ripples, Unicorns, Foods, Lights, and Particles straight out of Rust WASM linear memory!
 
 import {
   SKY_VS, SKY_FS,
@@ -15,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=3';
+} from './shaders.js?v=4';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,
@@ -29,11 +23,11 @@ export class PhotorealisticVoxelRenderer {
     this.canvas = canvas;
     this.wasm = wasm;
     const gl = canvas.getContext('webgl2', {
-      antialias: false, // We do HDR post-processing + crisp DPR scaling
+      antialias: false,
       alpha: false,
       depth: true,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true, // Enables crisp live canvas capture / photo mode
+      preserveDrawingBuffer: true,
     });
     if (!gl) {
       throw new Error('WebGL2 is required for Yggdrasil Unicorn Forest.');
@@ -57,15 +51,18 @@ export class PhotorealisticVoxelRenderer {
     this.bloomFboA = null;
     this.bloomFboB = null;
 
-    this.worldMesh = null;
+    this.worldGenId = 0;
+    this.chunkSlots = [];     // length = chunk_count(), each { mesh, version }
+    this.activeChunks = [];   // compact array of non-empty chunk meshes for ultra-fast draw loops
     this.foodMeshes = new Array(10).fill(null);
-    this.unicornMeshes = new Map(); // key = `${ui}:${part}` -> { vao, vbo, ibo, count, version }
+    this.unicornMeshes = new Map();
 
-    // Reusable typed views for lights
     this.lightPosRad = new Float32Array(16 * 4);
     this.lightColInt = new Float32Array(16 * 4);
+    this.ripplesArr = new Float32Array(12 * 4);
 
-    this.uploadStaticMeshes();
+    this.uploadStaticFoods();
+    this.syncWorldChunks();
     this.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   }
 
@@ -127,6 +124,7 @@ export class PhotorealisticVoxelRenderer {
     this.uOcean = this._uniforms(this.pOcean, [
       'uViewProj', 'uTime', 'uSeaLevel', 'uSurgeStrength', 'uSurgeRadius',
       'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uFogColor', 'uNight',
+      'uRippleCount', 'uRipples',
     ]);
 
     this.pParticle = this._program(PARTICLE_VS, PARTICLE_FS);
@@ -150,16 +148,15 @@ export class PhotorealisticVoxelRenderer {
   }
 
   _initOceanMesh() {
-    // High-density concentric radial ocean mesh around Yggdrasil extending to 240m horizon!
+    // High-density concentric radial ocean mesh around the expanded archipelago out to 275m horizon!
     const gl = this.gl;
-    const rings = 112;
-    const sectors = 128;
+    const rings = 120;
+    const sectors = 132;
     const verts = new Float32Array((rings + 1) * (sectors + 1) * 2);
     let vi = 0;
     for (let r = 0; r <= rings; r++) {
       const t = r / rings;
-      // Extra dense near the Yggdrasil shoreline (20..65m), smoothly expanding to 235m horizon!
-      const radius = 14.0 + Math.pow(t, 1.78) * 225.0;
+      const radius = 14.0 + Math.pow(t, 1.75) * 260.0;
       for (let s = 0; s <= sectors; s++) {
         const a = (s / sectors) * Math.PI * 2;
         verts[vi++] = Math.cos(a) * radius;
@@ -196,7 +193,6 @@ export class PhotorealisticVoxelRenderer {
 
   _initParticleMesh() {
     const gl = this.gl;
-    // Unit micro-voxel cube for instanced sparkling particles
     const cubeVerts = new Float32Array([
       -0.5, -0.5, -0.5,  0.5, -0.5, -0.5,  0.5,  0.5, -0.5, -0.5,  0.5, -0.5,
       -0.5, -0.5,  0.5,  0.5, -0.5,  0.5,  0.5,  0.5,  0.5, -0.5,  0.5,  0.5,
@@ -341,7 +337,6 @@ export class PhotorealisticVoxelRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, vView, gl.STATIC_DRAW);
 
-    // 24-byte VoxelVertex layout
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
     gl.enableVertexAttribArray(1);
@@ -367,19 +362,60 @@ export class PhotorealisticVoxelRenderer {
     gl.deleteBuffer(m.ibo);
   }
 
-  uploadStaticMeshes() {
+  uploadStaticFoods() {
     const w = this.wasm;
-    this._destroyVoxelVao(this.worldMesh);
-    this.worldMesh = this._createVoxelVaoFromWasm(
-      w.world_vbo_ptr(), w.world_vbo_bytes(),
-      w.world_ibo_ptr(), w.world_ibo_len()
-    );
     for (let i = 0; i < 10; i++) {
       this._destroyVoxelVao(this.foodMeshes[i]);
       this.foodMeshes[i] = this._createVoxelVaoFromWasm(
         w.food_vbo_ptr(i), w.food_vbo_bytes(i),
         w.food_ibo_ptr(i), w.food_ibo_len(i)
       );
+    }
+  }
+
+  /// Incrementally uploads ONLY chunks whose version changed (1-4 chunks during hoof digging/water flow!),
+  /// or performs a clean full refresh when the player generates a new randomized world (`N` key).
+  syncWorldChunks() {
+    const w = this.wasm;
+    const genId = w.world_gen_id();
+    const total = w.chunk_count();
+
+    if (genId !== this.worldGenId || this.chunkSlots.length !== total) {
+      for (const slot of this.chunkSlots) {
+        if (slot && slot.mesh) this._destroyVoxelVao(slot.mesh);
+      }
+      for (const cached of this.unicornMeshes.values()) {
+        if (cached && cached.mesh) this._destroyVoxelVao(cached.mesh);
+      }
+      this.unicornMeshes.clear();
+      this.chunkSlots = new Array(total);
+      for (let i = 0; i < total; i++) {
+        this.chunkSlots[i] = { mesh: null, version: 0 };
+      }
+      this.worldGenId = genId;
+    }
+
+    let anyChanged = false;
+    for (let cid = 0; cid < total; cid++) {
+      const ver = w.chunk_version(cid);
+      const slot = this.chunkSlots[cid];
+      if (slot.version !== ver) {
+        if (slot.mesh) this._destroyVoxelVao(slot.mesh);
+        slot.mesh = this._createVoxelVaoFromWasm(
+          w.chunk_vbo_ptr(cid), w.chunk_vbo_bytes(cid),
+          w.chunk_ibo_ptr(cid), w.chunk_ibo_len(cid)
+        );
+        slot.version = ver;
+        anyChanged = true;
+      }
+    }
+
+    if (anyChanged) {
+      this.activeChunks.length = 0;
+      for (let cid = 0; cid < total; cid++) {
+        const m = this.chunkSlots[cid].mesh;
+        if (m) this.activeChunks.push(m);
+      }
     }
   }
 
@@ -398,6 +434,8 @@ export class PhotorealisticVoxelRenderer {
   }
 
   render() {
+    this.syncWorldChunks();
+
     const gl = this.gl;
     const w = this.wasm;
     const mem = w.memory.buffer;
@@ -426,7 +464,6 @@ export class PhotorealisticVoxelRenderer {
     const cmdCount = w.draw_cmds_count();
     const cmds = cmdCount > 0 ? new Float32Array(mem, w.draw_cmds_ptr(), cmdCount * 20) : null;
 
-    // Resolve dynamic mesh list once per frame
     const drawList = [];
     for (let i = 0; i < cmdCount; i++) {
       const base = i * 20;
@@ -461,10 +498,11 @@ export class PhotorealisticVoxelRenderer {
     gl.uniformMatrix4fv(this.uShadow.uLightVP, false, lightVP);
     gl.uniform1f(this.uShadow.uTime, time);
 
-    if (this.worldMesh) {
-      gl.uniformMatrix4fv(this.uShadow.uModel, false, IDENTITY_MAT4);
-      gl.bindVertexArray(this.worldMesh.vao);
-      gl.drawElements(gl.TRIANGLES, this.worldMesh.count, gl.UNSIGNED_INT, 0);
+    gl.uniformMatrix4fv(this.uShadow.uModel, false, IDENTITY_MAT4);
+    for (let c = 0; c < this.activeChunks.length; c++) {
+      const ch = this.activeChunks[c];
+      gl.bindVertexArray(ch.vao);
+      gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
     }
     for (const item of drawList) {
       gl.uniformMatrix4fv(this.uShadow.uModel, false, item.mat);
@@ -477,16 +515,17 @@ export class PhotorealisticVoxelRenderer {
     // =========================================================================
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.occFbo.fbo);
     gl.viewport(0, 0, this.occFbo.w, this.occFbo.h);
-    gl.clearColor(1.0, 1.0, 1.0, 1.0); // Bright open sky lets rays through!
+    gl.clearColor(1.0, 1.0, 1.0, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.pOcc);
     gl.uniformMatrix4fv(this.uOcc.uViewProj, false, viewProj);
     gl.uniform1f(this.uOcc.uTime, time);
 
-    if (this.worldMesh) {
-      gl.uniformMatrix4fv(this.uOcc.uModel, false, IDENTITY_MAT4);
-      gl.bindVertexArray(this.worldMesh.vao);
-      gl.drawElements(gl.TRIANGLES, this.worldMesh.count, gl.UNSIGNED_INT, 0);
+    gl.uniformMatrix4fv(this.uOcc.uModel, false, IDENTITY_MAT4);
+    for (let c = 0; c < this.activeChunks.length; c++) {
+      const ch = this.activeChunks[c];
+      gl.bindVertexArray(ch.vao);
+      gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
     }
     for (const item of drawList) {
       gl.uniformMatrix4fv(this.uOcc.uModel, false, item.mat);
@@ -494,7 +533,6 @@ export class PhotorealisticVoxelRenderer {
       gl.drawElements(gl.TRIANGLES, item.mesh.count, gl.UNSIGNED_INT, 0);
     }
 
-    // Radial crepuscular light-scattering blur
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.godRayFbo.fbo);
     gl.viewport(0, 0, this.godRayFbo.w, this.godRayFbo.h);
     gl.disable(gl.DEPTH_TEST);
@@ -510,14 +548,14 @@ export class PhotorealisticVoxelRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // =========================================================================
-    // PASS 3: Main HDR Photorealistic Scene (Sky + Micro-Voxel PBR + Rainbow Ocean + Particles)
+    // PASS 3: Main HDR Photorealistic Scene
     // =========================================================================
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrFbo.fbo);
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(0.0, 0.0, 0.0, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 3a. Physical Atmospheric Sky + Sun Corona + Aurora Borealis
+    // 3a. Physical Sky + Aurora Borealis
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.useProgram(this.pSky);
@@ -538,7 +576,7 @@ export class PhotorealisticVoxelRenderer {
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 3b. Micro-Voxel World (Yggdrasil Mountain + Magic Forest) + Articulated Unicorns + Micro-Voxel Foods
+    // 3b. Chunked Micro-Voxel Archipelago + Unicorns + Foods
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.useProgram(this.pVoxel);
@@ -555,7 +593,6 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform1f(this.uVoxel.uSeaLevel, seaLevel);
     gl.uniform1f(this.uVoxel.uSurgeStrength, surgeStrength);
 
-    // Upload dynamic point lights from WASM linear memory
     const lCount = w.lights_count();
     const lRaw = new Float32Array(mem, w.lights_ptr(), 16 * 8);
     for (let i = 0; i < lCount; i++) {
@@ -576,10 +613,11 @@ export class PhotorealisticVoxelRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.shadowFbo.tex);
     gl.uniform1i(this.uVoxel.uShadowMap, 0);
 
-    if (this.worldMesh) {
-      gl.uniformMatrix4fv(this.uVoxel.uModel, false, IDENTITY_MAT4);
-      gl.bindVertexArray(this.worldMesh.vao);
-      gl.drawElements(gl.TRIANGLES, this.worldMesh.count, gl.UNSIGNED_INT, 0);
+    gl.uniformMatrix4fv(this.uVoxel.uModel, false, IDENTITY_MAT4);
+    for (let c = 0; c < this.activeChunks.length; c++) {
+      const ch = this.activeChunks[c];
+      gl.bindVertexArray(ch.vao);
+      gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
     }
     for (const item of drawList) {
       gl.uniformMatrix4fv(this.uVoxel.uModel, false, item.mat);
@@ -587,7 +625,7 @@ export class PhotorealisticVoxelRenderer {
       gl.drawElements(gl.TRIANGLES, item.mesh.count, gl.UNSIGNED_INT, 0);
     }
 
-    // 3c. Photorealistic Iridescent Rainbow Ocean & Rainbow Wave Surges
+    // 3c. Photorealistic Iridescent Rainbow Ocean + Interactive Unicorn Splash Ripples
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.CULL_FACE);
@@ -604,18 +642,26 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform3fv(this.uOcean.uSkyHorizon, skyHorizon);
     gl.uniform3fv(this.uOcean.uFogColor, fogCol);
     gl.uniform1f(this.uOcean.uNight, night);
+
+    const rCount = w.ripples_count();
+    if (rCount > 0) {
+      const rView = new Float32Array(mem, w.ripples_ptr(), 12 * 4);
+      this.ripplesArr.set(rView);
+    }
+    gl.uniform1i(this.uOcean.uRippleCount, rCount);
+    gl.uniform4fv(this.uOcean.uRipples, this.ripplesArr);
+
     gl.bindVertexArray(this.oceanMesh.vao);
     gl.drawElements(gl.TRIANGLES, this.oceanMesh.count, gl.UNSIGNED_INT, 0);
     gl.enable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
 
-    // 3d. Instanced Glowing Micro-Voxel Particles (single draw call!)
+    // 3d. Instanced Glowing Micro-Voxel Particles
     const pCount = w.particles_count();
     if (pCount > 0) {
       const pView = new Float32Array(mem, w.particles_ptr(), pCount * 8);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.particleMesh.instVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, pView);
-
       gl.useProgram(this.pParticle);
       gl.uniformMatrix4fv(this.uParticle.uViewProj, false, viewProj);
       gl.uniform1f(this.uParticle.uTime, time);
@@ -624,7 +670,7 @@ export class PhotorealisticVoxelRenderer {
     }
 
     // =========================================================================
-    // PASS 4: Multi-Pass HDR Bloom (Extract + 2x Ping-Pong Separable Blur)
+    // PASS 4: Multi-Pass HDR Bloom
     // =========================================================================
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(this.emptyVao);
@@ -642,12 +688,11 @@ export class PhotorealisticVoxelRenderer {
     const invW = 1.0 / this.bloomFboA.w;
     const invH = 1.0 / this.bloomFboA.h;
     for (let pass = 0; pass < 2; pass++) {
-      // Horizontal
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboB.fbo);
       gl.bindTexture(gl.TEXTURE_2D, this.bloomFboA.tex);
       gl.uniform2f(this.uBloomBlur.uDir, invW, 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      // Vertical
+
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA.fbo);
       gl.bindTexture(gl.TEXTURE_2D, this.bloomFboB.tex);
       gl.uniform2f(this.uBloomBlur.uDir, 0.0, invH);
@@ -655,7 +700,7 @@ export class PhotorealisticVoxelRenderer {
     }
 
     // =========================================================================
-    // PASS 5: Final ACES Filmic Tone Mapping + Volumetric God-Rays + Bloom Composite
+    // PASS 5: ACES Filmic Composite
     // =========================================================================
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);

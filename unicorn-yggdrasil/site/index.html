@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation</title>
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <canvas id="gl-canvas" tabindex="0" aria-label="Yggdrasil Unicorn Forest 3D Micro-Voxel Viewport"></canvas>
@@ -60,13 +60,18 @@
       </div>
     </div>
 
-    <!-- Top Right: Yggdrasil World & Rainbow Wave Status -->
+    <!-- Top Right: Yggdrasil Archipelago Seed, Randomizer, Transforms & Wave Status -->
     <div class="panel top-right">
+      <div class="world-row world-theme-row">
+        <b id="hud-theme" class="rainbow-text">Emerald Yggdrasil Spire</b>
+        <button id="btn-randomize" class="mini-btn" title="Generate a brand-new randomized Yggdrasil world [N]">🎲 Seed #<span id="hud-seed">2026</span></button>
+      </div>
       <div class="world-row"><span class="k">Zone</span><b id="hud-biome">Whispering Unicorn Forest</b></div>
-      <div class="world-row"><span class="k">Elevation</span><b id="hud-alt">5.2m</b></div>
+      <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 7.4m</b></div>
       <div class="world-row"><span class="k">Lighting [T]</span><b id="hud-light">Golden Sunbeams</b></div>
       <div class="world-row"><span class="k">Camera [C]</span><b id="hud-cam">Cinematic Follow</b></div>
       <div class="world-row"><span class="k">Rainbow Ocean [V]</span><b id="hud-wave" class="rainbow-text">Surge Incoming!</b></div>
+      <div class="world-row"><span class="k">Sculpting</span><b id="hud-sculpt">0 dug • 0 transforms</b></div>
       <div class="world-row"><span class="k">Herd &amp; Foals</span><b id="hud-herd">10 Unicorns (0 bred)</b></div>
       <div class="world-row engine-stats"><span id="hud-fps">60 FPS</span> • <span id="hud-tris">Rust WASM</span></div>
     </div>
@@ -74,25 +79,32 @@
     <!-- Center-Top Event Toast Banner -->
     <div id="banner" class="banner"></div>
 
-    <!-- Bottom Center: Contextual Nearby Food/Partner Prompt + 100% Keyboard Control Strip -->
+    <!-- Bottom Center: Contextual Nearby Food/Partner Prompt + Keyboard & Scroll Control Strip -->
     <div class="bottom-wrap">
       <div id="context-prompt" class="context-prompt"></div>
       <div class="key-strip">
-        <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Run</span>
+        <span><kbd>WASD</kbd> Run</span>
         <span><kbd>Shift</kbd> Gallop</span>
         <span><kbd>Space</kbd> Jump/Glide</span>
-        <span><kbd>Q</kbd><kbd>E</kbd> Orbit</span>
+        <span><kbd>Scroll</kbd>/<kbd>-</kbd><kbd>=</kbd> Zoom</span>
+        <span><kbd>Q</kbd><kbd>E</kbd>/Drag Orbit</span>
+        <span><kbd>X</kbd> Hoof Dig</span>
+        <span><kbd>U</kbd> Water Spring</span>
+        <span><kbd>Y</kbd> Raise Spire</span>
+        <span><kbd>O</kbd> Diet Bloom</span>
+        <span><kbd>N</kbd> Randomize World</span>
         <span><kbd>F</kbd> Eat</span>
-        <span><kbd>1</kbd> Cocoa Puffs</span>
-        <span><kbd>2</kbd> Rainbow Cereal</span>
-        <span><kbd>3</kbd> Herd Call</span>
-        <span><kbd>4</kbd> Horn Magic</span>
+        <span><kbd>1</kbd> Cocoa</span>
+        <span><kbd>2</kbd> Cereal</span>
+        <span><kbd>3</kbd> Call</span>
+        <span><kbd>4</kbd> Magic</span>
         <span><kbd>B</kbd> Breed</span>
-        <span><kbd>Tab</kbd> Switch Unicorn</span>
-        <span><kbd>V</kbd> Rainbow Wave</span>
+        <span><kbd>Tab</kbd> Switch</span>
+        <span><kbd>V</kbd> Wave</span>
         <span><kbd>G</kbd> Genetics</span>
-        <span><kbd>T</kbd> Lighting</span>
-        <span><kbd>H</kbd> Hide HUD</span>
+        <span><kbd>T</kbd> Light</span>
+        <span><kbd>C</kbd> Cam</span>
+        <span><kbd>H</kbd> HUD</span>
       </div>
     </div>
   </div>
@@ -114,6 +126,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
