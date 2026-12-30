@@ -9,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=5';
+} from './shaders.js?v=7';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,
@@ -55,13 +55,14 @@ export class PhotorealisticVoxelRenderer {
     this.chunkSlots = [];     // length = chunk_count(), each { mesh, version }
     this.activeChunks = [];   // compact array of non-empty chunk meshes for ultra-fast draw loops
     this.foodMeshes = new Array(10).fill(null);
+    this.turtleMeshes = new Array(4).fill(null);
     this.unicornMeshes = new Map();
 
     this.lightPosRad = new Float32Array(16 * 4);
     this.lightColInt = new Float32Array(16 * 4);
-    this.ripplesArr = new Float32Array(12 * 4);
+    this.ripplesArr = new Float32Array(16 * 4);
 
-    this.uploadStaticFoods();
+    this.uploadStaticEntities();
     this.syncWorldChunks();
     this.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   }
@@ -104,7 +105,8 @@ export class PhotorealisticVoxelRenderer {
     this.pSky = this._program(SKY_VS, SKY_FS);
     this.uSky = this._uniforms(this.pSky, [
       'uCamRight', 'uCamUp', 'uCamFwd', 'uTanHalfFov', 'uAspect',
-      'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uTime', 'uNight', 'uSurgeStrength',
+      'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uTime', 'uNight',
+      'uSurgeStrength', 'uStormIntensity', 'uLightningFlash',
     ]);
 
     this.pShadow = this._program(SHADOW_VS, SHADOW_FS);
@@ -117,12 +119,15 @@ export class PhotorealisticVoxelRenderer {
     this.uVoxel = this._uniforms(this.pVoxel, [
       'uViewProj', 'uModel', 'uLightVP', 'uTime', 'uShadowMap',
       'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uFogColor',
-      'uNight', 'uSeaLevel', 'uSurgeStrength', 'uLightCount', 'uLightPosRad', 'uLightColInt',
+      'uNight', 'uSeaLevel', 'uSurgeStrength', 'uStormIntensity', 'uLightningFlash',
+      'uLightCount', 'uLightPosRad', 'uLightColInt',
     ]);
 
     this.pOcean = this._program(OCEAN_VS, OCEAN_FS);
     this.uOcean = this._uniforms(this.pOcean, [
-      'uViewProj', 'uTime', 'uSeaLevel', 'uSurgeStrength', 'uSurgeRadius',
+      'uViewProj', 'uTime', 'uSeaLevel', 'uStormIntensity', 'uLightningFlash',
+      'uSurgeStrength', 'uSurgeRadius',
+      'uTsunamiStrength', 'uTsunamiPos', 'uTsunamiDir',
       'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uFogColor', 'uNight',
       'uRippleCount', 'uRipples',
     ]);
@@ -140,7 +145,10 @@ export class PhotorealisticVoxelRenderer {
     this.uBloomBlur = this._uniforms(this.pBloomBlur, ['uTex', 'uDir']);
 
     this.pComposite = this._program(POST_VS, COMPOSITE_FS);
-    this.uComposite = this._uniforms(this.pComposite, ['uSceneTex', 'uBloomTex', 'uGodRayTex', 'uSurgeStrength']);
+    this.uComposite = this._uniforms(this.pComposite, [
+      'uSceneTex', 'uBloomTex', 'uGodRayTex',
+      'uSurgeStrength', 'uTsunamiStrength', 'uLightningFlash',
+    ]);
   }
 
   _initFullscreenVao() {
@@ -148,15 +156,15 @@ export class PhotorealisticVoxelRenderer {
   }
 
   _initOceanMesh() {
-    // High-density concentric radial ocean mesh around the expanded archipelago out to 275m horizon!
+    // High-density concentric radial ocean mesh around the bigger 128m archipelago out to 344m horizon!
     const gl = this.gl;
-    const rings = 120;
-    const sectors = 132;
+    const rings = 136;
+    const sectors = 144;
     const verts = new Float32Array((rings + 1) * (sectors + 1) * 2);
     let vi = 0;
     for (let r = 0; r <= rings; r++) {
       const t = r / rings;
-      const radius = 14.0 + Math.pow(t, 1.75) * 260.0;
+      const radius = 14.0 + Math.pow(t, 1.72) * 330.0;
       for (let s = 0; s <= sectors; s++) {
         const a = (s / sectors) * Math.PI * 2;
         verts[vi++] = Math.cos(a) * radius;
@@ -217,7 +225,7 @@ export class PhotorealisticVoxelRenderer {
 
     const instVbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
-    gl.bufferData(gl.ARRAY_BUFFER, 2400 * 32, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, 3000 * 32, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0);
     gl.vertexAttribDivisor(1, 1);
@@ -362,13 +370,20 @@ export class PhotorealisticVoxelRenderer {
     gl.deleteBuffer(m.ibo);
   }
 
-  uploadStaticFoods() {
+  uploadStaticEntities() {
     const w = this.wasm;
     for (let i = 0; i < 10; i++) {
       this._destroyVoxelVao(this.foodMeshes[i]);
       this.foodMeshes[i] = this._createVoxelVaoFromWasm(
         w.food_vbo_ptr(i), w.food_vbo_bytes(i),
         w.food_ibo_ptr(i), w.food_ibo_len(i)
+      );
+    }
+    for (let i = 0; i < 4; i++) {
+      this._destroyVoxelVao(this.turtleMeshes[i]);
+      this.turtleMeshes[i] = this._createVoxelVaoFromWasm(
+        w.turtle_vbo_ptr(i), w.turtle_vbo_bytes(i),
+        w.turtle_ibo_ptr(i), w.turtle_ibo_len(i)
       );
     }
   }
@@ -460,6 +475,12 @@ export class PhotorealisticVoxelRenderer {
     const sunScreenX = globals[88];
     const sunScreenY = globals[89];
     const sunVisible = globals[90];
+    const stormIntensity = globals[93] || 0.0;
+    const lightningFlash = globals[94] || 0.0;
+    const tsunamiStrength = globals[95] || 0.0;
+    const tsunamiPos = globals[96] || -120.0;
+    const tsunamiDirX = globals[97] || 1.0;
+    const tsunamiDirZ = globals[98] || 0.0;
 
     const cmdCount = w.draw_cmds_count();
     const cmds = cmdCount > 0 ? new Float32Array(mem, w.draw_cmds_ptr(), cmdCount * 20) : null;
@@ -475,8 +496,10 @@ export class PhotorealisticVoxelRenderer {
         const ui = Math.floor(subId / 8);
         const part = subId % 8;
         mesh = this._getUnicornPartMesh(ui, part, ver);
-      } else {
+      } else if (group < 1.5) {
         mesh = this.foodMeshes[subId] || null;
+      } else {
+        mesh = this.turtleMeshes[subId] || null;
       }
       if (mesh) {
         drawList.push({ mat: cmds.subarray(base, base + 16), mesh });
@@ -573,10 +596,12 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform1f(this.uSky.uTime, time);
     gl.uniform1f(this.uSky.uNight, night);
     gl.uniform1f(this.uSky.uSurgeStrength, surgeStrength);
+    gl.uniform1f(this.uSky.uStormIntensity, stormIntensity);
+    gl.uniform1f(this.uSky.uLightningFlash, lightningFlash);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 3b. Chunked Micro-Voxel Archipelago + Unicorns + Foods
+    // 3b. Chunked Micro-Voxel Archipelago + Unicorns + Magic Turtles + Foods
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.useProgram(this.pVoxel);
@@ -592,6 +617,8 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform1f(this.uVoxel.uNight, night);
     gl.uniform1f(this.uVoxel.uSeaLevel, seaLevel);
     gl.uniform1f(this.uVoxel.uSurgeStrength, surgeStrength);
+    gl.uniform1f(this.uVoxel.uStormIntensity, stormIntensity);
+    gl.uniform1f(this.uVoxel.uLightningFlash, lightningFlash);
 
     const lCount = w.lights_count();
     const lRaw = new Float32Array(mem, w.lights_ptr(), 16 * 8);
@@ -625,7 +652,7 @@ export class PhotorealisticVoxelRenderer {
       gl.drawElements(gl.TRIANGLES, item.mesh.count, gl.UNSIGNED_INT, 0);
     }
 
-    // 3c. Photorealistic Iridescent Rainbow Ocean + Interactive Unicorn Splash Ripples
+    // 3c. Photorealistic Iridescent Rainbow Ocean + Storm Waves + Mega-Tsunamis + Interactive Ripples
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.CULL_FACE);
@@ -633,8 +660,13 @@ export class PhotorealisticVoxelRenderer {
     gl.uniformMatrix4fv(this.uOcean.uViewProj, false, viewProj);
     gl.uniform1f(this.uOcean.uTime, time);
     gl.uniform1f(this.uOcean.uSeaLevel, seaLevel);
+    gl.uniform1f(this.uOcean.uStormIntensity, stormIntensity);
+    gl.uniform1f(this.uOcean.uLightningFlash, lightningFlash);
     gl.uniform1f(this.uOcean.uSurgeStrength, surgeStrength);
     gl.uniform1f(this.uOcean.uSurgeRadius, surgeRadius);
+    gl.uniform1f(this.uOcean.uTsunamiStrength, tsunamiStrength);
+    gl.uniform1f(this.uOcean.uTsunamiPos, tsunamiPos);
+    gl.uniform2f(this.uOcean.uTsunamiDir, tsunamiDirX, tsunamiDirZ);
     gl.uniform3fv(this.uOcean.uCamPos, camPos);
     gl.uniform3fv(this.uOcean.uSunDir, sunDir);
     gl.uniform3fv(this.uOcean.uSunColor, sunCol);
@@ -643,9 +675,9 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform3fv(this.uOcean.uFogColor, fogCol);
     gl.uniform1f(this.uOcean.uNight, night);
 
-    const rCount = w.ripples_count();
+    const rCount = Math.min(w.ripples_count(), 16);
     if (rCount > 0) {
-      const rView = new Float32Array(mem, w.ripples_ptr(), 12 * 4);
+      const rView = new Float32Array(mem, w.ripples_ptr(), 16 * 4);
       this.ripplesArr.set(rView);
     }
     gl.uniform1i(this.uOcean.uRippleCount, rCount);
@@ -657,7 +689,7 @@ export class PhotorealisticVoxelRenderer {
     gl.disable(gl.BLEND);
 
     // 3d. Instanced Glowing Micro-Voxel Particles
-    const pCount = w.particles_count();
+    const pCount = Math.min(w.particles_count(), 3000);
     if (pCount > 0) {
       const pView = new Float32Array(mem, w.particles_ptr(), pCount * 8);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.particleMesh.instVbo);
@@ -715,6 +747,8 @@ export class PhotorealisticVoxelRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.godRayFbo.tex);
     gl.uniform1i(this.uComposite.uGodRayTex, 2);
     gl.uniform1f(this.uComposite.uSurgeStrength, surgeStrength);
+    gl.uniform1f(this.uComposite.uTsunamiStrength, tsunamiStrength);
+    gl.uniform1f(this.uComposite.uLightningFlash, lightningFlash);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

@@ -1,9 +1,9 @@
 // Main browser bootstrap: Loads Rust WebAssembly (`unicorn_yggdrasil.wasm`),
-// binds 100% keyboard controls + Scroll-to-Zoom + Drag-Orbit + Live Hoof Digging,
-// Water Spring Flow, Crystal Spire Raising, Diet Flora Blooms, and Randomized World Explorer.
+// binds 100% keyboard controls + Scroll-to-Zoom + Drag-Orbit + Minecraft Poop-to-Build Concrete/Meta-Metal/Rainbow Bricks,
+// Magic Sea Turtle Wave Surfing, Storms & Lightning, 7m Mega-Tsunamis, Hoof Digging, Water Physics, and 7-Theme Randomizer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=5';
-import { Soundscape } from './audio.js?v=5';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=7';
+import { Soundscape } from './audio.js?v=7';
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -12,31 +12,36 @@ const KEY_BITS = {
   KeyD: 1 << 3, ArrowRight: 1 << 3,
   ShiftLeft: 1 << 4, ShiftRight: 1 << 4,
   Space: 1 << 5,
-  KeyQ: 1 << 6, KeyJ: 1 << 6,
-  KeyE: 1 << 7, KeyL: 1 << 7,
+  KeyQ: 1 << 6,
+  KeyE: 1 << 7,
   KeyR: 1 << 8, KeyI: 1 << 8,
-  KeyZ: 1 << 9, KeyK: 1 << 9,
+  KeyZ: 1 << 9,
 };
 
 const ACTION_KEYS = {
-  KeyF: 1, Enter: 1,         // Eat Cocoa Puffs / Rainbow Cereal / Forest forage
-  Digit1: 2,                 // Scatter Cocoa Puffs
-  Digit2: 3,                 // Scatter Rainbow Cereal
-  Digit3: 4,                 // Harmonic Herd Call
-  Digit4: 5,                 // Horn Magic Burst
-  KeyB: 6,                   // Court & Breed Diploid Foal
-  Tab: 7,                    // Switch Active Unicorn
-  KeyV: 8,                   // Summon Rainbow Wave Surge
-  KeyT: 9,                   // Cycle Photorealistic Lighting Preset
-  KeyC: 10,                  // Cycle Camera Mode (incl. Free Explore)
-  KeyX: 11,                  // Hoof Dig crater / trench / unearth treasures & water seepage!
-  KeyU: 12,                  // Summon Live Flowing Rainbow Water Spring!
-  KeyY: 13,                  // Hoof Stomp -> Raise Sculpted Crystal-Root Spire!
-  KeyO: 14,                  // Diet-Infused Flora / Cocoa / Cereal Bloom!
-  KeyN: 15,                  // Randomize Brand-New Yggdrasil Archipelago Seed!
+  KeyF: 1, Enter: 1,           // Eat Cocoa Puffs / Rainbow Cereal / Forest forage (restocks Concrete/Metal/Rainbow bricks!)
+  Digit1: 2,                   // Scatter Cocoa Puffs
+  Digit2: 3,                   // Scatter Rainbow Cereal
+  Digit3: 4,                   // Harmonic Herd Call
+  Digit4: 5,                   // Horn Magic Burst
+  KeyB: 6,                     // Court & Breed Diploid Foal
+  Tab: 7,                      // Switch Active Unicorn
+  KeyV: 8,                     // Summon Rainbow Wave Surge
+  KeyT: 9,                     // Cycle Photorealistic Lighting Preset
+  KeyC: 10,                    // Cycle Camera Mode
+  KeyX: 11,                    // Hoof Dig crater / trench / breach mountain lakes & dams!
+  KeyU: 12,                    // Summon Pressurized Flowing Rainbow Water Spring!
+  KeyY: 13,                    // Hoof Stomp -> Raise Sculpted Crystal-Root Spire!
+  KeyO: 14,                    // Diet-Infused Flora / Cocoa / Cereal Bloom!
   Equal: 16, BracketRight: 16, // Keyboard Zoom In
   Minus: 17, BracketLeft: 17,  // Keyboard Zoom Out
   KeyP: 18, Home: 18,          // Re-Center Camera Directly Behind Player Unicorn!
+  Digit5: 19, KeyK: 19,        // Poop-to-Build Minecraft 1m Block (Cocoa Concrete / Meta-Metal / Rainbow-Puff Brick)!
+  Digit6: 20,                  // Cycle Poop-Build Material
+  Digit7: 21,                  // Stamp Minecraft Blueprint (Seawall / Arch Bridge / Beacon Watchtower)!
+  Digit8: 22, KeyJ: 22,        // Mount / Summon / Dismount Magic Sea Turtle Surfboard!
+  Digit9: 23,                  // Trigger Colossal 7m Rainbow Mega-Tsunami!
+  KeyL: 24,                    // Cycle Weather (Clear -> Rainbow Squall -> Electric Rainbow Storm)!
 };
 
 const decoder = new TextDecoder('utf-8');
@@ -53,13 +58,13 @@ async function boot() {
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=5', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=7', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
   const bytes = await resp.arrayBuffer();
   fillEl.style.width = '68%';
-  statusEl.textContent = 'Generating 45M micro-voxel Yggdrasil archipelago, grottos & islets in Rust…';
+  statusEl.textContent = 'Generating 58.7M micro-voxel Yggdrasil archipelago, sea islets, lakes & Magic Turtles in Rust…';
 
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
@@ -123,12 +128,17 @@ async function boot() {
     modalEl.classList.add('hidden');
   }
 
+  function randomizeSeedWorld() {
+    const freshSeed = ((Math.floor(Math.random() * 999999) + 1) ^ (Date.now() & 0xFFFF)) >>> 0;
+    wasm.regenerate_world(freshSeed || 777);
+    latestHud = readHudJson(wasm);
+    updateHudDom(latestHud, fpsDisplay);
+  }
+
   if (btnRandomize) {
     btnRandomize.addEventListener('click', () => {
       sound.unlock();
-      wasm.trigger_action(15);
-      latestHud = readHudJson(wasm);
-      updateHudDom(latestHud, fpsDisplay);
+      randomizeSeedWorld();
       btnRandomize.blur();
       canvas.focus();
     });
@@ -213,6 +223,11 @@ async function boot() {
       return;
     }
 
+    if (code === 'KeyN' && !e.repeat) {
+      randomizeSeedWorld();
+      return;
+    }
+
     if (KEY_BITS[code]) {
       keyMask |= KEY_BITS[code];
       wasm.set_keys(keyMask);
@@ -269,7 +284,7 @@ async function boot() {
     }
 
     const globals = new Float32Array(wasm.memory.buffer, wasm.globals_ptr(), wasm.globals_len());
-    sound.updateAmbience(globals[79], globals[67]);
+    sound.updateAmbience(globals[79], globals[67], globals[93] || 0, globals[95] || 0);
 
     fpsAccum += dt;
     fpsFrames++;
@@ -334,10 +349,28 @@ function updateHudDom(hud, fps = 60) {
   document.getElementById('hud-alt').textContent = `${hud.altitude.toFixed(1)}m • ${hud.zoomDist.toFixed(0)}m zoom`;
   document.getElementById('hud-light').textContent = hud.lighting;
   document.getElementById('hud-cam').textContent = hud.camera;
-  document.getElementById('hud-wave').textContent = hud.surgeActive
-    ? `SURGE (${Math.round(hud.surgeRadius)}m)!`
-    : `Next wave in ${hud.waveCooldown}s`;
-  document.getElementById('hud-sculpt').textContent = `${hud.dugVoxels} dug • ${hud.transforms} transforms`;
+  document.getElementById('hud-wave').textContent = hud.tsunamiActive
+    ? `⚠ 7m MEGA-TSUNAMI!`
+    : hud.surgeActive
+      ? `SURGE (${Math.round(hud.surgeRadius)}m)!`
+      : `Next wave in ${hud.waveCooldown}s`;
+  const weatherEl = document.getElementById('hud-weather');
+  if (weatherEl) {
+    weatherEl.textContent = hud.tsunamiActive ? `${hud.weather} • TSUNAMI!` : hud.weather;
+    weatherEl.classList.toggle('alert-text', !!hud.tsunamiActive || hud.stormIntensity > 0.65);
+  }
+  const buildEl = document.getElementById('hud-build');
+  if (buildEl) {
+    buildEl.textContent = `${hud.buildMat} • C:${hud.stockConcrete} M:${hud.stockMetal} R:${hud.stockRainbow}`;
+  }
+  const surfEl = document.getElementById('hud-surf');
+  if (surfEl) {
+    surfEl.textContent = hud.ridingTurtle
+      ? `Surfing ${hud.surfSpeed.toFixed(1)} m/s!`
+      : `Ready [8/J]`;
+    surfEl.classList.toggle('rainbow-text', !!hud.ridingTurtle);
+  }
+  document.getElementById('hud-sculpt').textContent = `${hud.blocksBuilt} built • ${hud.dugVoxels} dug`;
   document.getElementById('hud-herd').textContent = `${hud.herdCount} Unicorns (${hud.totalBred} bred)`;
   document.getElementById('hud-fps').textContent = `${fps} FPS`;
   document.getElementById('hud-tris').textContent = `${Math.round(hud.worldTris / 1000)}k tris • Rust WASM`;
@@ -352,11 +385,18 @@ function updateHudDom(hud, fps = 60) {
 
   const promptEl = document.getElementById('context-prompt');
   const hints = [];
-  if (hud.foodDist < 4.5 && hud.nearestFood) {
-    hints.push(`Press [F] to eat ${hud.nearestFood}`);
-  }
-  if (hud.partnerDist < 8.4 && hud.nearestPartner && u.adult) {
-    hints.push(`Press [B] to court & breed with ${hud.nearestPartner}`);
+  if (hud.ridingTurtle) {
+    hints.push(`Magic Turtle Surf: [WASD] Carve Waves • [Shift] Turbo • [Space] Wave-Launch • [8/J] Dismount`);
+  } else {
+    if (hud.foodDist < 4.5 && hud.nearestFood) {
+      hints.push(`Press [F] to eat ${hud.nearestFood}`);
+    }
+    if (hud.partnerDist < 8.4 && hud.nearestPartner && u.adult) {
+      hints.push(`Press [B] to court & breed with ${hud.nearestPartner}`);
+    }
+    if (hud.tsunamiActive) {
+      hints.push(`⚠ MEGA-TSUNAMI! Press [8/J] to Surf or [7] to Stamp Seawall!`);
+    }
   }
   if (hints.length > 0) {
     promptEl.textContent = hints.join('   •   ');

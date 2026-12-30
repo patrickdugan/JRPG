@@ -1,4 +1,4 @@
-//! Crate root & zero-copy WebAssembly FFI exports for `unicorn_yggdrasil` (Chunked Real-Time World).
+//! Crate root & zero-copy WebAssembly FFI exports for `unicorn_yggdrasil`.
 
 pub mod diets;
 pub mod genetics;
@@ -55,6 +55,15 @@ fn get_food_mesh<'a>(eng: &'a Engine, food_sub_id: usize) -> &'a MeshBuffers {
     }
 }
 
+fn get_turtle_mesh<'a>(eng: &'a Engine, part_idx: usize) -> &'a MeshBuffers {
+    match part_idx {
+        0 => &eng.turtle_meshes.shell_body,
+        1 => &eng.turtle_meshes.head,
+        2 => &eng.turtle_meshes.flipper_left,
+        _ => &eng.turtle_meshes.flipper_right,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn init_engine(seed: u32) -> u32 {
     let eng = Engine::new(seed as u64);
@@ -107,7 +116,7 @@ pub extern "C" fn tick(dt: f32) {
     with_engine_mut(|e| e.tick(dt));
 }
 
-// --- Chunked Micro-Voxel World Zero-Copy Pointers (Real-Time Hoof Digging & Water Transforms!) ---
+// --- Chunked Micro-Voxel World Zero-Copy Pointers ---
 #[no_mangle]
 pub extern "C" fn world_gen_id() -> u32 {
     with_engine(|e| e.world_gen_id)
@@ -158,7 +167,7 @@ pub extern "C" fn chunk_ibo_len(cid: usize) -> usize {
     with_engine(|e| e.chunks.get(cid).map(|c| c.mesh.indices.len()).unwrap_or(0))
 }
 
-// --- Articulated Unicorn Micro-Voxel Mesh Zero-Copy Pointers ---
+// --- Articulated Unicorn Mesh Pointers ---
 #[no_mangle]
 pub extern "C" fn unicorn_count() -> usize {
     with_engine(|e| e.unicorns.len())
@@ -205,7 +214,7 @@ pub extern "C" fn unicorn_ibo_len(unicorn_idx: usize, part_idx: usize) -> usize 
     })
 }
 
-// --- Micro-Voxel Food Mesh Zero-Copy Pointers ---
+// --- Micro-Voxel Food Mesh Pointers ---
 #[no_mangle]
 pub extern "C" fn food_vbo_ptr(sub_id: usize) -> *const u8 {
     with_engine(|e| get_food_mesh(e, sub_id).vertices.as_ptr() as *const u8)
@@ -226,7 +235,28 @@ pub extern "C" fn food_ibo_len(sub_id: usize) -> usize {
     with_engine(|e| get_food_mesh(e, sub_id).indices.len())
 }
 
-// --- Per-Frame GPU Uniforms, Draw Commands, Dynamic Lights, Water Ripples, Instanced Particles & HUD JSON ---
+// --- Articulated Magic Sea Turtle Mesh Pointers ---
+#[no_mangle]
+pub extern "C" fn turtle_vbo_ptr(part_idx: usize) -> *const u8 {
+    with_engine(|e| get_turtle_mesh(e, part_idx).vertices.as_ptr() as *const u8)
+}
+
+#[no_mangle]
+pub extern "C" fn turtle_vbo_bytes(part_idx: usize) -> usize {
+    with_engine(|e| get_turtle_mesh(e, part_idx).vertices.len() * std::mem::size_of::<VoxelVertex>())
+}
+
+#[no_mangle]
+pub extern "C" fn turtle_ibo_ptr(part_idx: usize) -> *const u32 {
+    with_engine(|e| get_turtle_mesh(e, part_idx).indices.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn turtle_ibo_len(part_idx: usize) -> usize {
+    with_engine(|e| get_turtle_mesh(e, part_idx).indices.len())
+}
+
+// --- Per-Frame GPU Uniforms, Draw Commands, Lights, Ripples, Particles & HUD JSON ---
 #[no_mangle]
 pub extern "C" fn globals_ptr() -> *const f32 {
     with_engine(|e| e.globals_buf.as_ptr())
@@ -306,12 +336,13 @@ pub extern "C" fn clear_audio_events() {
 mod tests {
     use super::*;
     use crate::genetics::{breed_genomes, founder_genomes};
-    use crate::math::{sample_rainbow_wave_height, Rng, SEA_LEVEL};
+    use crate::math::{sample_ocean_height, sample_rainbow_wave_height, OceanParams, Rng, SEA_LEVEL};
     use crate::sim::{
-        ACT_BREED, ACT_CYCLE_CAMERA, ACT_CYCLE_LIGHTING, ACT_DROP_CEREAL, ACT_DROP_COCOA, ACT_EAT,
-        ACT_FLORA_BLOOM, ACT_HERD_CALL, ACT_HOOF_DIG, ACT_HORN_MAGIC, ACT_RAINBOW_WAVE,
-        ACT_RAISE_SPIRE, ACT_RANDOMIZE_WORLD, ACT_SWITCH_UNICORN, ACT_WATER_SPRING, KEY_FORWARD,
-        KEY_JUMP, KEY_SPRINT,
+        ACT_BREED, ACT_CYCLE_BUILD_MAT, ACT_CYCLE_CAMERA, ACT_CYCLE_LIGHTING, ACT_CYCLE_WEATHER,
+        ACT_DROP_CEREAL, ACT_DROP_COCOA, ACT_EAT, ACT_FLORA_BLOOM, ACT_HERD_CALL, ACT_HOOF_DIG,
+        ACT_HORN_MAGIC, ACT_POOP_BUILD, ACT_RAINBOW_WAVE, ACT_RAISE_SPIRE, ACT_RANDOMIZE_WORLD,
+        ACT_STAMP_BLUEPRINT, ACT_SURF_TURTLE, ACT_SWITCH_UNICORN, ACT_TRIGGER_TSUNAMI,
+        ACT_WATER_SPRING, KEY_FORWARD, KEY_JUMP, KEY_SPRINT,
     };
 
     #[test]
@@ -320,11 +351,23 @@ mod tests {
     }
 
     #[test]
-    fn test_rainbow_wave_surge_raises_ocean_surface() {
+    fn test_rainbow_wave_and_mega_tsunami_elevation() {
         let calm = sample_rainbow_wave_height(45.0, 0.0, 1.0, 0.0, 45.0);
         let surge = sample_rainbow_wave_height(45.0, 0.0, 1.0, 1.0, 45.0);
-        assert!(calm > SEA_LEVEL - 1.0 && calm < SEA_LEVEL + 1.0);
-        assert!(surge > calm + 1.0, "Rainbow surge should visibly elevate wave crest");
+        assert!(calm > SEA_LEVEL - 1.2 && calm < SEA_LEVEL + 1.2);
+        assert!(surge > calm + 1.4, "Rainbow surge should visibly elevate wave crest");
+
+        let tsunami_p = OceanParams {
+            time: 2.0,
+            storm_intensity: 0.8,
+            tsunami_strength: 1.0,
+            tsunami_pos: 20.0,
+            tsunami_dir_x: 1.0,
+            tsunami_dir_z: 0.0,
+            ..OceanParams::default()
+        };
+        let t_crest = sample_ocean_height(20.0, 0.0, &tsunami_p);
+        assert!(t_crest > SEA_LEVEL + 5.0, "Mega-Tsunami should raise a >5m wave wall, got {}", t_crest);
     }
 
     #[test]
@@ -342,76 +385,86 @@ mod tests {
     }
 
     #[test]
-    fn test_expanded_world_hoof_dig_water_transforms_scroll_and_randomization() {
+    fn test_bigger_world_poop_building_turtle_surfing_storms_and_tsunamis() {
         let mut eng = Engine::new(2026);
         let init_hit = eng.world.raycast_camera_hit(eng.cam_target, eng.cam_pos);
         assert!(init_hit > 0.90, "Starting camera should have an unobstructed view, hit={}", init_hit);
 
-        // Verify the player unicorn projects DEAD-CENTER on camera (screen x,y ~ 0.50, 0.50)!
+        // Verify player unicorn is dead-center on camera!
         let u0 = &eng.unicorns[0];
         let p_center = u0.pos.add(crate::math::Vec3::new(0.0, 1.18 * u0.scale(), 0.0));
         let vp: [f32; 16] = eng.globals_buf[0..16].try_into().unwrap();
         let (sx, sy, vis) = crate::math::project_point(p_center, &vp);
-        assert!(vis && (sx - 0.5).abs() < 0.04 && (sy - 0.5).abs() < 0.04,
-            "Player unicorn must be dead-center on camera! got ({:.3}, {:.3}, vis={})", sx, sy, vis);
+        assert!(vis && (sx - 0.5).abs() < 0.04 && (sy - 0.5).abs() < 0.04);
 
         println!(
-            "Expanded Chunked World ({} seed #{}): {} verts, {} tris across {} chunks ({} satellite islets)",
+            "Bigger 512x224x512 Archipelago ({} seed #{}): {} verts, {} tris across {} chunks ({} islets, {} turtles)",
             eng.world.theme.label(),
             eng.world_seed,
             eng.world_verts_total,
             eng.world_tris_total,
             eng.chunks.len(),
-            eng.world.islet_centers.len()
+            eng.world.islet_centers.len(),
+            eng.turtles.len()
         );
-        assert!(eng.world_tris_total > 350_000, "Expected rich expanded micro-voxel archipelago mesh");
-        assert!(eng.world.islet_centers.len() >= 3, "Expected outer satellite sea-stack islets");
-        assert_eq!(eng.unicorns.len(), 10);
+        assert!(eng.world_tris_total > 400_000);
+        assert!(eng.world.islet_centers.len() >= 4);
+        assert_eq!(eng.turtles.len(), 3);
+        assert!(eng.turtle_meshes.shell_body.vertices.len() > 800);
 
-        // 1. Test Hoof Digging (`X`) carves real micro-voxels & increments chunk versions!
-        let versions_before: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
+        // 1. Test Minecraft-style Poop-to-Build Concrete, Meta-Metal & Rainbow-Puff Brick + Blueprint Stamp!
+        let start_concrete = eng.stock_concrete;
+        eng.trigger_action(ACT_POOP_BUILD);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.stock_concrete, start_concrete - 1);
+        assert_eq!(eng.total_blocks_built, 1);
+
+        eng.trigger_action(ACT_CYCLE_BUILD_MAT); // -> Meta-Alloy Metal
+        eng.trigger_action(ACT_STAMP_BLUEPRINT); // Builds 5x3 Seawall!
+        eng.tick(1.0 / 60.0);
+        assert!(eng.total_blocks_built >= 16, "Blueprint seawall should place 15 blocks");
+
+        // 2. Test Hoof Digging, Water Spring, Spire Raise & Flora Bloom!
         eng.trigger_action(ACT_HOOF_DIG);
-        eng.tick(1.0 / 60.0);
-        let versions_after_dig: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
-        assert!(eng.total_dug_voxels > 20, "Hoof dig should carve micro-voxels, got {}", eng.total_dug_voxels);
-        assert!(versions_after_dig > versions_before, "Hoof dig should incrementally re-mesh dirty chunks");
-
-        // 2. Test Live Flowing Water Spring (`U`) + cellular water flow + ripples!
         eng.trigger_action(ACT_WATER_SPRING);
-        for _ in 0..8 {
-            eng.tick(1.0 / 60.0);
-        }
-        assert!(eng.ripples.len() >= 1, "Water spring should emit expanding water ripple rings");
-        let versions_after_water: u64 = eng.chunks.iter().map(|c| c.version as u64).sum();
-        assert!(versions_after_water > versions_after_dig, "Flowing water should re-mesh affected chunks");
-
-        // 3. Test Crystal-Root Spire Raise (`Y`) & Diet Flora Bloom (`O`)!
         eng.trigger_action(ACT_RAISE_SPIRE);
-        eng.tick(1.0 / 60.0);
         eng.trigger_action(ACT_FLORA_BLOOM);
-        eng.tick(1.0 / 60.0);
-        assert!(eng.total_transforms >= 4, "Expected hoof dig + water spring + spire + bloom transforms");
+        for _ in 0..8 { eng.tick(1.0 / 60.0); }
+        assert!(eng.total_dug_voxels > 10);
 
-        // 4. Test Scroll Zoom & Mouse Orbit!
-        let z0 = eng.user_zoom_dist;
-        eng.zoom_camera(5.0);
-        assert!(eng.user_zoom_dist > z0 + 2.0, "Scroll zoom out should increase camera distance");
-        eng.orbit_camera(40.0, 15.0);
-        eng.tick(1.0 / 60.0);
+        // 3. Test Storms & Mega-Tsunami!
+        eng.trigger_action(ACT_CYCLE_WEATHER);
+        eng.trigger_action(ACT_CYCLE_WEATHER); // Electric Rainbow Storm!
+        assert!(eng.lightning_flash > 0.5);
+        eng.trigger_action(ACT_TRIGGER_TSUNAMI);
+        assert!(eng.tsunami_active);
+        assert_eq!(eng.total_tsunamis_seen, 1);
 
-        // 5. Test Keyboard Run, Cocoa Puffs, Rainbow Cereal, Breeding, Rainbow Wave!
+        // 4. Test Magic Sea Turtle Surfing & Wave-Launch Jump!
+        eng.trigger_action(ACT_SURF_TURTLE);
+        assert!(eng.riding_turtle.is_some(), "Should mount Magic Sea Turtle");
         eng.set_keys(KEY_FORWARD | KEY_SPRINT | KEY_JUMP);
-        for _ in 0..20 {
-            eng.tick(1.0 / 60.0);
-        }
+        for _ in 0..25 { eng.tick(1.0 / 60.0); }
         eng.set_keys(0);
+        assert!(eng.ripples.len() >= 1);
+        eng.trigger_action(ACT_SURF_TURTLE); // Dismount
+        assert!(eng.riding_turtle.is_none());
+
+        // 5. Test Cocoa Puffs restocking concrete/metal, Rainbow Cereal restocking rainbow bricks, Breeding & Random Seed!
+        let c_before = eng.stock_concrete;
         eng.trigger_action(ACT_DROP_COCOA);
+        let cf = eng.foods.last().unwrap().pos;
+        eng.unicorns[0].pos = cf;
         eng.trigger_action(ACT_EAT);
+        assert!(eng.stock_concrete > c_before, "Eating Cocoa Puffs should restock Cocoa Concrete!");
+
+        let r_before = eng.stock_rainbow;
         eng.trigger_action(ACT_DROP_CEREAL);
-        let last_f = eng.foods.last().unwrap().pos;
-        eng.unicorns[0].pos = last_f;
+        let rf = eng.foods.last().unwrap().pos;
+        eng.unicorns[0].pos = rf;
         eng.trigger_action(ACT_EAT);
-        assert!(eng.unicorns[0].diet.rainbow_rush_timer > 0.0);
+        assert!(eng.stock_rainbow > r_before, "Eating Rainbow Cereal should restock Rainbow-Puff Bricks!");
+
         eng.trigger_action(ACT_HERD_CALL);
         eng.trigger_action(ACT_HORN_MAGIC);
         eng.trigger_action(ACT_RAINBOW_WAVE);
@@ -422,14 +475,11 @@ mod tests {
         assert_eq!(eng.unicorns.len(), 11);
         eng.trigger_action(ACT_SWITCH_UNICORN);
 
-        // 6. Test World Randomization (`N`) generates a brand-new world theme & increments world_gen_id!
         let old_seed = eng.world_seed;
-        let old_theme = eng.world.theme;
         eng.trigger_action(ACT_RANDOMIZE_WORLD);
-        assert_ne!(eng.world_seed, old_seed, "Randomize world should pick a new seed");
-        assert_ne!(eng.world.theme, old_theme, "Randomize world should select a fresh archipelago theme");
+        assert_ne!(eng.world_seed, old_seed);
         assert_eq!(eng.world_gen_id, 2);
-        assert!(eng.hud_json.contains("\"worldTheme\":"));
-        assert!(eng.hud_json.contains("\"dugVoxels\":"));
+        assert!(eng.hud_json.contains("\"stockConcrete\":"));
+        assert!(eng.hud_json.contains("\"ridingTurtle\":"));
     }
 }

@@ -119,8 +119,8 @@ html, body {
 .top-right {
   top: 14px;
   right: 14px;
-  width: 292px;
-  font-size: 0.77rem;
+  width: 318px;
+  font-size: 0.76rem;
 }
 
 .world-theme-row {
@@ -299,6 +299,11 @@ html, body {
   background: linear-gradient(90deg, #ff89b4, #ffe173, #68f5c7, #7cc8ff, #d396ff);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.alert-text {
+  color: #ff7c94;
+  text-shadow: 0 0 10px rgba(255, 86, 130, 0.75);
 }
 
 .engine-stats {

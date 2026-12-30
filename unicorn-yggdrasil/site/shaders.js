@@ -30,6 +30,8 @@ uniform vec3 uSkyHorizon;
 uniform float uTime;
 uniform float uNight;
 uniform float uSurgeStrength;
+uniform float uStormIntensity;
+uniform float uLightningFlash;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -70,26 +72,44 @@ void main() {
   // Physical Rayleigh horizon-to-zenith gradient
   vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.52));
 
-  // Mie forward-scattering solar corona & luminous atmospheric glow
+  // Mie forward-scattering solar corona & luminous atmospheric glow (muted under storm overcast)
+  float clearSky = 1.0 - uStormIntensity * 0.72;
   float sunCos = max(dot(dir, normalize(uSunDir)), 0.0);
   float mieGlow = pow(sunCos, 6.0) * 0.42 + pow(sunCos, 42.0) * 0.95;
   float sunDisc = smoothstep(0.9986, 0.9994, sunCos);
-  sky += uSunColor * mieGlow * (1.0 - uNight * 0.55);
-  sky += uSunColor * sunDisc * (6.0 - uNight * 3.5);
+  sky += uSunColor * mieGlow * (1.0 - uNight * 0.55) * clearSky;
+  sky += uSunColor * sunDisc * (6.0 - uNight * 3.5) * clearSky;
 
   // Subtle iridescent rainbow-prism atmospheric halo during Rainbow Wave surges or near sun!
   float haloRing = exp(-pow((sunCos - 0.92) * 18.0, 2.0)) * (0.20 + uSurgeStrength * 0.35);
-  sky += rainbow(dir.x * 1.4 + dir.y * 2.1 + uTime * 0.08) * haloRing * (1.0 - uNight * 0.4);
+  sky += rainbow(dir.x * 1.4 + dir.y * 2.1 + uTime * 0.08) * haloRing * (1.0 - uNight * 0.4) * (0.35 + 0.65 * clearSky);
 
-  // Drifting sunlit volumetric-feel high clouds
-  if (dir.y > 0.03) {
-    vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(uTime * 0.012, uTime * 0.006);
-    float c = fbm(cloudUv * 1.6);
-    float cMask = smoothstep(0.50, 0.80, c) * smoothstep(0.03, 0.26, dir.y) * smoothstep(0.95, 0.35, dir.y);
+  // Drifting sunlit volumetric-feel high clouds + brooding electric storm cloud deck!
+  if (dir.y > 0.02) {
+    float windSpd = 1.0 + uStormIntensity * 3.2;
+    vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(uTime * 0.012 * windSpd, uTime * 0.006 * windSpd);
+    float c = fbm(cloudUv * (1.6 + uStormIntensity * 0.55));
+    float cLo = mix(0.50, 0.26, uStormIntensity);
+    float cHi = mix(0.80, 0.64, uStormIntensity);
+    float cMask = smoothstep(cLo, cHi, c) * smoothstep(0.02, 0.22, dir.y) * smoothstep(0.98, 0.28, dir.y);
     vec3 cloudLit = mix(uSkyHorizon * 1.15, uSunColor * 1.35, pow(sunCos, 3.0) * 0.75 + 0.25);
     vec3 cloudShade = mix(uSkyZenith * 0.75, uSkyHorizon * 0.85, 0.5);
-    vec3 cloudCol = mix(cloudShade, cloudLit, smoothstep(0.48, 0.78, c));
-    sky = mix(sky, cloudCol, cMask * 0.58 * (1.0 - uNight * 0.65));
+    vec3 stormCloudCol = mix(vec3(0.08, 0.10, 0.18), vec3(0.24, 0.28, 0.42), smoothstep(cLo, cHi, c));
+    stormCloudCol += rainbow(cloudUv.x * 0.35 + uTime * 0.12) * 0.14 * uStormIntensity;
+    vec3 cloudCol = mix(mix(cloudShade, cloudLit, smoothstep(0.48, 0.78, c)), stormCloudCol, uStormIntensity * 0.85);
+    // Electric lightning sheet illuminating thunderheads from inside!
+    cloudCol += vec3(0.85, 0.92, 1.35) * uLightningFlash * (1.1 + 1.4 * smoothstep(cLo, cHi, c));
+    float cloudOpacity = mix(0.58 * (1.0 - uNight * 0.65), 0.92, uStormIntensity);
+    sky = mix(sky, cloudCol, cMask * cloudOpacity);
+  }
+
+  // Dramatic sky lightning bolt flash during Electric Rainbow Storms!
+  if (uLightningFlash > 0.02 && dir.y > 0.04) {
+    float boltX = sin(dir.y * 28.0 + floor(uTime * 3.0) * 4.7) * 0.035 + sin(dir.y * 74.0) * 0.012;
+    float boltCenter = sin(floor(uTime * 1.7) * 19.3) * 0.55;
+    float bolt = exp(-abs(dir.x - boltCenter - boltX) * 65.0) * smoothstep(0.04, 0.14, dir.y) * smoothstep(0.85, 0.45, dir.y);
+    sky += mix(vec3(0.85, 0.94, 1.4), rainbow(dir.y * 2.2 + uTime), 0.32) * bolt * uLightningFlash * 4.5;
+    sky += vec3(0.28, 0.34, 0.52) * uLightningFlash * 0.65;
   }
 
   // Shimmering Aurora Borealis ribbons & starfield arching above Yggdrasil at twilight/night!
@@ -271,6 +291,8 @@ uniform float uTime;
 uniform float uNight;
 uniform float uSeaLevel;
 uniform float uSurgeStrength;
+uniform float uStormIntensity;
+uniform float uLightningFlash;
 uniform int uLightCount;
 uniform vec4 uLightPosRad[16];
 uniform vec4 uLightColInt[16];
@@ -340,13 +362,13 @@ void main() {
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Micro-voxel cell coordinate (0.22m for expanded 448x224x448 world, 0.056m for unicorns/foods!)
+  // Micro-voxel cell coordinate (0.25m for expanded 512x224x512 world -> 4x4x4 = 1m Minecraft build blocks, 0.056m for entities!)
   int flagBits = int(floor(vFlags + 0.5));
   bool isEntity = (flagBits & 1) != 0;
   bool isFlowWater = (flagBits & 2) != 0;
   vec3 cellPos = isEntity
     ? (vLocalPos / 0.056)
-    : ((vWorldPos + vec3(49.28, 0.0, 49.28)) / 0.22);
+    : ((vWorldPos + vec3(64.0, 0.0, 64.0)) / 0.25);
 
   vec3 cellId = floor(cellPos - N * 0.02);
   vec3 f = fract(cellPos);
@@ -388,6 +410,7 @@ void main() {
   baseCol *= (0.91 + 0.09 * bevelShade);
 
   vec3 F0 = mix(vec3(0.04), baseCol, vMetallic);
+  float effRough = mix(vRoughness, max(0.10, vRoughness * 0.62), uStormIntensity * 0.68);
   float NdotV = max(dot(N, V), 0.001);
   float NdotL = max(dot(N, L), 0.0);
 
@@ -397,13 +420,13 @@ void main() {
   // Direct Sun / Moon GGX PBR Lighting
   vec3 H = normalize(V + L);
   float NdotH = max(dot(N, H), 0.0);
-  float D = distributionGGX(NdotH, vRoughness);
-  float G = geometrySmith(NdotV, NdotL, vRoughness);
+  float D = distributionGGX(NdotH, effRough);
+  float G = geometrySmith(NdotV, NdotL, effRough);
   vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
   vec3 spec = (D * G * F) / (4.0 * NdotV * NdotL + 0.001);
   vec3 kD = (vec3(1.0) - F) * (1.0 - vMetallic);
 
-  float sunInt = mix(3.25, 0.72, uNight);
+  float sunInt = mix(3.25, 0.72, uNight) * (1.0 - uStormIntensity * 0.42);
   vec3 sunRad = uSunColor * sunInt;
   vec3 direct = (kD * baseCol / PI + spec) * sunRad * NdotL * shadow;
 
@@ -415,7 +438,7 @@ void main() {
   }
 
   // Micro-voxel bevel edge specular catchlight
-  direct += uSunColor * bevelCatch * (0.30 + 0.70 * shadow) * (1.0 - vRoughness * 0.6) * NdotL;
+  direct += uSunColor * bevelCatch * (0.30 + 0.70 * shadow) * (1.0 - effRough * 0.6) * NdotL;
 
   // Rich Physically-Motivated Hemisphere Sky + Warm Forest Ground Bounce Ambient with Baked 4-Corner Voxel AO!
   float aoCurve = pow(clamp(vAo, 0.35, 1.0), 1.18);
@@ -424,11 +447,16 @@ void main() {
   vec3 skyAmb = mix(uSkyHorizon * 0.46, uSkyZenith * 0.60, 0.48);
   vec3 ambient = mix(groundBounce, skyAmb, skyBlend) * baseCol * aoCurve * (0.86 - uNight * 0.30);
 
-  // Subtle sky reflection on smooth / glossy micro-voxels (crystals, wet sand, hooves, rainbow cereal!)
+  // Electric Lightning Flash illumination across the entire micro-voxel archipelago!
+  if (uLightningFlash > 0.01) {
+    ambient += vec3(0.75, 0.88, 1.25) * baseCol * uLightningFlash * 1.45 * (0.35 + 0.65 * skyBlend) * aoCurve;
+  }
+
+  // Subtle sky reflection on smooth / glossy micro-voxels (crystals, meta-metal, rain-slick concrete, hooves, rainbow cereal!)
   vec3 R = reflect(-V, N);
   vec3 envRefl = mix(uSkyHorizon, uSkyZenith, clamp(R.y * 0.6 + 0.3, 0.0, 1.0));
   vec3 F_env = fresnelSchlick(NdotV, F0);
-  ambient += envRefl * F_env * (1.0 - vRoughness) * (1.0 - vRoughness) * 0.65 * aoCurve;
+  ambient += envRefl * F_env * (1.0 - effRough) * (1.0 - effRough) * (0.65 + uStormIntensity * 0.35) * aoCurve;
 
   // Up to 16 Real-Time Dynamic Point Lights (Unicorn horns, Yggdrasil sap veins, shrooms, crystals!)
   vec3 localLights = vec3(0.0);
@@ -464,12 +492,13 @@ void main() {
 
   vec3 color = direct + ambient + localLights + emissive;
 
-  // Photorealistic Aerial Perspective + Misty Ocean Height Fog
+  // Photorealistic Aerial Perspective + Misty Ocean / Storm Height Fog
   float dist = length(uCamPos - vWorldPos);
-  float distFog = 1.0 - exp(-pow(dist * 0.0068, 1.45));
-  float heightMist = exp(-max(vWorldPos.y - uSeaLevel, 0.0) * 0.14) * 0.22 * smoothstep(14.0, 65.0, dist);
-  float fogAmt = clamp(distFog + heightMist, 0.0, 0.86);
-  vec3 fogTarget = mix(uFogColor, uSunColor * 1.05, pow(max(dot(-V, L), 0.0), 5.0) * 0.42);
+  float fogDensity = 0.0056 + uStormIntensity * 0.0032;
+  float distFog = 1.0 - exp(-pow(dist * fogDensity, 1.45));
+  float heightMist = exp(-max(vWorldPos.y - uSeaLevel, 0.0) * 0.14) * (0.20 + uStormIntensity * 0.16) * smoothstep(14.0, 75.0, dist);
+  float fogAmt = clamp(distFog + heightMist, 0.0, 0.88);
+  vec3 fogTarget = mix(uFogColor, uSunColor * 1.05, pow(max(dot(-V, L), 0.0), 5.0) * 0.42 * (1.0 - uStormIntensity * 0.6));
   color = mix(color, pow(clamp(fogTarget, 0.0, 1.5), vec3(2.2)), fogAmt);
 
   fragColor = vec4(color, 1.0);
@@ -483,46 +512,74 @@ layout(location = 0) in vec2 aXZ;
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uSeaLevel;
+uniform float uStormIntensity;
 uniform float uSurgeStrength;
 uniform float uSurgeRadius;
+uniform float uTsunamiStrength;
+uniform float uTsunamiPos;
+uniform vec2 uTsunamiDir;
 
 out vec3 vWorldPos;
 out vec3 vNormal;
 out float vWaveCrest;
 out float vSurgeMask;
+out float vTsunamiMask;
 
-float waveHeight(vec2 p, out float surgeOut) {
-  float w1 = sin(p.x * 0.14 + p.y * 0.09 + uTime * 1.35) * 0.24;
-  float w2 = sin(-p.x * 0.08 + p.y * 0.17 + uTime * 1.72) * 0.16;
-  float w3 = sin(p.x * 0.31 - p.y * 0.25 + uTime * 2.40) * 0.07;
+// Matched 100% identically to Rust sample_ocean_height() in src/math.rs!
+float waveHeight(vec2 p, out float surgeOut, out float tsunamiOut) {
+  float chop = 1.0 + uStormIntensity * 1.45;
+  float spd = 1.0 + uStormIntensity * 0.42;
+  float t = uTime * spd;
+
+  float w1 = sin(p.x * 0.12 + p.y * 0.08 + t * 1.35) * 0.28 * chop;
+  float w2 = sin(-p.x * 0.07 + p.y * 0.15 + t * 1.72) * 0.20 * chop;
+  float w3 = sin(p.x * 0.26 - p.y * 0.22 + t * 2.45) * 0.10 * chop;
+  float w4 = sin(p.x * 0.44 + p.y * 0.37 - t * 3.10) * 0.06 * (0.4 + uStormIntensity * 1.4);
+
   float dist = length(p);
-  float ring = sin(dist * 0.24 - uTime * 1.85) * 0.15;
+  float ring = sin(dist * 0.20 - t * 1.75) * 0.17 * (1.0 + uStormIntensity * 0.65);
 
   float surge = 0.0;
   if (uSurgeStrength > 0.001) {
     float delta = dist - uSurgeRadius;
-    float env = exp(-(delta * delta) / 42.0);
+    float env = exp(-(delta * delta) / 56.0);
     float ang = atan(p.y, p.x);
-    surge = env * uSurgeStrength * 1.75 * (0.78 + 0.22 * sin(ang * 6.0 + uTime * 2.2));
+    surge = env * uSurgeStrength * 2.25 * (0.78 + 0.22 * sin(ang * 6.0 + uTime * 2.2));
   }
+
+  float tsunami = 0.0;
+  float tCrest = 0.0;
+  if (uTsunamiStrength > 0.001) {
+    float proj = p.x * uTsunamiDir.x + p.y * uTsunamiDir.y;
+    float perp = -p.x * uTsunamiDir.y + p.y * uTsunamiDir.x;
+    float curve = sin(perp * 0.045 + uTime * 0.6) * 3.5;
+    float delta = proj - (uTsunamiPos + curve);
+    float crest = exp(-(delta * delta) / 82.0) * 6.8;
+    float trough = exp(-((delta - 12.5) * (delta - 12.5)) / 70.0) * 1.45;
+    tsunami = (crest - trough) * uTsunamiStrength;
+    tCrest = crest * uTsunamiStrength;
+  }
+
   surgeOut = surge;
-  return uSeaLevel + w1 + w2 + w3 + ring + surge;
+  tsunamiOut = tCrest;
+  return uSeaLevel + w1 + w2 + w3 + w4 + ring + surge + tsunami;
 }
 
 void main() {
-  float s0, sx, sz;
-  float h0 = waveHeight(aXZ, s0);
+  float s0, sx, sz, t0, tx, tz;
+  float h0 = waveHeight(aXZ, s0, t0);
   float eps = 0.45;
-  float hx = waveHeight(aXZ + vec2(eps, 0.0), sx);
-  float hz = waveHeight(aXZ + vec2(0.0, eps), sz);
+  float hx = waveHeight(aXZ + vec2(eps, 0.0), sx, tx);
+  float hz = waveHeight(aXZ + vec2(0.0, eps), sz, tz);
 
   vec3 n = normalize(vec3(h0 - hx, eps, h0 - hz));
   vec3 wp = vec3(aXZ.x, h0, aXZ.y);
 
   vWorldPos = wp;
   vNormal = n;
-  vWaveCrest = clamp((h0 - uSeaLevel + 0.35) / 1.45, 0.0, 1.5);
-  vSurgeMask = clamp(s0 / 1.4, 0.0, 1.2);
+  vWaveCrest = clamp((h0 - uSeaLevel + 0.35) / 1.85, 0.0, 2.2);
+  vSurgeMask = clamp(s0 / 1.65, 0.0, 1.35);
+  vTsunamiMask = clamp(t0 / 4.2, 0.0, 1.6);
 
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
@@ -534,6 +591,7 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in float vWaveCrest;
 in float vSurgeMask;
+in float vTsunamiMask;
 
 out vec4 fragColor;
 
@@ -546,9 +604,11 @@ uniform vec3 uFogColor;
 uniform float uTime;
 uniform float uNight;
 uniform float uSurgeStrength;
+uniform float uStormIntensity;
+uniform float uLightningFlash;
 uniform float uSurgeRadius;
 uniform int uRippleCount;
-uniform vec4 uRipples[12];
+uniform vec4 uRipples[16];
 
 vec3 rainbow(float t) {
   return clamp(0.50 + 0.50 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))), 0.0, 1.0);
@@ -558,26 +618,27 @@ void main() {
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 L = normalize(uSunDir);
 
-  // Layered animated micro-capillary ripples + live unicorn splash rings!
-  float r1 = sin(vWorldPos.x * 1.45 + vWorldPos.z * 0.92 + uTime * 2.8) * 0.045;
-  float r2 = cos(vWorldPos.x * 0.88 - vWorldPos.z * 1.72 + uTime * 3.4) * 0.040;
-  float r3 = sin((vWorldPos.x + vWorldPos.z) * 2.9 - uTime * 4.1) * 0.022;
+  // Layered animated micro-capillary ripples + storm chop + Magic Turtle / unicorn wake rings!
+  float stormScale = 1.0 + uStormIntensity * 1.15;
+  float r1 = sin(vWorldPos.x * 1.45 + vWorldPos.z * 0.92 + uTime * 2.8) * 0.045 * stormScale;
+  float r2 = cos(vWorldPos.x * 0.88 - vWorldPos.z * 1.72 + uTime * 3.4) * 0.040 * stormScale;
+  float r3 = sin((vWorldPos.x + vWorldPos.z) * 2.9 - uTime * 4.1) * 0.024 * stormScale;
 
   float splashFoam = 0.0;
   vec2 splashGrad = vec2(0.0);
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 16; i++) {
     if (i >= uRippleCount) break;
     vec4 rp = uRipples[i];
     vec2 diff = vWorldPos.xz - rp.xy;
     float d = length(diff);
-    float ringR = rp.z * 5.2;
-    float band = exp(-pow((d - ringR) * 0.72, 2.0));
-    float fade = exp(-rp.z * 0.85) * rp.w;
+    float ringR = rp.z * 5.4;
+    float band = exp(-pow((d - ringR) * 0.70, 2.0));
+    float fade = exp(-rp.z * 0.82) * rp.w;
     float osc = sin((d - ringR) * 4.4);
     float amp = band * fade;
-    splashFoam += amp * (0.55 + 0.45 * osc);
+    splashFoam += amp * (0.58 + 0.42 * osc);
     if (d > 0.05) {
-      splashGrad += (diff / d) * (osc * amp * 0.22);
+      splashGrad += (diff / d) * (osc * amp * 0.24);
     }
   }
 
@@ -587,48 +648,49 @@ void main() {
   float fresnel = pow(1.0 - NdotV, 4.2);
 
   float distFromCenter = length(vWorldPos.xz);
-  // Organic liquid-glass Rainbow Ocean waves (sqrt radial stretch + swirling Gerstner wave dispersion,
-  // avoiding artificial horizon candy-stripes while keeping dramatic surging Rainbow Wave fronts!)
-  float swirl = sin(vWorldPos.x * 0.042 + uTime * 0.22) * 0.28 + cos(vWorldPos.z * 0.038 - uTime * 0.18) * 0.24;
-  float specPhase = sqrt(distFromCenter) * 0.38 - uTime * 0.18 + swirl + (N.x + N.z) * 0.85 + fresnel * 0.72;
+  float swirl = sin(vWorldPos.x * 0.038 + uTime * 0.22) * 0.28 + cos(vWorldPos.z * 0.034 - uTime * 0.18) * 0.24;
+  float specPhase = sqrt(distFromCenter) * 0.34 - uTime * 0.18 + swirl + (N.x + N.z) * 0.85 + fresnel * 0.72 + vTsunamiMask * 0.55;
   vec3 prismBand = rainbow(specPhase);
-  vec3 deepOcean = mix(vec3(0.03, 0.17, 0.34), vec3(0.02, 0.07, 0.19), uNight);
-  vec3 shallowTeal = vec3(0.10, 0.64, 0.76);
-  float shoreProx = 1.0 - smoothstep(26.0, 44.0, distFromCenter);
-  float horizonCalm = smoothstep(195.0, 48.0, distFromCenter);
+  vec3 deepOcean = mix(vec3(0.03, 0.17, 0.34), vec3(0.02, 0.07, 0.19), max(uNight, uStormIntensity * 0.65));
+  vec3 shallowTeal = vec3(0.10, 0.66, 0.78);
+  float shoreProx = 1.0 - smoothstep(34.0, 56.0, distFromCenter);
+  float horizonCalm = smoothstep(240.0, 56.0, distFromCenter);
 
-  // Blend deep jewel ocean -> luminous rainbow wave swells -> glowing Rainbow Wave Surge crest!
+  // Blend deep jewel ocean -> luminous rainbow wave swells -> towering Mega-Tsunami emerald-rainbow translucent wall!
   vec3 waterBody = mix(deepOcean, shallowTeal, shoreProx * 0.62);
-  float rainbowWeight = clamp((0.30 + 0.36 * vWaveCrest + 0.38 * fresnel) * (0.35 + 0.65 * horizonCalm) + vSurgeMask * 0.75, 0.0, 0.96);
-  waterBody = mix(waterBody, pow(prismBand, vec3(1.42)) * (0.74 + 0.58 * vWaveCrest), rainbowWeight);
+  waterBody = mix(waterBody, vec3(0.06, 0.55, 0.72) + prismBand * 0.45, clamp(vTsunamiMask * 0.65, 0.0, 0.82));
+  float rainbowWeight = clamp((0.30 + 0.34 * vWaveCrest + 0.38 * fresnel) * (0.35 + 0.65 * horizonCalm) + vSurgeMask * 0.75 + vTsunamiMask * 0.55, 0.0, 0.96);
+  waterBody = mix(waterBody, pow(prismBand, vec3(1.42)) * (0.74 + 0.52 * min(vWaveCrest, 1.5)), rainbowWeight);
 
-  // Reflected sky + solar glitter path
+  // Reflected sky + solar glitter path + storm lightning flash shimmer!
   vec3 R = reflect(-V, N);
   vec3 skyRefl = mix(pow(uSkyHorizon, vec3(2.0)), pow(uSkyZenith, vec3(2.0)), clamp(R.y * 0.8 + 0.15, 0.0, 1.0));
   vec3 H = normalize(V + L);
   float sunGlint = pow(max(dot(N, H), 0.0), 340.0) * 6.5 + pow(max(dot(N, H), 0.0), 36.0) * 0.55;
-  vec3 glintCol = mix(uSunColor, prismBand * 1.4, 0.38 + vSurgeMask * 0.45);
+  vec3 glintCol = mix(uSunColor, prismBand * 1.4, 0.38 + vSurgeMask * 0.45 + vTsunamiMask * 0.3);
 
-  // Sparkling coastal surf foam & Rainbow Wave Surge whitecaps!
-  float foamNoise = 0.5 + 0.5 * sin(vWorldPos.x * 1.9 + sin(vWorldPos.z * 1.6 + uTime * 2.2) * 2.4);
-  float coastalFoam = smoothstep(37.5, 29.0, distFromCenter) * smoothstep(0.38, 0.82, foamNoise + sin(distFromCenter * 1.4 - uTime * 3.0) * 0.35);
-  float crestFoam = smoothstep(0.45, 1.05, vSurgeMask) * (0.55 + 0.45 * foamNoise);
-  float foam = clamp(coastalFoam * 0.85 + crestFoam * 1.15 + splashFoam * 0.95, 0.0, 1.0);
-  vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), prismBand * 1.55, 0.42 + vSurgeMask * 0.45 + clamp(splashFoam, 0.0, 0.5));
+  // Sparkling coastal surf foam, storm whitecaps, Rainbow Surge crest & colossal Mega-Tsunami wall foam!
+  float foamNoise = 0.5 + 0.5 * sin(vWorldPos.x * 1.85 + sin(vWorldPos.z * 1.55 + uTime * 2.5) * 2.4);
+  float coastalFoam = smoothstep(46.0, 35.5, distFromCenter) * smoothstep(0.38, 0.82, foamNoise + sin(distFromCenter * 1.3 - uTime * 3.0) * 0.35);
+  float stormWhitecap = uStormIntensity * smoothstep(0.55, 1.35, vWaveCrest) * (0.45 + 0.55 * foamNoise);
+  float crestFoam = smoothstep(0.42, 1.05, vSurgeMask) * (0.55 + 0.45 * foamNoise);
+  float tsunamiFoam = smoothstep(0.45, 1.35, vTsunamiMask) * (0.65 + 0.35 * foamNoise);
+  float foam = clamp(coastalFoam * 0.82 + stormWhitecap * 0.85 + crestFoam * 1.15 + tsunamiFoam * 1.35 + splashFoam * 0.95, 0.0, 1.0);
+  vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), prismBand * 1.65, 0.40 + vSurgeMask * 0.40 + min(vTsunamiMask, 1.0) * 0.45 + clamp(splashFoam, 0.0, 0.45));
 
   vec3 col = mix(waterBody, skyRefl, clamp(0.14 + fresnel * 0.72, 0.0, 0.88));
-  col += glintCol * sunGlint * (1.0 - uNight * 0.45);
-  // Luminous emissive lift on surging Rainbow Wave front & interactive unicorn splash ripples!
-  col += prismBand * (vSurgeMask * 1.25 + splashFoam * 0.95);
-  col = mix(col, foamCol * (1.25 - uNight * 0.35), foam);
+  col += glintCol * sunGlint * (1.0 - uNight * 0.45) * (1.0 - uStormIntensity * 0.45);
+  col += vec3(0.70, 0.88, 1.25) * uLightningFlash * (0.45 + 1.35 * fresnel);
+  // Luminous emissive lift on surging Rainbow Wave front, towering Mega-Tsunami crest & surf wake ripples!
+  col += prismBand * (vSurgeMask * 1.20 + vTsunamiMask * 0.95 + splashFoam * 0.92);
+  col = mix(col, foamCol * (1.28 - uNight * 0.32), foam);
 
   // Horizon aerial fog blend
   float camDist = length(uCamPos - vWorldPos);
-  float fog = clamp(1.0 - exp(-pow(camDist * 0.0068, 1.55)), 0.0, 0.96);
+  float fog = clamp(1.0 - exp(-pow(camDist * (0.0056 + uStormIntensity * 0.0028), 1.55)), 0.0, 0.96);
   col = mix(col, pow(clamp(uFogColor, 0.0, 1.5), vec3(2.2)), fog);
 
-  // Subtle translucency right at the shallow sandy beach edge
-  float alpha = clamp(0.76 + (1.0 - shoreProx) * 0.22 + foam * 0.2 + fresnel * 0.18, 0.72, 0.99);
+  float alpha = clamp(0.78 + (1.0 - shoreProx) * 0.20 + foam * 0.20 + fresnel * 0.18 + vTsunamiMask * 0.22, 0.74, 0.99);
   fragColor = vec4(col, alpha);
 }
 `;
@@ -756,6 +818,8 @@ uniform sampler2D uSceneTex;
 uniform sampler2D uBloomTex;
 uniform sampler2D uGodRayTex;
 uniform float uSurgeStrength;
+uniform float uTsunamiStrength;
+uniform float uLightningFlash;
 
 vec3 acesToneMap(vec3 x) {
   const float a = 2.51;
@@ -767,9 +831,9 @@ vec3 acesToneMap(vec3 x) {
 }
 
 void main() {
-  // Subtle prismatic optical dispersion during dramatic Rainbow Wave Surges!
+  // Subtle prismatic optical dispersion during dramatic Rainbow Wave Surges & Mega-Tsunamis!
   vec2 fromCenter = vUv - 0.5;
-  float ca = 0.0012 + uSurgeStrength * 0.0028;
+  float ca = 0.0012 + uSurgeStrength * 0.0028 + uTsunamiStrength * 0.0024;
   vec3 scene;
   scene.r = texture(uSceneTex, vUv + fromCenter * ca).r;
   scene.g = texture(uSceneTex, vUv).g;
@@ -778,7 +842,7 @@ void main() {
   vec3 bloom = texture(uBloomTex, vUv).rgb;
   vec3 rays = texture(uGodRayTex, vUv).rgb;
 
-  vec3 hdr = scene + bloom * 0.34 + rays * 0.62;
+  vec3 hdr = scene + bloom * (0.34 + uLightningFlash * 0.22) + rays * 0.62;
   vec3 mapped = acesToneMap(hdr * 1.08);
 
   // Subtle cinematic vignette

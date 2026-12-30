@@ -783,3 +783,180 @@ fn build_prism_kelp_mesh() -> MeshBuffers {
 pub fn food_kind_index(kind: DietKind) -> usize {
     kind as usize
 }
+
+/// Ultra-fine articulated micro-voxel Magic Sea Turtle for surfing Rainbow Waves & Tsunamis!
+/// Built at 0.068m micro-voxels (~3.1m long, ~2.5m wide shell for a unicorn to surf proudly on top!).
+pub struct TurtleMeshes {
+    pub shell_body: MeshBuffers,
+    pub head: MeshBuffers,
+    pub flipper_left: MeshBuffers,
+    pub flipper_right: MeshBuffers,
+}
+
+pub const TURTLE_MICRO_SCALE: f32 = 0.068;
+
+pub fn build_turtle_meshes() -> TurtleMeshes {
+    TurtleMeshes {
+        shell_body: build_turtle_shell(),
+        head: build_turtle_head(),
+        flipper_left: build_turtle_flipper(1),
+        flipper_right: build_turtle_flipper(-1),
+    }
+}
+
+fn build_turtle_shell() -> MeshBuffers {
+    // Grid: X=28 (center 14), Y=14 (bottom 2..top 12), Z=34 (center 17, +Z forward)
+    let mut g = MicroGrid::new(28, 14, 34);
+    for y in 2..13i32 {
+        for z in 2..32i32 {
+            for x in 2..26i32 {
+                let nx = (x as f32 - 13.5) / 11.2;
+                let nz = (z as f32 - 16.5) / 14.0;
+                let r2 = nx * nx + nz * nz;
+                if r2 > 1.0 {
+                    continue;
+                }
+                let dome_h = 2.0 + (1.0 - r2).sqrt() * 8.6;
+                let yf = y as f32;
+                if yf >= 2.0 && yf <= dome_h {
+                    let is_belly = y <= 3;
+                    let is_rim = r2 > 0.78 && y <= 5;
+                    // Hexagonal glowing prismatic scute pattern on the domed carapace!
+                    let scute_x = ((x as f32 * 0.58).sin()).abs();
+                    let scute_z = ((z as f32 * 0.48 + (x as f32 * 0.25).sin()).sin()).abs();
+                    let is_ridge = (scute_x > 0.88 || scute_z > 0.88) && yf > dome_h - 1.3;
+                    let is_crest = nx.abs() < 0.14 && yf > dome_h - 1.2;
+
+                    let cell = if is_belly {
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: [236, 224, 178],
+                            roughness: 135,
+                            metallic: 20,
+                            emissive: 10,
+                            sss: 60,
+                            rainbow: 0,
+                        }
+                    } else if is_rim {
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: [255, 206, 78],
+                            roughness: 46,
+                            metallic: 165,
+                            emissive: to_u8(0.95 / 3.0),
+                            sss: 60,
+                            rainbow: 85,
+                        }
+                    } else if is_crest || is_ridge {
+                        let spec = rainbow_spectral((z as f32) * 0.045 + (x as f32) * 0.03);
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(blend_rgb(spec, [0.35, 1.0, 0.92], 0.45)),
+                            roughness: 28,
+                            metallic: 95,
+                            emissive: to_u8(1.55 / 3.0),
+                            sss: 180,
+                            rainbow: 220,
+                        }
+                    } else {
+                        let emerald = blend_rgb([0.08, 0.46, 0.44], [0.18, 0.72, 0.62], hash3(x, y, z));
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(emerald),
+                            roughness: 64,
+                            metallic: 38,
+                            emissive: to_u8(0.24 / 3.0),
+                            sss: 95,
+                            rainbow: 110,
+                        }
+                    };
+                    g.set(x, y, z, cell);
+                }
+            }
+        }
+    }
+    // Cute tapered sea-turtle tail at -Z
+    for s in 0..5i32 {
+        let col = [46, 176, 150];
+        let c = MicroVoxelCell { solid: true, rgb: col, roughness: 90, metallic: 18, emissive: 22, sss: 80, rainbow: 65 };
+        g.set(13, 3, 2 - s / 2, c);
+        g.set(14, 3, 2 - s / 2, c);
+    }
+    g.build_mesh([14.0, 3.0, 17.0], TURTLE_MICRO_SCALE)
+}
+
+fn build_turtle_head() -> MeshBuffers {
+    let mut g = MicroGrid::new(12, 10, 14);
+    for z in 1..12i32 {
+        let t = (z - 1) as f32 / 10.0;
+        let rx = 2.6 + (t * std::f32::consts::PI).sin() * 1.1;
+        let ry = 2.2 + (t * std::f32::consts::PI).sin() * 0.9;
+        let cy = 4.2 + t * 1.2;
+        for y in 1..9i32 {
+            for x in 1..11i32 {
+                let dx = (x as f32 - 5.5) / rx;
+                let dy = (y as f32 - cy) / ry;
+                if dx * dx + dy * dy <= 1.0 {
+                    let skin = blend_rgb([0.16, 0.72, 0.62], [0.42, 0.94, 0.82], t * 0.6 + hash3(x, y, z) * 0.3);
+                    g.set(
+                        x, y, z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(skin),
+                            roughness: 84,
+                            metallic: 22,
+                            emissive: to_u8(0.30 / 3.0),
+                            sss: 120,
+                            rainbow: 75,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    // Glowing golden-cyan friendly eyes + crown gem!
+    let eye = MicroVoxelCell { solid: true, rgb: [255, 232, 108], roughness: 16, metallic: 60, emissive: to_u8(1.8 / 3.0), sss: 60, rainbow: 60 };
+    let pupil = MicroVoxelCell { solid: true, rgb: [18, 22, 34], roughness: 12, metallic: 20, emissive: 0, sss: 0, rainbow: 0 };
+    g.set(3, 6, 8, eye);
+    g.set(8, 6, 8, eye);
+    g.set(3, 6, 9, pupil);
+    g.set(8, 6, 9, pupil);
+    let gem = MicroVoxelCell { solid: true, rgb: [120, 245, 255], roughness: 14, metallic: 120, emissive: to_u8(2.2 / 3.0), sss: 160, rainbow: 240 };
+    g.set(5, 8, 7, gem);
+    g.set(6, 8, 7, gem);
+    g.set(5, 9, 7, gem);
+    g.build_mesh([6.0, 4.0, 1.5], TURTLE_MICRO_SCALE)
+}
+
+fn build_turtle_flipper(sign: i32) -> MeshBuffers {
+    let mut g = MicroGrid::new(18, 6, 12);
+    let ox = if sign > 0 { 1 } else { 16 };
+    for s in 0..14i32 {
+        let t = s as f32 / 13.0;
+        let x = ox + sign * s;
+        let chord = ((1.0 - t * 0.58) * 6.5).round() as i32;
+        let z_lead = 9 - (s / 2);
+        for dz in 0..chord.max(2) {
+            let lead = dz == 0;
+            let col = if lead {
+                rainbow_spectral(t * 0.85 + 0.35)
+            } else {
+                blend_rgb([0.14, 0.68, 0.60], [0.32, 0.90, 0.84], t)
+            };
+            let cell = MicroVoxelCell {
+                solid: true,
+                rgb: rgb_u8(col),
+                roughness: if lead { 34 } else { 76 },
+                metallic: if lead { 80 } else { 20 },
+                emissive: to_u8((if lead { 1.35 } else { 0.32 }) / 3.0),
+                sss: 140,
+                rainbow: if lead { 210 } else { 85 },
+            };
+            g.set(x, 2, z_lead - dz, cell);
+            if s < 8 && dz < chord - 1 {
+                g.set(x, 3, z_lead - dz, cell);
+            }
+        }
+    }
+    g.build_mesh([ox as f32 + 0.5, 2.5, 8.0], TURTLE_MICRO_SCALE)
+}

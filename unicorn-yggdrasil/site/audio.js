@@ -64,12 +64,14 @@ export class Soundscape {
     this.oceanGain = gain;
   }
 
-  updateAmbience(surgeStrength, time) {
+  updateAmbience(surgeStrength, time, stormIntensity = 0, tsunamiStrength = 0) {
     if (!this.ctx || !this.oceanGain || this.muted) return;
     const now = this.ctx.currentTime;
-    const swell = 0.5 + 0.5 * Math.sin(time * 0.7);
-    this.oceanFilter.frequency.setTargetAtTime(280 + swell * 220 + surgeStrength * 520, now, 0.15);
-    this.oceanGain.gain.setTargetAtTime(0.032 + swell * 0.025 + surgeStrength * 0.055, now, 0.15);
+    const swell = 0.5 + 0.5 * Math.sin(time * (0.7 + stormIntensity * 0.45));
+    const cutoff = 280 + swell * 220 + surgeStrength * 520 + stormIntensity * 680 + tsunamiStrength * 450;
+    const gain = 0.032 + swell * 0.025 + surgeStrength * 0.055 + stormIntensity * 0.065 + tsunamiStrength * 0.075;
+    this.oceanFilter.frequency.setTargetAtTime(cutoff, now, 0.15);
+    this.oceanGain.gain.setTargetAtTime(gain, now, 0.15);
   }
 
   playEvent(code) {
@@ -91,6 +93,10 @@ export class Soundscape {
       case 11: this._playWaterSplash(); break;
       case 12: this._playSpireRaise(); break;
       case 13: this._playNewWorldArp(); break;
+      case 14: this._playPoopBuild(); break;
+      case 15: this._playTurtleMount(); break;
+      case 16: this._playThunder(); break;
+      case 17: this._playTsunamiSiren(); break;
     }
   }
 
@@ -208,5 +214,35 @@ export class Soundscape {
     [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
       this._tone(f, 0.55, 'sine', 0.05, i * 0.05);
     });
+  }
+
+  _playPoopBuild() {
+    // Cheeky pop + satisfying Minecraft-style concrete/metal block snap thud!
+    this._tone(165, 0.11, 'sine', 0.10, 0.0, 92);
+    this._noiseBurst(0.08, 420, 0.15, 0.06);
+    this._tone(210, 0.13, 'triangle', 0.08, 0.07, 130);
+    this._tone(620, 0.09, 'sine', 0.04, 0.10, 880);
+  }
+
+  _playTurtleMount() {
+    // Bubbly ocean splash + magical harmonic surfer chord!
+    this._noiseBurst(0.24, 1100, 0.11, 0.0);
+    [329.63, 440.0, 554.37, 659.25, 880.0].forEach((f, i) => {
+      this._tone(f, 0.34, 'sine', 0.055, i * 0.045, f * 1.04);
+    });
+  }
+
+  _playThunder() {
+    // Sharp electric lightning crack followed by rolling deep storm thunder
+    this._noiseBurst(0.14, 2400, 0.18, 0.0);
+    this._noiseBurst(1.15, 165, 0.22, 0.08);
+    this._tone(78, 0.95, 'sawtooth', 0.06, 0.08, 36);
+  }
+
+  _playTsunamiSiren() {
+    // Colossal deep ocean horn & rising tidal rumble
+    this._noiseBurst(1.4, 310, 0.18, 0.0);
+    this._tone(98, 1.35, 'sawtooth', 0.065, 0.0, 146.8);
+    this._tone(196, 1.20, 'triangle', 0.055, 0.12, 293.66);
   }
 }

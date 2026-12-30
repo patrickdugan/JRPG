@@ -1,60 +1,56 @@
 # Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation
 
-A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, genetics, and diet simulation built in **Rust** compiled to **WebAssembly (`wasm32-unknown-unknown`)** with a zero-copy **WebGL2 HDR** browser renderer — ready for direct **GitHub Pages** hosting & `<iframe>` embedding (zero Three.js, zero npm runtime dependencies).
+A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecraft-style builder, ocean-surfing, genetics, and diet simulation built in **Rust** compiled to **WebAssembly (`wasm32-unknown-unknown`)** with a zero-copy **WebGL2 HDR** browser renderer — ready for direct **GitHub Pages** hosting & `<iframe>` embedding (zero Three.js, zero npm runtime dependencies).
 
 ## Highlights
 
-- **Expanded Randomized Chunked Micro-Voxel Archipelago (`44,957,696` micro-voxels at `0.22m` across `1,372` `32³` chunks)**:
-  - **5 Randomized World Themes** (`N` key or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, and *Cocoa-Prism Root Atoll*.
-  - Towering braided **Yggdrasil World-Tree** with glowing sap veins, walkable Hollow Heart Sanctuary Arch, 6 massive root buttresses + walkable root bridges out to **outer satellite sea-stack islets**, carved subterranean **Crystal Grottos**, coastal crystal sea-arch, **1–3 randomized waterfalls**, and geothermal rainbow springs.
-- **Real-Time Hoof Digging, Water Flow & World Transforms (`< 2ms` incremental Rust chunk re-meshing)**:
-  - **`X` (Hoof Dig)**: Animated front-hoof pawing carves real micro-voxel craters/trenches, unearths buried **Cocoa Puff truffles**, **Rainbow Cereal pearls**, and **Crystal Geodes**, and triggers automatic seawater seepage near the coast.
-  - **`U` (Water Spring)**: Conjures cellular flowing rainbow-turquoise water that runs downhill, fills hoof-dug trenches, and cascades off cliffs into sparkling waterfalls.
-  - **`Y` (Raise Spire)**: Hoof stomp erupts a sculpted crystal-and-root pillar (build ocean bridges or ramps).
-  - **`O` (Diet Flora Bloom)**: Grows live micro-voxel Cocoa Puff shrubs, Rainbow Cereal crystal basins, or glowing bioluminescent mushrooms matching your active diet.
-  - **Interactive Water Effects**: Expanding concentric rainbow splash ripple rings in the ocean shader + animated water flow streaks + spray particles whenever unicorns wade, jump, dig, or summon springs.
-- **Scroll & Explore**: Mouse wheel / trackpad **scroll zooms smoothly** (`2.4m` macro close-up to `66m` archipelago overview), optional drag-orbit alongside 100% keyboard controls, plus a **Free Explore Camera (`C`)**.
-- **Photorealistic WebGL2 HDR Lighting**:
-  - Physically-motivated Rayleigh & Mie atmospheric sky, solar corona, drifting sunlit clouds, stars, and **Aurora Borealis** ribbons.
-  - `2048×2048` 16-tap rotated Poisson PCF soft shadows, 4-corner baked voxel ambient occlusion, per-micro-voxel chamfered bevel edge catchlights, backlit canopy subsurface scattering, 16 real-time dynamic point lights, underwater rainbow caustics, volumetric crepuscular god-rays, multi-pass HDR bloom, and ACES filmic tone mapping.
-- **5 Distinct Diets (including Cocoa Puffs & Rainbow Cereal)**:
-  - **Cocoa Puffs**: Bumpy chocolate micro-voxel puff clusters -> *Cocoa Zoomies* stamina surge, warm cocoa-gold coat adaptation, chocolate crumb bursts.
-  - **Rainbow Cereal**: Hollow frosted 6-color micro-voxel torus O-rings -> *Rainbow Sugar-Rush* top gallop speed, air-lift jump boost, iridescent shimmer, washes ashore during Rainbow Wave surges.
-  - **Starlight Moss**, **Yggdrasil Golden Apples** (awakens rare genetic mutations!), and **Prism Kelp** (*Wave-Stride* surf agility).
-- **Diploid Mendelian + Polygenic Unicorn Genetics (10 Loci)**:
-  - Heritable Coat Pigmentation, Coat Patterns, Iridescent Sheen, 6 sculpted micro-voxel Horn geometries, Mane/Tail Chromatics, 3 articulated Wing morphologies, Stature, Horn Light Hue, Bioluminescence, and Diet Affinity.
-  - Breed Gen-2+ foals live (`B` key) and inspect full chromosomes, allele codes, lineage, and diet composition (`G` key).
-- **Infinite Rainbow Ocean & Rainbow Wave Surges**:
-  - Shared Rust/GLSL Gerstner iridescent ocean waves with prismatic Fresnel reflections, coastal surf foam, and sweeping **Rainbow Wave Surges** (`V` key or automatic tide cycle) that wash fresh **Rainbow Cereal** onto the Yggdrasil beaches.
+- **Expanded Randomized Chunked Micro-Voxel World (`58,720,256` micro-voxels at `0.25m`, `128m × 56m × 128m`, `1,792` `32³` chunks)**:
+  - **7 Randomized World Themes** (`N` key, HUD dice button, or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*.
+  - Towering braided **Yggdrasil World-Tree**, walkable Hollow Heart Sanctuary Arch, 4–6 outer satellite sea-stack islets, floating sky-crystal islets, 3 subterranean Crystal Grottos, coastal sea-arches, 2–4 waterfalls, 3 breachable elevated mountain lakes, and a starter South Concrete/Meta-Metal Surf Pier.
+- **Minecraft-Style Poop-to-Build Concrete, Meta-Alloy Metal & Rainbow-Puff Bricks**:
+  - Eating **Cocoa Puffs** (`1` -> `F`) stocks **Cocoa Concrete (+5)** & **Meta-Alloy Metal (+3)**; eating **Rainbow Cereal** (`2` -> `F`) stocks **Rainbow-Puff Bricks (+5)** & **Metal (+2)**; digging Crystal Geodes yields **+4 Meta-Metal**.
+  - **`5` / `K` (Poop Build)**: Tail-lift squat drops a sculpted `4×4×4` micro-voxel (`1.0m`) Minecraft block with bevelled trim snapped cleanly to the 1m build grid behind your unicorn, auto-stacking upward to build forts, piers, ramps, and dams!
+  - **`6` (Cycle Material)**: Switch between **Cocoa Concrete**, **Meta-Alloy Metal**, and **Rainbow-Puff Brick**.
+  - **`7` (Blueprint Stamp)**: Instantly extrude rotating cardinal-aligned structures: *Tsunami-Breaker Seawall (5×3)*, *Ocean Arch Bridge Span (5×3 with downward foundation pillars)*, and *Prism Beacon Watchtower (3×3 hollow tower with doorway & glowing prism roof)*.
+- **Magic Sea Turtle Ocean Surfing (`8` / `J`)**:
+  - 3 articulated iridescent micro-voxel **Magic Sea Turtles** patrol the Rainbow Ocean (with one waiting off the South Surf Pier).
+  - Press **`8` / `J`** to mount (or summon) a Magic Turtle, ride exact 3D wave height & pitch/roll normals, catch downhill wave-face speed boosts up to **28 m/s** on Mega-Tsunamis, press **`Space`** for aerial wave-crest launches, and leave expanding rainbow wake rings!
+- **Dynamic Storms, Lightning, Waves & Occasional 7-Meter Mega-Tsunamis**:
+  - **`L` (Weather Cycle)** & automatic weather shifts: *Sunlit Breeze* -> *Rainbow Squall* -> *Electric Rainbow Storm* (darkened rain-slick PBR materials, slanting rainbow rain micro-voxels, thunderheads, sky lightning bolts, and rolling thunder SFX).
+  - **`V` (Rainbow Wave Surge)** & **`9` (Mega-Tsunami)** plus occasional natural tsunami events: colossal **6.8m** directional rainbow wave walls with realistic leading drawdown troughs, crest spray curtains, and shore food wash-ups.
+- **Real-Time Hoof Digging, Breachable Water Physics & World Transforms (`< 2ms` incremental Rust chunk re-meshing)**:
+  - **`X` (Hoof Dig)**: Carves craters/trenches, unearths buried **Cocoa Puffs**, **Rainbow Cereal**, and **Crystal Geodes**, and wakes up nearby water to breach mountain lakes or player-built Concrete dams!
+  - **`U` (Water Spring)**, **`Y` (Raise Spire)**, **`O` (Diet Flora Bloom)**.
+- **5 Distinct Diets & Diploid 10-Locus Unicorn Genetics**:
+  - Sculpted micro-voxel **Cocoa Puffs**, hollow 6-color torus **Rainbow Cereal**, **Starlight Moss**, **Yggdrasil Golden Apples**, and **Prism Kelp**.
+  - Breed Gen-2+ foals live (`B`) and inspect full chromosomes, allele codes, lineage, and diet composition (`G`).
 
 ## 100% Keyboard Controls
 
 | Key | Action |
 |---|---|
-| `WASD` / `Arrow Keys` | Run & steer across Yggdrasil mountain, root bridges, and rainbow surf |
-| `Shift` | Gallop / Sprint (diet-infused hoof spark trails) |
-| `Space` | Jump (hold midair to Wing-Glide or Rainbow Cereal Sugar-Float) |
-| `Q` / `E` (or `J` / `L`) / Drag | Smoothly orbit camera left / right |
-| `Scroll` / `-` `=` (`[` `]`) | Smooth zoom from `2.4m` close-up to `66m` archipelago overview |
-| `R` / `Z` (or `I` / `K`) | Tilt camera pitch up / down |
-| `X` | **Hoof Dig** — carve real micro-voxel pits/trenches, unearth treasures & seawater seepage |
-| `U` | **Water Spring** — summon cellular flowing water that fills trenches & cascades off cliffs |
+| `WASD` / `Arrow Keys` | Run freely across Yggdrasil or carve waves while surfing the Magic Turtle |
+| `Shift` | Gallop / Surf Turbo Boost |
+| `Space` | Jump / Wing-Glide / Magic Turtle Wave-Crest Aerial Launch |
+| `5` / `K` | **Poop Build** — place a `1m` (`4×4×4`) Concrete, Meta-Metal, or Rainbow-Puff Brick block |
+| `6` | Cycle build material (**Cocoa Concrete** / **Meta-Alloy Metal** / **Rainbow-Puff Brick**) |
+| `7` | **Blueprint Stamp** — build Seawall, Ocean Arch Bridge, or Prism Watchtower |
+| `8` / `J` | **Surf Magic Sea Turtle** — mount, summon, or dismount |
+| `L` | Cycle Weather (*Sunlit Breeze* / *Rainbow Squall* / *Electric Rainbow Storm*) |
+| `9` | Trigger a **7-Meter Rainbow Mega-Tsunami** |
+| `V` | Summon a radial **Rainbow Wave Surge** |
+| `X` | **Hoof Dig** — carve trenches, unearth treasures, and breach lakes/dams |
+| `U` | **Water Spring** — summon pressurized flowing water that fills trenches & cascades off cliffs |
 | `Y` | **Raise Spire** — hoof stomp raising a sculpted crystal & root pillar |
 | `O` | **Diet Flora Bloom** — sprout Cocoa Puff shrubs, Rainbow Cereal basins, or glowing mushrooms |
-| `N` | **Randomize World** — instantly generate a brand-new Yggdrasil archipelago seed & theme |
-| `F` / `Enter` | Eat nearby Cocoa Puffs, Rainbow Cereal, Moss, Golden Apples, or Kelp |
-| `1` | Scatter **Cocoa Puffs** in front of your unicorn |
-| `2` | Scatter **Rainbow Cereal** rings in front of your unicorn |
-| `3` | **Herd Call** — sing to gather & bond nearby unicorns |
-| `4` | **Horn Magic Burst** — diet-infused radial magic pulse |
-| `B` | **Court & Breed** with a nearby adult unicorn -> spawns a diploid Gen-2+ foal! |
-| `Tab` | Switch active playable unicorn (possess any herd member or bred foal) |
-| `V` | Summon a **Rainbow Wave Surge** across the Rainbow Ocean |
-| `G` | Open keyboard-navigable **Diploid Genetics & Herd Lineage Inspector** (`↑`/`↓`, `Enter`, `Esc`) |
-| `T` | Cycle photorealistic lighting (`Golden Sunbeams`, `Dawn Mist`, `Midday Crystal`, `Prism Sunset`, `Aurora Midnight`, `Live Cycle`) |
-| `C` | Cycle camera preset (`Cinematic Follow`, `Close-Up`, `Yggdrasil Vista`, `Orbital Showcase`) |
-| `H` | Toggle HUD for pure photorealistic photo mode |
-| `M` / `N` | Mute / unmute procedural Web Audio soundscape |
+| `N` | **Randomize World** — generate a brand-new random seed across 7 archipelago themes |
+| `F` / `Enter` | Eat nearby Cocoa Puffs, Rainbow Cereal, Moss, Golden Apples, or Kelp (restocks build materials!) |
+| `1` / `2` | Scatter **Cocoa Puffs** (`1`) or **Rainbow Cereal** (`2`) in front of your unicorn |
+| `3` / `4` | **Herd Call** (`3`) / **Horn Magic Burst** (`4`) |
+| `B` / `Tab` / `G` | **Breed Foal** (`B`) / **Switch Unicorn** (`Tab`) / **Diploid Genetics Inspector** (`G`) |
+| `Q` / `E` / `R` / `Z` / Drag | Smoothly orbit and tilt camera |
+| `Scroll` / `-` `=` | Smooth zoom from `2.8m` close-up to `78m` archipelago vista |
+| `T` / `C` / `P` / `H` / `M` | Lighting Preset (`T`) / Camera Preset (`C`) / Snap-Center (`P`) / Photo Mode (`H`) / Mute (`M`) |
 
 ## Build & Run Locally
 
@@ -70,7 +66,7 @@ python launch.py
 
 ## GitHub Pages Embed
 
-The self-contained static bundle lives in `unicorn-yggdrasil/site/` (`index.html`, `styles.css`, `app.js`, `renderer.js`, `shaders.js`, `audio.js`, `unicorn_yggdrasil.wasm`) and can be deployed directly via `.github/workflows/unicorn-yggdrasil-pages.yml` or embedded in any webpage:
+The self-contained static bundle lives in `unicorn-yggdrasil/site/` (`index.html`, `styles.css`, `app.js`, `renderer.js`, `shaders.js`, `audio.js`, `unicorn_yggdrasil.wasm`) and deploys directly via `.github/workflows/unicorn-yggdrasil-pages.yml`:
 
 ```html
 <iframe src="https://patrickdugan.github.io/JRPG/" width="1280" height="720" style="border:0;" allowfullscreen></iframe>

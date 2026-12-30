@@ -1,9 +1,37 @@
 //! Deterministic PRNG, 2D/3D procedural noise, Vec3/Mat4 linear algebra,
-//! color conversion, and shared Rainbow Ocean Gerstner wave physics.
+//! color conversion, and shared CPU/GPU Multi-Octave Rainbow Ocean, Storm Chop,
+//! Tidal Wave & Mega-Tsunami physics (with analytic 3D surface normals for Magic Turtle surfing!).
 
 use std::f32::consts::PI;
 
-pub const SEA_LEVEL: f32 = 2.6;
+pub const SEA_LEVEL: f32 = 2.75;
+
+#[derive(Clone, Copy, Debug)]
+pub struct OceanParams {
+    pub time: f32,
+    pub storm_intensity: f32,    // 0.0 (calm) .. 1.0 (raging rainbow storm!)
+    pub surge_strength: f32,     // 0.0 .. 1.0 (regular Rainbow Wave Surge)
+    pub surge_radius: f32,       // radial front distance from island center
+    pub tsunami_strength: f32,   // 0.0 .. 1.0 (massive 6.5m-8m Mega-Tsunami wall!)
+    pub tsunami_pos: f32,        // signed plane coordinate along tsunami travel axis
+    pub tsunami_dir_x: f32,      // unit travel vector X
+    pub tsunami_dir_z: f32,      // unit travel vector Z
+}
+
+impl Default for OceanParams {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            storm_intensity: 0.0,
+            surge_strength: 0.0,
+            surge_radius: 90.0,
+            tsunami_strength: 0.0,
+            tsunami_pos: -120.0,
+            tsunami_dir_x: 0.6,
+            tsunami_dir_z: 0.8,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rng {
@@ -170,7 +198,48 @@ pub fn blend_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
 }
 
-/// Shared Rainbow Ocean wave height (matched identically by GLSL rainbowOceanShader).
+/// Shared multi-octave Rainbow Ocean + Storm Swell + Radial Tidal Wave + Directional Mega-Tsunami height!
+/// Matched 100% identically in GLSL `OCEAN_VS`.
+#[inline]
+pub fn sample_ocean_height(x: f32, z: f32, p: &OceanParams) -> f32 {
+    let chop = 1.0 + p.storm_intensity * 1.45;
+    let spd = 1.0 + p.storm_intensity * 0.42;
+    let t = p.time * spd;
+
+    let w1 = (x * 0.12 + z * 0.08 + t * 1.35).sin() * 0.28 * chop;
+    let w2 = (-x * 0.07 + z * 0.15 + t * 1.72).sin() * 0.20 * chop;
+    let w3 = (x * 0.26 - z * 0.22 + t * 2.45).sin() * 0.10 * chop;
+    let w4 = (x * 0.44 + z * 0.37 - t * 3.10).sin() * 0.06 * (0.4 + p.storm_intensity * 1.4);
+
+    let dist = x.hypot(z);
+    let ring = (dist * 0.20 - t * 1.75).sin() * 0.17 * (1.0 + p.storm_intensity * 0.65);
+
+    // Regular Radial Rainbow Wave Surge (V key)
+    let mut surge = 0.0;
+    if p.surge_strength > 0.001 {
+        let delta = dist - p.surge_radius;
+        let env = (-(delta * delta) / 56.0).exp();
+        let angle = z.atan2(x);
+        surge = env * p.surge_strength * 2.25 * (0.78 + 0.22 * (angle * 6.0 + p.time * 2.2).sin());
+    }
+
+    // Colossal Mega-Tsunami Wave Wall (with realistic leading drawdown trough + towering 6.8m crest!)
+    let mut tsunami = 0.0;
+    if p.tsunami_strength > 0.001 {
+        let proj = x * p.tsunami_dir_x + z * p.tsunami_dir_z;
+        let perp = -x * p.tsunami_dir_z + z * p.tsunami_dir_x;
+        let curve = (perp * 0.045 + p.time * 0.6).sin() * 3.5;
+        let delta = proj - (p.tsunami_pos + curve);
+        // Steep asymmetric tsunami crest + leading drawdown trough ahead (+delta)
+        let crest = (-(delta * delta) / 82.0).exp() * 6.8;
+        let trough = (-((delta - 12.5) * (delta - 12.5)) / 70.0).exp() * 1.45;
+        tsunami = (crest - trough) * p.tsunami_strength;
+    }
+
+    SEA_LEVEL + w1 + w2 + w3 + w4 + ring + surge + tsunami
+}
+
+/// Convenience legacy wrapper for unit tests & quick callers
 #[inline]
 pub fn sample_rainbow_wave_height(
     x: f32,
@@ -179,20 +248,27 @@ pub fn sample_rainbow_wave_height(
     surge_strength: f32,
     surge_radius: f32,
 ) -> f32 {
-    let w1 = (x * 0.14 + z * 0.09 + time * 1.35).sin() * 0.24;
-    let w2 = (-x * 0.08 + z * 0.17 + time * 1.72).sin() * 0.16;
-    let w3 = (x * 0.31 - z * 0.25 + time * 2.40).sin() * 0.07;
-    let dist = x.hypot(z);
-    let ring = (dist * 0.24 - time * 1.85).sin() * 0.15;
+    sample_ocean_height(
+        x,
+        z,
+        &OceanParams {
+            time,
+            surge_strength,
+            surge_radius,
+            ..OceanParams::default()
+        },
+    )
+}
 
-    let mut surge = 0.0;
-    if surge_strength > 0.001 {
-        let delta = dist - surge_radius;
-        let env = (-(delta * delta) / 42.0).exp();
-        let angle = z.atan2(x);
-        surge = env * surge_strength * 1.75 * (0.78 + 0.22 * (angle * 6.0 + time * 2.2).sin());
-    }
-    SEA_LEVEL + w1 + w2 + w3 + ring + surge
+/// Samples exact 3D wave height + surface normal for authentic Magic Turtle surfing pitch/roll & boost!
+#[inline]
+pub fn sample_ocean_height_and_normal(x: f32, z: f32, p: &OceanParams) -> (f32, Vec3) {
+    let eps = 0.45;
+    let h0 = sample_ocean_height(x, z, p);
+    let hx = sample_ocean_height(x + eps, z, p);
+    let hz = sample_ocean_height(x, z + eps, p);
+    let n = Vec3::new(h0 - hx, eps, h0 - hz).norm();
+    (h0, n)
 }
 
 #[derive(Clone, Copy, Debug, Default)]

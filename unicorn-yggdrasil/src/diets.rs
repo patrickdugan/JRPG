@@ -217,7 +217,7 @@ pub fn populate_world_foods(world: &VoxelWorld, rng: &mut Rng) -> Vec<FoodItem> 
         }
     }
     // Plus welcoming starter Cocoa Puffs right in the opening clearing to the left of Aurelia!
-    for (x, z) in [(-2.6, 24.4), (-4.5, 23.0), (-1.9, 26.6), (-7.2, 21.2)] {
+    for (x, z) in [(-2.6, 29.4), (-4.5, 28.0), (-1.9, 31.6), (-7.2, 26.2)] {
         push_food(DietKind::CocoaPuffs, x, z, rng);
     }
 
@@ -230,7 +230,7 @@ pub fn populate_world_foods(world: &VoxelWorld, rng: &mut Rng) -> Vec<FoodItem> 
         }
     }
     // Welcoming starter Rainbow Cereal rings right in the opening clearing to the right of Aurelia!
-    for (x, z) in [(2.5, 24.4), (4.4, 23.1), (1.8, 26.8), (7.5, 21.4)] {
+    for (x, z) in [(2.5, 29.4), (4.4, 28.1), (1.8, 31.8), (7.5, 26.4)] {
         push_food(DietKind::RainbowCereal, x, z, rng);
     }
 
