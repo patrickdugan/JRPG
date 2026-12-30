@@ -66,8 +66,9 @@ export function createPlayerState() {
     // Heroic Car / Jeepney Catch Stance & Crash!
     caughtVehicle: null,
     carCatchTimer: 0,
-    carCatchDuration: 0.62,
-    carCatchInitialSpeed: 15,
+    carCatchDuration: 1.32,
+    carCatchPhase: 'none', // 'none' | 'impact' | 'skid' | 'crash'
+    carCatchInitialSpeed: 16,
     carCrashedTriggered: false,
     carCatchCooldown: 0,
     carStopCount: 0,
@@ -145,32 +146,38 @@ function attachWebSwing(p, anchor, isConveyorChain = false) {
 }
 
 function executeWallJump(p, nx, nz, contactX, contactY, contactZ, camFwd, charge = 0, buildingId = 0) {
-  const awaySpd = 15.5 + charge * 12.5;
-  const upSpd = 18.0 + charge * 13.0;
-  // Blend wall normal kick with slight forward steer so alley chains climb smoothly!
-  const steerFwd = Math.max(0, camFwd.x * nx + camFwd.z * nz);
-  p.vel.x = nx * awaySpd + camFwd.x * (5.0 + steerFwd * 4.5);
+  const awaySpd = 17.5 + charge * 13.0;
+  const upSpd = 20.0 + charge * 13.5;
+  // Strip any component of camFwd pointing BACK into the wall so wall-jumps NEVER pull you back into the same building!
+  let steerX = camFwd.x;
+  let steerZ = camFwd.z;
+  const intoWall = steerX * nx + steerZ * nz;
+  if (intoWall < 0) {
+    steerX -= nx * intoWall;
+    steerZ -= nz * intoWall;
+  }
+  p.vel.x = nx * awaySpd + steerX * 7.5;
   p.vel.y = upSpd;
-  p.vel.z = nz * awaySpd + camFwd.z * (5.0 + steerFwd * 4.5);
+  p.vel.z = nz * awaySpd + steerZ * 7.5;
   p.yaw = Math.atan2(p.vel.x, p.vel.z);
 
   p.mode = 'air';
   p.wallBuilding = null;
-  p.wallCooldown = 0.22;
-  p.wallJumpFlipTimer = 0.42;
+  p.wallCooldown = 0.20;
+  p.wallJumpFlipTimer = 0.44;
   p.chargeJump = 0;
   p.chargeHolding = false;
 
   if (buildingId && buildingId !== p.lastWallBuildingId) {
-    p.wallJumpChain = Math.min(p.wallJumpChain + 1, 10);
+    p.wallJumpChain = Math.min(p.wallJumpChain + 1, 12);
   } else {
     p.wallJumpChain = Math.max(1, p.wallJumpChain);
   }
   p.lastWallBuildingId = buildingId;
 
-  const pts = 60 + p.wallJumpChain * 35 + Math.round(charge * 80);
+  const pts = 75 + p.wallJumpChain * 40 + Math.round(charge * 90);
   p.heroPoints += pts;
-  p.reflex = Math.min(p.maxReflex, p.reflex + 8);
+  p.reflex = Math.min(p.maxReflex, p.reflex + 10);
 
   pushEvent(p, 'wall_jump', {
     x: contactX, y: contactY, z: contactZ,
@@ -182,7 +189,7 @@ function executeWallJump(p, nx, nz, contactX, contactY, contactZ, camFwd, charge
 }
 
 function checkVehicleBumpAndCatch(p, city) {
-  if (p.carCatchCooldown > 0 || p.pos.y > 2.35 || p.mode === 'swing' || p.mode === 'zip' || p.mode === 'wall' || p.mode === 'car_catch') {
+  if (p.carCatchCooldown > 0 || p.pos.y > 2.65 || p.mode === 'swing' || p.mode === 'zip' || p.mode === 'wall' || p.mode === 'car_catch') {
     return false;
   }
   for (const v of city.jeepneys) {
@@ -197,8 +204,8 @@ function checkVehicleBumpAndCatch(p, city) {
     const along = dx * fx + dz * fz;
     const lateral = dx * rx + dz * rz;
 
-    // Catch envelope: front bumper + body collision zone!
-    if (Math.abs(lateral) <= v.halfW + 0.72 && along >= -v.halfL * 0.7 && along <= v.halfL + 1.35) {
+    // Generous front bumper + body collision envelope so bumping into any moving car/jeepney always triggers the catch!
+    if (Math.abs(lateral) <= v.halfW + 0.92 && along >= -v.halfL * 0.75 && along <= v.halfL + 1.55) {
       p.mode = 'car_catch';
       p.perched = false;
       p.diving = false;
@@ -207,14 +214,15 @@ function checkVehicleBumpAndCatch(p, city) {
       p.anchor = null;
       p.caughtVehicle = v;
       p.carCatchTimer = 0;
-      p.carCatchDuration = 0.62;
-      p.carCatchInitialSpeed = Math.max(v.speed, 13.5);
+      p.carCatchDuration = 1.32;
+      p.carCatchPhase = 'impact';
+      p.carCatchInitialSpeed = Math.max(v.speed, 15.5);
       p.carCrashedTriggered = false;
 
       v.caughtByPlayer = true;
-      // Snap Toto cleanly in front of the oncoming bumper facing directly into the car!
-      p.pos.x = v.x + fx * (v.halfL + 0.68);
-      p.pos.z = v.z + fz * (v.halfL + 0.68);
+      // Snap Toto cleanly right in front of the oncoming bumper facing directly INTO the car!
+      p.pos.x = v.x + fx * (v.halfL + 0.66);
+      p.pos.z = v.z + fz * (v.halfL + 0.66);
       p.pos.y = 0;
       p.yaw = Math.atan2(-fx, -fz);
       p.vel.x = fx * p.carCatchInitialSpeed;
@@ -224,7 +232,7 @@ function checkVehicleBumpAndCatch(p, city) {
       pushEvent(p, 'car_catch_start', {
         vehicleId: v.id,
         kind: v.kind,
-        x: p.pos.x, y: 0.9, z: p.pos.z,
+        x: p.pos.x, y: 0.95, z: p.pos.z,
       });
       return true;
     }
@@ -298,81 +306,105 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   p.previewAnchor = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.conveyorGlideTimer > 0 ? p.lastAnchorBuildingId : 0);
   p.previewZip = findBestZipTarget(city, p.pos, lookDir3D);
 
-  // === HEROIC CAR / JEEPNEY CATCH STANCE & CRASH ===
+  // === 3-BEAT CINEMATIC HEROIC CAR / JEEPNEY CATCH STANCE & CRASH ===
   if (p.mode === 'car_catch') {
     const v = p.caughtVehicle;
     if (!v) {
       p.mode = 'ground';
+      p.carCatchPhase = 'none';
     } else {
       p.carCatchTimer += dt;
       const fx = Math.sin(v.yaw);
       const fz = Math.cos(v.yaw);
       const t = clamp(p.carCatchTimer / p.carCatchDuration, 0, 1);
 
-      if (t < 0.74) {
-        // Skid-stop deceleration phase: Toto's sneakers/tsinelas dig sparks into the road!
-        const skidT = t / 0.74;
+      if (t < 0.11) {
+        // BEAT 1: Impact catch hitstop! Palm slams flat onto the oncoming grille!
+        p.carCatchPhase = 'impact';
+        v.crumple = 0.16;
+        v.pitch = -0.05;
+        p.pos.x = v.x + fx * (v.halfL + 0.66);
+        p.pos.z = v.z + fz * (v.halfL + 0.66);
+        p.pos.y = 0;
+        p.yaw = Math.atan2(-fx, -fz);
+      } else if (t < 0.64) {
+        // BEAT 2: Braced skid-stop resistance — sneakers/tsinelas carve smoking sparks into the asphalt!
+        p.carCatchPhase = 'skid';
+        const skidT = (t - 0.11) / 0.53;
         const curSpd = p.carCatchInitialSpeed * Math.pow(1 - skidT, 1.35);
         v.speed = curSpd;
-        v.pos += v.dir * curSpd * dt;
-        if (v.alongZ) { v.x = v.roadCoord + v.laneOffset; v.z = v.pos; }
-        else { v.x = v.pos; v.z = v.roadCoord + v.laneOffset; }
-        v.crumple = skidT * 0.42;
-        v.pitch = -0.06 * skidT; // Front dips slightly into Toto's outstretched palm!
+        if (v.freeDriving) {
+          v.x += fx * curSpd * dt;
+          v.z += fz * curSpd * dt;
+        } else {
+          v.pos += v.dir * curSpd * dt;
+          if (v.alongZ) { v.x = v.roadCoord + v.laneOffset; v.z = v.pos; }
+          else { v.x = v.pos; v.z = v.roadCoord + v.laneOffset; }
+        }
+        v.crumple = 0.16 + skidT * 0.44;
+        v.pitch = -0.04 + skidT * 0.18; // Rear end begins lifting under fierce braking torque!
 
-        p.pos.x = v.x + fx * (v.halfL + 0.68);
-        p.pos.z = v.z + fz * (v.halfL + 0.68);
+        p.pos.x = v.x + fx * (v.halfL + 0.66);
+        p.pos.z = v.z + fz * (v.halfL + 0.66);
         p.pos.y = 0;
         p.yaw = Math.atan2(-fx, -fz);
         p.vel.x = fx * curSpd;
         p.vel.y = 0;
         p.vel.z = fz * curSpd;
-        pushEvent(p, 'car_skid', { x: p.pos.x, y: 0.15, z: p.pos.z, fx, fz });
+        pushEvent(p, 'car_skid', { x: p.pos.x, y: 0.14, z: p.pos.z, fx, fz });
       } else {
-        // CRASH IMPACT! Vehicle crumples, rears up & slams down wrecked!
+        // BEAT 3: ARM-THRUST TOTAL CRASH SLAM! Rear wheels fly up & car slams down crumpled & smoking!
+        p.carCatchPhase = 'crash';
         if (!p.carCrashedTriggered) {
           p.carCrashedTriggered = true;
           v.speed = 0;
           v.crashed = true;
           v.crumple = 1.0;
-          v.crashTimer = 10.5;
-          v.pitch = 0.34; // Rear end bucks up off Toto's hand!
-          v.roll = (v.id % 2 === 0 ? 1 : -1) * 0.15;
-          v.crashBounceVel = 5.2;
+          v.crashTimer = 12.0;
+          v.pitch = 0.56; // Dramatic rear-end flip up off Toto's palm!
+          v.roll = (v.id % 2 === 0 ? 1 : -1) * 0.18;
+          v.crashBounceVel = 6.2;
           p.vel.x = 0; p.vel.y = 0; p.vel.z = 0;
           p.carStopCount += 1;
-          p.heroPoints += 200;
-          p.reflex = Math.min(p.maxReflex, p.reflex + 25);
+          p.heroPoints += 250;
+          p.reflex = Math.min(p.maxReflex, p.reflex + 30);
           pushEvent(p, 'car_crash', {
             vehicleId: v.id,
             kind: v.kind,
             x: v.x + fx * v.halfL,
             y: 1.05,
             z: v.z + fz * v.halfL,
-            points: 200,
+            fx, fz,
+            points: 250,
           });
         } else {
-          // Keep vehicle bounce ticking visually during final follow-through
+          // Animate dramatic crash bounce & pitch settle while Toto holds heroic victory stance!
           v.y += v.crashBounceVel * dt;
           v.crashBounceVel -= 22 * dt;
-          if (v.y < 0) { v.y = 0; v.crashBounceVel = 0; }
+          if (v.y < 0) {
+            v.y = 0;
+            v.crashBounceVel = Math.abs(v.crashBounceVel) > 2.2 ? -v.crashBounceVel * 0.35 : 0;
+          }
+          v.pitch = damp(v.pitch, 0.18, 3.8, dt);
         }
       }
 
-      // Allow stylish hood-flip jump off the crashed car, or auto-release after follow-through!
-      if (input.jumpPressed && t >= 0.55) {
+      // Allow stylish backflip jump right off the crashed car hood after crash, or auto-release after hero stance!
+      if (input.jumpPressed && t >= 0.62) {
         v.caughtByPlayer = false;
         p.caughtVehicle = null;
+        p.carCatchPhase = 'none';
         p.carCatchCooldown = 1.5;
         p.mode = 'air';
         p.vel.x = fx * 8 + camFwd.x * 6;
-        p.vel.y = 17.5;
+        p.vel.y = 18.5;
         p.vel.z = fz * 8 + camFwd.z * 6;
-        p.wallJumpFlipTimer = 0.4;
-        pushEvent(p, 'jump', { charged: 0.6 });
+        p.wallJumpFlipTimer = 0.44;
+        pushEvent(p, 'jump', { charged: 0.65 });
       } else if (t >= 1.0) {
         v.caughtByPlayer = false;
         p.caughtVehicle = null;
+        p.carCatchPhase = 'none';
         p.carCatchCooldown = 1.5;
         p.mode = 'ground';
       }
@@ -592,20 +624,38 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.ropeLen = damp(p.ropeLen, desiredRope, 4.8, dt);
       }
 
-      // Smooth conveyor tangential steering + gentle avenue-centering assist (prevents drifting sideways into anchored building!)
-      const steerAccel = hasMove ? 16.5 : 6.0;
+      // TRUE SMOOTH CONVEYOR TANGENTIAL FLOW along the real building pendulum arc!
       const steerDirX = hasMove ? moveX : camFwd.x;
       const steerDirZ = hasMove ? moveZ : camFwd.z;
-      p.vel.x += steerDirX * steerAccel * dt;
-      p.vel.z += steerDirZ * steerAccel * dt;
+      const curRx = p.pos.x - p.anchor.x;
+      const curRy = p.pos.y - p.anchor.y;
+      const curRz = p.pos.z - p.anchor.z;
+      const curD = Math.hypot(curRx, curRy, curRz) || 1;
+      const rnx = curRx / curD, rny = curRy / curD, rnz = curRz / curD;
+
+      // Project desired travel direction strictly perpendicular to rope (pure pendulum conveyor tangent!)
+      const dotSteerR = steerDirX * rnx + steerDirZ * rnz;
+      let tangX = steerDirX - rnx * dotSteerR;
+      let tangY = -rny * dotSteerR;
+      let tangZ = steerDirZ - rnz * dotSteerR;
+      const tangLen = Math.hypot(tangX, tangY, tangZ) || 1;
+      tangX /= tangLen; tangY /= tangLen; tangZ /= tangLen;
+
+      // Smooth conveyor speed floor & continuous tangential glide (feels silky & effortless, never stalls!)
+      const targetCruise = 25.0 + Math.min(p.conveyorChain, 6) * 2.2;
+      const currentAlongT = p.vel.x * tangX + p.vel.y * tangY + p.vel.z * tangZ;
+      const conveyorDrive = currentAlongT < targetCruise ? clamp((targetCruise - currentAlongT) * 2.6, 8.0, 26.0) : 7.5;
+      p.vel.x += tangX * conveyorDrive * dt;
+      p.vel.y += tangY * conveyorDrive * dt;
+      p.vel.z += tangZ * conveyorDrive * dt;
 
       // Gentle wall-clearance cushion along the anchored building's outward normal so swings flow cleanly down avenues!
       const anx = p.anchor.nx || 0;
       const anz = p.anchor.nz || 0;
       if (anx !== 0 || anz !== 0) {
         const distFromFace = (p.pos.x - p.anchor.x) * anx + (p.pos.z - p.anchor.z) * anz;
-        if (distFromFace < 6.5) {
-          const push = (6.5 - distFromFace) * 3.8 * dt;
+        if (distFromFace < 7.2) {
+          const push = (7.2 - distFromFace) * 4.2 * dt;
           p.vel.x += anx * push;
           p.vel.z += anz * push;
         }
@@ -816,9 +866,9 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   } else {
     // === AIR / FREEFALL / DIVE-BOMB / PROXIMITY WALL-KICK / AIR TRICKS ===
-    // Snappy Proximity Wall-Jump: tap Space within 1.45m of ANY skyscraper wall to kick off & chain alleys!
+    // Snappy Proximity Wall-Jump: tap Space within 2.15m of ANY skyscraper wall to kick off & chain alleys!
     if (input.jumpPressed && p.wallCooldown <= 0) {
-      const nearbyWall = findNearbyWall(city, p.pos, 1.45);
+      const nearbyWall = findNearbyWall(city, p.pos, 2.15);
       if (nearbyWall) {
         executeWallJump(
           p,

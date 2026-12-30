@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateCity, findBestSwingAnchor, findBestZipTarget, updateCityActors } from '../site/js/city.js';
+import { generateCity, findBestSwingAnchor, findBestZipTarget, launchOncomingCarAtPlayer, updateCityActors } from '../site/js/city.js';
 import { createPlayerState, stepPlayerPhysics } from '../site/js/physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from '../site/js/missions.js';
 import { v3Dist } from '../site/js/math.js';
@@ -32,10 +32,10 @@ function test(name, fn) {
 
 const city = generateCity();
 
-test('City builds dense New Manila vertical skyline, Kalye Spire, 20 cars/jeepneys, pedestrians, and 18 tokens', () => {
+test('City builds dense New Manila vertical skyline, Kalye Spire, 28 cars/jeepneys, pedestrians, and 18 tokens', () => {
   assert.ok(city.buildings.length >= 70, `Expected >= 70 buildings, got ${city.buildings.length}`);
   assert.ok(city.spirePos.y >= 115, `Expected Kalye Spire >= 115m, got ${city.spirePos.y}`);
-  assert.equal(city.jeepneys.length, 20);
+  assert.equal(city.jeepneys.length, 28);
   assert.ok(city.jeepneys.some((v) => v.kind === 'car'), 'Should include street cars/taxis');
   assert.ok(city.jeepneys.some((v) => v.kind === 'jeepney'), 'Should include jeepneys');
   assert.equal(city.pedestrians.length, 28);
@@ -277,37 +277,35 @@ test('Wall-Jumping supports both Charged Wall-Launch and Mid-Air Proximity Wall-
   assert.ok(pWall.vel.z > 18 && pWall.vel.y > 24, `Charged wall-jump should launch forcefully (vz=${pWall.vel.z.toFixed(1)}, vy=${pWall.vel.y.toFixed(1)})`);
 });
 
-test('Oncoming car bumping into Toto triggers Heroic One-Arm Catch Stance, Skid-Stop, and Car Crash', () => {
+test('Oncoming car bumping into Toto triggers 3-beat Heroic One-Arm Catch Stance, Skid-Stop, and Car Crash', () => {
   const freshCity = generateCity();
-  const car = freshCity.jeepneys.find((v) => v.kind === 'car');
-  assert.ok(car, 'Should have a street car in city traffic');
-
   const p = createPlayerState();
-  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-  // Stand right in front of the oncoming car!
-  p.pos = { x: car.x + fx * (car.halfL + 0.6), y: 0, z: car.z + fz * (car.halfL + 0.6) };
+  p.pos = { x: 0, y: 0, z: 6 };
+  p.yaw = Math.PI;
   p.mode = 'ground';
 
-  stepPlayerPhysics(p, blankInput(), freshCity, Math.PI, 0, 0.016);
-  assert.equal(p.mode, 'car_catch', 'Car bumping into Toto should enter heroic car_catch stance');
-  assert.equal(car.caughtByPlayer, true);
-  assert.ok(p.events.some((e) => e.type === 'car_catch_start'), 'Should emit car_catch_start event');
-
+  // Launch an oncoming car straight toward Toto (same as F5 / street traffic!)
+  const car = launchOncomingCarAtPlayer(freshCity, p.pos, p.yaw);
+  let sawImpact = false;
   let sawSkid = false;
   let sawCrash = false;
-  for (let i = 0; i < 60; i++) {
+
+  for (let i = 0; i < 160; i++) {
+    updateCityActors(freshCity, p.pos, 0, 0.016);
     stepPlayerPhysics(p, blankInput(), freshCity, Math.PI, 0, 0.016);
+    if (p.mode === 'car_catch' && p.carCatchPhase === 'impact') sawImpact = true;
     if (p.events.some((e) => e.type === 'car_skid')) sawSkid = true;
     if (p.events.some((e) => e.type === 'car_crash')) sawCrash = true;
   }
 
+  assert.ok(sawImpact, 'Car catch should pass through impact hitstop stance phase');
   assert.ok(sawSkid, 'Catching car should emit asphalt skid-stop events');
   assert.ok(sawCrash, 'Car catch should culminate in car_crash impact event');
   assert.equal(car.crashed, true, 'Caught car should now be in crashed wreck state');
   assert.equal(car.speed, 0, 'Crashed car must come to a dead stop');
   assert.equal(car.crumple, 1.0, 'Crashed car hood should be visibly crumpled');
   assert.equal(p.carStopCount, 1);
-  assert.ok(p.heroPoints >= 200, `Stopping & crashing car should award >= 200 Hero Points (got ${p.heroPoints})`);
+  assert.ok(p.heroPoints >= 250, `Stopping & crashing car should award >= 250 Hero Points (got ${p.heroPoints})`);
   assert.equal(p.mode, 'ground', 'Toto should return cleanly to player control after crashing the car');
 });
 

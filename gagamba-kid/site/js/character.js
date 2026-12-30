@@ -163,10 +163,11 @@ export class TotoCharacter {
     }
 
     if (state.mode === 'car_catch') {
-      // Iconic heroic one-arm car-stopping braced stance!
-      crouchY = -0.17;
-      bodyPitch = 0.26;
-      trickYaw = -0.42; // Sideways heroic leverage twist so right arm drives straight into the bumper!
+      // Iconic heroic one-arm car-stopping braced stance -> forward crash shove!
+      const isShove = state.carCatchPhase === 'crash';
+      crouchY = isShove ? -0.14 : -0.23;
+      bodyPitch = isShove ? 0.38 : 0.24;
+      trickYaw = isShove ? -0.52 : -0.44;
     } else if (state.mode === 'ground') {
       if (state.chargeJump > 0.02) {
         crouchY = -0.24 * state.chargeJump;
@@ -329,16 +330,17 @@ export class TotoCharacter {
       let shX = 0, shZ = side * 0.16, elbX = -0.35;
 
       if (state.mode === 'car_catch') {
+        const isShove = state.carCatchPhase === 'crash';
         if (side === 1) {
-          // Right arm thrust straight out palm-forward stopping the car hood!
-          shX = -1.78;
-          shZ = -0.22;
-          elbX = -0.05;
+          // Right arm thrust dead-straight out palm-forward stopping & crashing the car hood!
+          shX = isShove ? -1.92 : -1.72;
+          shZ = -0.18;
+          elbX = -0.04;
         } else {
-          // Left arm braced back & down for powerful counter-balance stance!
-          shX = 0.62;
-          shZ = -0.68;
-          elbX = -0.55;
+          // Left arm braced back & bent tight for dramatic superhero counter-balance!
+          shX = isShove ? 0.85 : 0.65;
+          shZ = -0.78;
+          elbX = -0.82;
         }
       } else if (state.mode === 'swing' && state.swingHand === side) {
         // Arm reaches straight UP gripping the web line!

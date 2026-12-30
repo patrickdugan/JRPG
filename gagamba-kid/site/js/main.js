@@ -8,7 +8,7 @@ import {
 } from './math.js';
 import { MeshBuilder, Renderer } from './renderer.js';
 import { TEX } from './textures.js';
-import { buildCityBatches, generateCity, raycastCity, updateCityActors } from './city.js';
+import { buildCityBatches, generateCity, launchOncomingCarAtPlayer, raycastCity, updateCityActors } from './city.js';
 import { TotoCharacter } from './character.js';
 import { createPlayerState, stepPlayerPhysics } from './physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
@@ -38,9 +38,42 @@ let camShake = 0;
 let isDraggingMouse = false;
 let pointerLocked = false;
 
-// Ephemeral VFX (web-shot tracers, sparks, speed wind streaks)
+// Ephemeral VFX (web-shot tracers, sparks, flying car crash debris, asphalt skid marks, shockwave rings)
 const webBolts = []; // { from, to, life }
 const particles = []; // { x, y, z, vx, vy, vz, life, maxLife, size, color }
+const debris = []; // { x, y, z, vx, vy, vz, rx, ry, rz, vrx, vry, sx, sy, sz, color, life }
+const skidMarks = []; // { x, z, yaw, life }
+const shockwaves = []; // { x, y, z, nx, nz, r, maxR, life, maxLife, color }
+
+function spawnDebris(x, y, z, fx, fz, baseColor, count = 14) {
+  for (let i = 0; i < count; i++) {
+    const spread = (Math.random() - 0.5) * 10;
+    const isGlass = i % 3 === 0;
+    const isTire = i === 0 || i === 1;
+    debris.push({
+      x: x + (Math.random() - 0.5) * 1.4,
+      y: y + Math.random() * 0.8,
+      z: z + (Math.random() - 0.5) * 1.4,
+      vx: -fx * (4 + Math.random() * 8) + fz * spread,
+      vy: 5.5 + Math.random() * 8.5,
+      vz: -fz * (4 + Math.random() * 8) - fx * spread,
+      rx: Math.random() * 6,
+      ry: Math.random() * 6,
+      rz: Math.random() * 6,
+      vrx: (Math.random() - 0.5) * 14,
+      vry: (Math.random() - 0.5) * 14,
+      sx: isTire ? 0.55 : (isGlass ? 0.24 : 0.35 + Math.random() * 0.32),
+      sy: isTire ? 0.22 : 0.08 + Math.random() * 0.14,
+      sz: isTire ? 0.55 : 0.28 + Math.random() * 0.28,
+      color: isTire ? [0.14, 0.15, 0.18, 1] : (isGlass ? [0.76, 0.92, 1.0, 1] : baseColor),
+      life: 3.4 + Math.random() * 1.6,
+    });
+  }
+}
+
+function spawnShockwave(x, y, z, nx, nz, maxR, color, life = 0.35) {
+  shockwaves.push({ x, y, z, nx, nz, r: 0.3, maxR, life, maxLife: life, color });
+}
 
 function spawnParticles(x, y, z, count, color, speed = 6, size = 0.16, life = 0.45) {
   for (let i = 0; i < count; i++) {
@@ -77,12 +110,29 @@ function startGame() {
   }
 }
 
+function triggerIncomingCarCatch() {
+  startGame();
+  audio.unlock();
+  // Drop Toto safely to street level if airborne so the oncoming car barrels straight into his braced stance!
+  if (player.pos.y > 0.5) {
+    player.pos.y = 0;
+    player.vel.x = player.vel.y = player.vel.z = 0;
+    player.mode = 'ground';
+  }
+  player.carCatchCooldown = 0;
+  launchOncomingCarAtPlayer(city, player.pos, player.yaw);
+  audio.playCarHorn();
+  missions.chatterText = 'BEEP BEEP!! Incoming car — stand your ground and CATCH IT with one arm!';
+  missions.chatterTimer = 3.2;
+}
+
 const hud = new HUD(city, {
   onStartGame: () => startGame(),
   onStartMission: (type) => {
     startGame();
     startMission(missions, type, player);
   },
+  onTriggerCarCatch: () => triggerIncomingCarCatch(),
   onToggleRetro: () => {
     renderer.setRetroMode(!renderer.retroMode);
     hud.setRetro(renderer.retroMode);
@@ -99,7 +149,7 @@ hud.setTimeLabel(renderer.getTimePreset().name);
 // Keyboard listeners
 window.addEventListener('keydown', (e) => {
   const code = e.code;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4'].includes(code)) {
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5'].includes(code)) {
     e.preventDefault();
   }
   audio.unlock();
@@ -152,6 +202,8 @@ function handleInstantHotkeys(code) {
     startMission(missions, MISSION_TYPES.RINGS, player);
   } else if (code === 'F4') {
     startMission(missions, MISSION_TYPES.CRIME, player);
+  } else if (code === 'F5') {
+    triggerIncomingCarCatch();
   } else if (code === 'KeyM') {
     // Cycle to next signature PS2 mission!
     const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME];
@@ -307,26 +359,33 @@ function processGameEvents() {
     } else if (ev.type === 'wall_jump') {
       audio.playWallJump(ev.chain || 1);
       hud.flashTrick(ev.chain > 1 ? 'ALLEY WALL-JUMP!' : 'WALL-JUMP!', ev.chain || 1);
-      spawnParticles(ev.x, ev.y, ev.z, 12, [0.95, 0.95, 0.92, 0.9], 6.5, 0.17, 0.42);
+      spawnParticles(ev.x, ev.y, ev.z, 14, [0.96, 0.96, 0.92, 0.95], 7.0, 0.18, 0.45);
+      spawnShockwave(ev.x + ev.nx * 0.1, ev.y, ev.z + ev.nz * 0.1, ev.nx, ev.nz, 2.2, [1.0, 0.95, 0.72, 0.85], 0.34);
     } else if (ev.type === 'car_catch_start') {
       audio.playCarSkid();
-      camShake = 0.25;
-      spawnParticles(ev.x, 0.25, ev.z, 14, [1.0, 0.78, 0.22, 1], 7, 0.15, 0.4);
+      camShake = 0.45;
+      spawnParticles(ev.x, 0.85, ev.z, 20, [1.0, 0.84, 0.28, 1], 8.5, 0.17, 0.42);
+      spawnShockwave(ev.x, 0.95, ev.z, Math.sin(player.yaw), Math.cos(player.yaw), 2.8, [1.0, 0.86, 0.32, 0.92], 0.32);
     } else if (ev.type === 'car_skid') {
-      if (Math.random() < 0.85) {
-        spawnParticles(ev.x, 0.18, ev.z, 3, [1.0, 0.72, 0.18, 1], 7.5, 0.12, 0.28);
-        spawnParticles(ev.x - ev.fx * 1.4, 0.22, ev.z - ev.fz * 1.4, 2, [0.85, 0.85, 0.88, 0.65], 3.2, 0.22, 0.45);
+      skidMarks.push({ x: ev.x, z: ev.z, yaw: Math.atan2(ev.fx, ev.fz), life: 8.0 });
+      if (skidMarks.length > 70) skidMarks.shift();
+      if (Math.random() < 0.95) {
+        spawnParticles(ev.x, 0.16, ev.z, 4, [1.0, 0.74, 0.18, 1], 8.5, 0.14, 0.3);
+        spawnParticles(ev.x - ev.fx * 1.4, 0.22, ev.z - ev.fz * 1.4, 2, [0.85, 0.85, 0.88, 0.7], 3.5, 0.24, 0.48);
       }
     } else if (ev.type === 'car_crash') {
       audio.playCarCrash();
-      camShake = 0.65;
-      spawnParticles(ev.x, ev.y, ev.z, 26, [1.0, 0.62, 0.14, 1], 11, 0.22, 0.65);
-      spawnParticles(ev.x, ev.y + 0.4, ev.z, 16, [0.35, 0.36, 0.4, 0.85], 5.5, 0.34, 0.9);
-      missions.bannerText = ev.kind === 'jeepney' ? 'JEEPNEY STOPPED!!' : 'CAR CRASHED & STOPPED!!';
-      missions.bannerSub = 'One-Arm Hero Catch! +200 HERO PTS';
-      missions.bannerTimer = 2.8;
-      missions.chatterText = 'Bystander: "GRABE!! TOTO CAUGHT THAT CAR WITH ONE ARM AND CRUSHED THE HOOD!!"';
-      missions.chatterTimer = 4.5;
+      camShake = 0.85;
+      const vObj = city.jeepneys.find((c) => c.id === ev.vehicleId);
+      spawnDebris(ev.x, ev.y, ev.z, ev.fx || 0, ev.fz || 1, vObj ? vObj.color : [0.9, 0.25, 0.2, 1], 16);
+      spawnShockwave(ev.x, ev.y, ev.z, ev.fx || 0, ev.fz || 1, 4.2, [1.0, 0.55, 0.15, 0.95], 0.42);
+      spawnParticles(ev.x, ev.y, ev.z, 32, [1.0, 0.62, 0.14, 1], 12.5, 0.25, 0.7);
+      spawnParticles(ev.x, ev.y + 0.5, ev.z, 20, [0.22, 0.23, 0.26, 0.9], 6.0, 0.42, 1.05);
+      missions.bannerText = ev.kind === 'jeepney' ? 'JEEPNEY CRASHED!!' : 'CAR CRASHED!!';
+      missions.bannerSub = 'One-Arm Braced Hero Catch! +250 HERO PTS';
+      missions.bannerTimer = 3.2;
+      missions.chatterText = 'Bystander: "GRABE!! TOTO CAUGHT THAT CAR WITH ONE ARM AND SMASHED IT!!"';
+      missions.chatterTimer = 4.8;
     } else if (ev.type === 'swing_boost') {
       audio.playSwingBoost();
       spawnParticles(player.pos.x, player.pos.y + 0.8, player.pos.z, 10, [0.5, 0.9, 1, 0.9], 8, 0.16, 0.4);
@@ -413,7 +472,7 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Active Taut 3D Pendulum Web Line (visibly shoots out from Toto's wrist onto real skyscraper facade!)
+  // 2. Bold Gleaming 3D Pendulum Web Line (visibly shoots out from Toto's wrist onto real skyscraper facade!)
   if (player.mode === 'swing' && player.anchor) {
     const hand = toto.getWebHandWorldPos(player.swingHand);
     const prog = clamp(player.webShootProgress, 0.08, 1);
@@ -422,23 +481,36 @@ function renderDynamicWorld(dt) {
       y: lerp(hand.y, player.anchor.y, prog),
       z: lerp(hand.z, player.anchor.z, prog),
     };
-    const webM = m4FromSegment(hand, tip, 0.048);
-    renderer.drawUnlit(prim.cyl, webM, [0.97, 0.99, 1.0, 0.96], { depthWrite: true });
+    // Crisp gleaming white core + soft spider-silk outer halo
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.082), [1.0, 1.0, 1.0, 0.98], { depthWrite: true });
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.145), [0.85, 0.96, 1.0, 0.35], { additive: true });
 
-    // Multi-spoke white web-splat anchored flush on the real building wall!
-    if (prog > 0.9) {
-      const ax = player.anchor.x + (player.anchor.nx || 0) * 0.08;
-      const ay = player.anchor.y + (player.anchor.ny || 0) * 0.08;
-      const az = player.anchor.z + (player.anchor.nz || 0) * 0.08;
+    // Multi-spoke 3D Spider-Web Splat anchored flush on the real building wall!
+    if (prog > 0.88) {
+      const ax = player.anchor.x + (player.anchor.nx || 0) * 0.10;
+      const ay = player.anchor.y + (player.anchor.ny || 0) * 0.10;
+      const az = player.anchor.z + (player.anchor.nz || 0) * 0.10;
       const splatM = m4Create();
       m4Translate(splatM, ax, ay, az);
-      m4Scale(splatM, 0.72, 0.72, 0.72);
-      renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.92], { additive: true });
+      m4Scale(splatM, 0.95, 0.95, 0.95);
+      renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.95], { additive: true });
+
+      const faceRotY = Math.abs(player.anchor.nx || 0) > 0.5 ? Math.PI * 0.5 : 0;
       const ringM = m4Create();
       m4Translate(ringM, ax, ay, az);
-      if (Math.abs(player.anchor.nx || 0) > 0.5) m4RotateY(ringM, Math.PI * 0.5);
-      m4Scale(ringM, 0.95, 0.95, 0.2);
-      renderer.drawUnlit(prim.ring, ringM, [0.94, 0.98, 1, 0.85], { additive: true, cull: false });
+      if (faceRotY) m4RotateY(ringM, faceRotY);
+      m4Scale(ringM, 1.35, 1.35, 0.2);
+      renderer.drawUnlit(prim.ring, ringM, [0.96, 0.99, 1, 0.9], { additive: true, cull: false });
+
+      // 3 crossed spider-web spokes on the facade!
+      for (let s = 0; s < 3; s++) {
+        const spM = m4Create();
+        m4Translate(spM, ax, ay, az);
+        if (faceRotY) m4RotateY(spM, faceRotY);
+        m4RotateZ(spM, (s * Math.PI) / 3);
+        m4Scale(spM, 2.7, 0.12, 0.12);
+        renderer.drawUnlit(prim.box, spM, [1, 1, 1, 0.85], { additive: true });
+      }
     }
   }
 
@@ -492,18 +564,36 @@ function renderDynamicWorld(dt) {
       m4Scale(chassis, 1.92, 0.76, 4.15 - crumple * 0.38);
       renderer.drawMesh(prim.box, chassis, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
 
-      // Tilted/crumpled front hood when caught & crashed by Toto!
+      // Tilted/V-buckled crumpled front hood when caught & crashed by Toto!
       const hood = new Float32Array(base);
-      m4Translate(hood, 0, 1.04 + crumple * 0.22, 1.38 - crumple * 0.22);
-      if (crumple > 0.05) m4RotateX(hood, -crumple * 0.48);
+      m4Translate(hood, 0, 1.04 + crumple * 0.36, 1.38 - crumple * 0.32);
+      if (crumple > 0.05) m4RotateX(hood, -crumple * 0.74);
       m4Scale(hood, 1.78, 0.24, 1.35);
       renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.5 });
 
-      // Glass cabin
+      // Glowing crushed engine-bay spark core under buckled hood when crashed!
+      if (j.crashed) {
+        const eng = new Float32Array(base);
+        m4Translate(eng, 0, 0.98, 1.55);
+        m4Scale(eng, 1.15, 0.35, 0.65);
+        renderer.drawMesh(prim.box, eng, { texId: TEX.WHITE, tint: [0.16, 0.14, 0.15, 1] });
+        if (Math.sin(timeSec * 22 + j.id) > -0.2) {
+          const fl = new Float32Array(base);
+          m4Translate(fl, 0, 1.15, 1.62);
+          m4Scale(fl, 0.55, 0.45, 0.55);
+          renderer.drawUnlit(prim.sphere, fl, [1.0, 0.55, 0.12, 0.78], { additive: true });
+        }
+      }
+
+      // Glass cabin (darkened/cracked on crash!)
       const cabin = new Float32Array(base);
       m4Translate(cabin, 0, 1.42, -0.25);
       m4Scale(cabin, 1.66, 0.66, 2.05);
-      renderer.drawMesh(prim.box, cabin, { texId: TEX.WHITE, tint: [0.18, 0.26, 0.36, 1], rim: 0.55 });
+      renderer.drawMesh(prim.box, cabin, {
+        texId: TEX.WHITE,
+        tint: j.crashed ? [0.09, 0.11, 0.15, 1] : [0.18, 0.26, 0.36, 1],
+        rim: 0.55,
+      });
       const roofCap = new Float32Array(base);
       m4Translate(roofCap, 0, 1.77, -0.25);
       m4Scale(roofCap, 1.6, 0.09, 1.88);
@@ -755,6 +845,62 @@ function renderDynamicWorld(dt) {
     m4Scale(pm, s, s, s);
     renderer.drawUnlit(prim.sphere, pm, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
   }
+
+  // 8. Asphalt Skid-Marks carved under Toto's sneakers/tsinelas & car tires!
+  for (let i = skidMarks.length - 1; i >= 0; i--) {
+    const sm = skidMarks[i];
+    sm.life -= dt;
+    if (sm.life <= 0) { skidMarks.splice(i, 1); continue; }
+    const a = clamp(sm.life / 3.0, 0, 0.62);
+    for (const side of [-0.26, 0.26]) {
+      const m = m4Create();
+      m4Translate(m, sm.x + Math.cos(sm.yaw) * side, 0.075, sm.z - Math.sin(sm.yaw) * side);
+      m4RotateY(m, sm.yaw);
+      m4Scale(m, 0.16, 1, 0.55);
+      renderer.drawUnlit(prim.flatQuad, m, [0.06, 0.06, 0.07, a], { cull: false });
+    }
+  }
+
+  // 9. Tumbling 3D Car Crash Debris (hood/bumper shards, glass, bouncing hubcaps!)
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i];
+    d.life -= dt;
+    if (d.life <= 0) { debris.splice(i, 1); continue; }
+    d.vy -= 24 * dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.z += d.vz * dt;
+    if (d.y < 0.08) {
+      d.y = 0.08;
+      d.vy = Math.abs(d.vy) > 1.8 ? -d.vy * 0.42 : 0;
+      d.vx *= 0.72;
+      d.vz *= 0.72;
+      d.vrx *= 0.6;
+      d.vry *= 0.6;
+    }
+    d.rx += d.vrx * dt;
+    d.ry += d.vry * dt;
+    const dm = m4Create();
+    m4Translate(dm, d.x, d.y, d.z);
+    m4RotateY(dm, d.ry);
+    m4RotateX(dm, d.rx);
+    m4Scale(dm, d.sx, d.sy, d.sz);
+    renderer.drawMesh(prim.box, dm, { texId: TEX.WHITE, tint: d.color, rim: 0.45 });
+  }
+
+  // 10. Shockwave Impact Rings (One-Arm Car Catch, Crash Slam, Wall-Jump Kicks!)
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.life -= dt;
+    if (sw.life <= 0) { shockwaves.splice(i, 1); continue; }
+    const p = 1 - sw.life / sw.maxLife;
+    const r = lerp(0.35, sw.maxR, p);
+    const m = m4Create();
+    m4Translate(m, sw.x, sw.y, sw.z);
+    m4RotateY(m, Math.atan2(sw.nx, sw.nz));
+    m4Scale(m, r, r, 0.25);
+    renderer.drawUnlit(prim.ring, m, [sw.color[0], sw.color[1], sw.color[2], sw.color[3] * (1 - p)], { additive: true, cull: false });
+  }
 }
 
 // Smooth Treyarch Spider-Man 2 Third-Person Camera with Velocity FOV & Building Collision Pull-in
@@ -773,11 +919,11 @@ function updateCamera(dt) {
     return;
   }
 
-  // Dramatic low heroic side-angle framing during One-Arm Car Catch!
+  // Dramatic low 3/4 side-front hero framing during One-Arm Car Catch & Crash!
   if (player.mode === 'car_catch') {
-    const heroYaw = player.yaw + 0.92;
-    camYaw = dampAngle(camYaw, heroYaw, 8, dt);
-    camFov = damp(camFov, 52, 8, dt);
+    const heroYaw = player.yaw + 1.18;
+    camYaw = dampAngle(camYaw, heroYaw, 9, dt);
+    camFov = damp(camFov, player.carCatchPhase === 'crash' ? 58 : 50, 9, dt);
   }
 
   // Gentle auto-follow camera behind Toto's swing velocity when player isn't dragging mouse

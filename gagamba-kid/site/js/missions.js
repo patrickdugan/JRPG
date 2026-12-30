@@ -154,8 +154,8 @@ export function startMission(mm, type, player) {
     showChatter(mm, 'Announcer: "Hold SHIFT to swing, tap SPACE mid-swing for WEB-BOOST!"', 4.8);
     mm.events.push({ type: 'mission_start', mission: type });
   } else if (type === MISSION_TYPES.CRIME) {
-    // Street Crime Patrol near Sari-Sari Corner / Avenue
-    const center = { x: -29, y: 0, z: 18 };
+    // Street Crime Patrol on the Sari-Sari Plaza sidewalk corner (clear of active avenue traffic!)
+    const center = { x: -20.5, y: 0, z: 18 };
     const spawnOffsets = [
       [-3.5, 0, -2.5], [3.5, 0, -2.0], [0, 0, 3.8], [-2.5, 0, 3.2],
     ];

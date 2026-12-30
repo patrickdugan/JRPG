@@ -204,24 +204,28 @@ export function generateCity(seed = 20040630) {
     picked++;
   }
 
-  // 20 Living Street Vehicles: Manila Cars/Taxis + Festive Philippine Jeepneys!
-  // Includes cars cruising the avenues immediately bordering Barangay Plaza (±29m) so you can catch & crash them easily!
+  // 28 Living Street Vehicles: Manila Cars/Taxis + Festive Philippine Jeepneys!
+  // Dense traffic on the 4 avenues hugging Barangay Plaza (±29m) so cars are ALWAYS nearby to catch & crash!
   const carColors = [
-    [0.95, 0.22, 0.20, 1], // Crimson Sedan / Jeepney
-    [0.98, 0.78, 0.14, 1], // Manila Yellow Taxi!
-    [0.16, 0.56, 0.96, 1], // Cobalt Street Car / Jeepney
+    [0.95, 0.20, 0.18, 1], // Crimson Sports Sedan
+    [0.99, 0.79, 0.12, 1], // Manila Yellow Taxi!
+    [0.14, 0.54, 0.96, 1], // Cobalt Street Car
     [0.96, 0.97, 0.99, 1], // Classic White Manila Taxi
-    [0.16, 0.76, 0.50, 1], // Emerald Coupe / Jeepney
-    [0.86, 0.28, 0.70, 1], // Magenta Fiesta Jeepney
+    [0.16, 0.76, 0.48, 1], // Emerald Coupe / Jeepney
+    [0.88, 0.26, 0.68, 1], // Magenta Fiesta Jeepney
   ];
-  // First 4 vehicles patrol right along the avenues hugging Barangay Plaza (±29m)
+  // 8 priority vehicles cruising the 4 avenues immediately bordering Barangay Plaza (±29m)!
   const priorityRoutes = [
-    { alongZ: true, roadCoord: 29, dir: -1, startPos: 40, kind: 'car' },
-    { alongZ: true, roadCoord: -29, dir: 1, startPos: -38, kind: 'jeepney' },
-    { alongZ: false, roadCoord: -29, dir: 1, startPos: -35, kind: 'car' },
-    { alongZ: false, roadCoord: 29, dir: -1, startPos: 32, kind: 'jeepney' },
+    { alongZ: true,  roadCoord:  29, dir: -1, startPos:  34, kind: 'car' },
+    { alongZ: true,  roadCoord:  29, dir:  1, startPos: -28, kind: 'car' },
+    { alongZ: true,  roadCoord: -29, dir:  1, startPos: -32, kind: 'jeepney' },
+    { alongZ: true,  roadCoord: -29, dir: -1, startPos:  36, kind: 'car' },
+    { alongZ: false, roadCoord: -29, dir:  1, startPos: -30, kind: 'car' },
+    { alongZ: false, roadCoord: -29, dir: -1, startPos:  34, kind: 'jeepney' },
+    { alongZ: false, roadCoord:  29, dir: -1, startPos:  28, kind: 'car' },
+    { alongZ: false, roadCoord:  29, dir:  1, startPos: -34, kind: 'jeepney' },
   ];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 28; i++) {
     let alongZ, roadCoord, dir, startPos, kind;
     if (i < priorityRoutes.length) {
       ({ alongZ, roadCoord, dir, startPos, kind } = priorityRoutes[i]);
@@ -229,13 +233,13 @@ export function generateCity(seed = 20040630) {
       alongZ = i % 2 === 0;
       roadCoord = aveCoords[i % aveCoords.length];
       dir = (i % 4 < 2) ? 1 : -1;
-      startPos = -175 + ((i * 47) % 350);
-      kind = i % 2 === 0 ? 'car' : 'jeepney';
+      startPos = -175 + ((i * 39) % 350);
+      kind = i % 3 === 2 ? 'jeepney' : 'car';
     }
     const laneOffset = dir * 3.3;
-    const baseSpeed = kind === 'car' ? (14.5 + (i % 4) * 1.8) : (12.0 + (i % 4) * 1.6);
-    const halfW = kind === 'car' ? 1.05 : 1.15;
-    const halfL = kind === 'car' ? 2.25 : 3.05;
+    const baseSpeed = kind === 'car' ? (15.5 + (i % 4) * 1.8) : (12.8 + (i % 4) * 1.5);
+    const halfW = kind === 'car' ? 1.08 : 1.18;
+    const halfL = kind === 'car' ? 2.28 : 3.05;
     jeepneys.push({
       id: i,
       kind, // 'car' | 'jeepney'
@@ -260,6 +264,7 @@ export function generateCity(seed = 20040630) {
       crashed: false,
       crashTimer: 0,
       crashBounceVel: 0,
+      freeDriving: false, // True for on-demand F5 oncoming test car!
       smokeTimer: 0,
       honkCooldown: 0,
     });
@@ -344,12 +349,14 @@ export function updateCityActors(city, playerPos, playerSpeed, dt) {
       if (j.crashTimer <= 0) {
         // Tow away / respawn smoothly far down the avenue
         j.crashed = false;
+        j.freeDriving = false;
         j.crumple = 0;
         j.pitch = 0;
         j.roll = 0;
         j.y = 0;
         j.speed = j.baseSpeed;
         j.pos = -j.dir * (limit - 12);
+        j.yaw = j.alongZ ? (j.dir > 0 ? 0 : Math.PI) : (j.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
         if (j.alongZ) {
           j.x = j.roadCoord + j.laneOffset;
           j.z = j.pos;
@@ -361,17 +368,26 @@ export function updateCityActors(city, playerPos, playerSpeed, dt) {
       continue;
     }
 
-    // Normal traffic cruise
+    // Normal traffic cruise (or free-driving oncoming stunt car!)
     j.speed = j.speed + (j.baseSpeed - j.speed) * Math.min(1, dt * 3);
-    j.pos += j.dir * j.speed * dt;
-    if (j.pos > limit) j.pos = -limit;
-    if (j.pos < -limit) j.pos = limit;
-    if (j.alongZ) {
-      j.x = j.roadCoord + j.laneOffset;
-      j.z = j.pos;
+    if (j.freeDriving) {
+      j.x += Math.sin(j.yaw) * j.speed * dt;
+      j.z += Math.cos(j.yaw) * j.speed * dt;
+      if (Math.abs(j.x) > limit || Math.abs(j.z) > limit) {
+        j.freeDriving = false;
+        j.yaw = j.alongZ ? (j.dir > 0 ? 0 : Math.PI) : (j.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      }
     } else {
-      j.x = j.pos;
-      j.z = j.roadCoord + j.laneOffset;
+      j.pos += j.dir * j.speed * dt;
+      if (j.pos > limit) j.pos = -limit;
+      if (j.pos < -limit) j.pos = limit;
+      if (j.alongZ) {
+        j.x = j.roadCoord + j.laneOffset;
+        j.z = j.pos;
+      } else {
+        j.x = j.pos;
+        j.z = j.roadCoord + j.laneOffset;
+      }
     }
     j.y = 0;
     j.pitch = 0;
@@ -469,10 +485,10 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
     const dxCenter = b.cx - pos.x;
     const dzCenter = b.cz - pos.z;
     const approxDist = Math.hypot(dxCenter, dzCenter) - Math.max(b.sx, b.sz) * 0.7;
-    if (approxDist > 78) continue;
+    if (approxDist > 90) continue;
 
     // Lead point ahead along forward travel direction, projected strictly onto building exterior wall!
-    const leadDist = 22;
+    const leadDist = 24;
     const leadX = pos.x + fwd.x * leadDist;
     const leadZ = pos.z + fwd.z * leadDist;
     let ax = clamp(leadX, b.minX, b.maxX);
@@ -499,22 +515,22 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
       else if (dMaxZ < 0.02) nz = 1;
     }
 
-    // Ideal anchor height 15..36m above Toto, clamped strictly inside real facade height
-    const targetY = clamp(pos.y + 23, minHeight, b.maxY - 0.35);
+    // Ideal anchor height 15..38m above Toto, clamped strictly inside real facade height
+    const targetY = clamp(pos.y + 24, minHeight, b.maxY - 0.35);
     const ay = Math.min(targetY, b.maxY);
 
     const vx = ax - origin.x;
     const vy = ay - origin.y;
     const vz = az - origin.z;
     const dist = Math.hypot(vx, vy, vz);
-    if (dist < 10 || dist > 78) continue;
+    if (dist < 10 || dist > 92) continue;
 
     const invD = 1 / dist;
     const dirX = vx * invD, dirY = vy * invD, dirZ = vz * invD;
-    if (dirY < 0.26) continue;
+    if (dirY < 0.22) continue;
 
     const forwardAlign = dirX * fwd.x + dirZ * fwd.z;
-    if (forwardAlign < 0.14) continue;
+    if (forwardAlign < 0.08) continue;
 
     const sideProj = vx * right.x + vz * right.z;
     const absSide = Math.abs(sideProj);
@@ -565,8 +581,28 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
   return best;
 }
 
+// Send a speeding Manila street car barreling straight toward Toto from ~14m ahead (for instant on-demand Car Catch!)
+export function launchOncomingCarAtPlayer(city, playerPos, playerYaw) {
+  const v = city.jeepneys.find((c) => c.kind === 'car' && !c.caughtByPlayer && !c.crashed) || city.jeepneys[0];
+  const fx = Math.sin(playerYaw);
+  const fz = Math.cos(playerYaw);
+  v.crashed = false;
+  v.caughtByPlayer = false;
+  v.freeDriving = true;
+  v.crumple = 0;
+  v.pitch = 0;
+  v.roll = 0;
+  v.y = 0;
+  v.x = playerPos.x + fx * 13.5;
+  v.z = playerPos.z + fz * 13.5;
+  v.yaw = Math.atan2(-fx, -fz); // Aimed straight toward Toto!
+  v.speed = 18.5;
+  v.baseSpeed = 18.5;
+  return v;
+}
+
 // Find nearby building wall for snappy mid-air Parkour Wall-Jump / Wall-Kick!
-export function findNearbyWall(city, pos, radius = 1.45) {
+export function findNearbyWall(city, pos, radius = 2.15) {
   let best = null;
   let bestD = radius;
 

@@ -42,6 +42,7 @@ export class HUD {
       controlsPanel: document.getElementById('hud-bottom-left'),
       titleOverlay: document.getElementById('title-overlay'),
       btnStart: document.getElementById('btn-start'),
+      btnCarCatch: document.getElementById('btn-car-catch'),
       btnRetro: document.getElementById('btn-retro'),
       btnMute: document.getElementById('btn-mute'),
       minimap: document.getElementById('minimap-canvas'),
@@ -61,6 +62,12 @@ export class HUD {
       e.stopPropagation();
       callbacks.onStartGame();
     });
+    if (this.el.btnCarCatch) {
+      this.el.btnCarCatch.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onTriggerCarCatch();
+      });
+    }
     this.el.btnRetro.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onToggleRetro();

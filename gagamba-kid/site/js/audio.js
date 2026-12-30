@@ -130,6 +130,15 @@ export class AudioEngine {
     this._tone(pitch, pitch * 2.1, 0.15, 'triangle', 0.24);
   }
 
+  playCarHorn() {
+    this._tone(420, 420, 0.14, 'sawtooth', 0.18);
+    this._tone(530, 530, 0.14, 'sawtooth', 0.14);
+    setTimeout(() => {
+      this._tone(420, 420, 0.18, 'sawtooth', 0.18);
+      this._tone(530, 530, 0.18, 'sawtooth', 0.14);
+    }, 170);
+  }
+
   playCarSkid() {
     this._noiseBurst(2200, 4.2, 0.36, 0.34);
     this._tone(840, 520, 0.32, 'sawtooth', 0.14);
