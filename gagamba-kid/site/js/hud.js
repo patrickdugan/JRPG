@@ -10,6 +10,9 @@ export class HUD {
     this.el = {
       hpFill: document.getElementById('hp-fill'),
       reflexFill: document.getElementById('reflex-fill'),
+      causticWrap: document.getElementById('caustic-wrap'),
+      causticFill: document.getElementById('caustic-fill'),
+      causticLabel: document.getElementById('caustic-label'),
       heroPoints: document.getElementById('hero-points'),
       tokenCounter: document.getElementById('token-counter'),
       outfitChip: document.getElementById('outfit-chip'),
@@ -43,6 +46,7 @@ export class HUD {
       titleOverlay: document.getElementById('title-overlay'),
       btnStart: document.getElementById('btn-start'),
       btnCarCatch: document.getElementById('btn-car-catch'),
+      btnCaustic: document.getElementById('btn-caustic'),
       btnTouch: document.getElementById('btn-touch'),
       btnRetro: document.getElementById('btn-retro'),
       btnMute: document.getElementById('btn-mute'),
@@ -74,6 +78,12 @@ export class HUD {
       this.el.btnCarCatch.addEventListener('click', (e) => {
         e.stopPropagation();
         callbacks.onTriggerCarCatch();
+      });
+    }
+    if (this.el.btnCaustic) {
+      this.el.btnCaustic.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onTriggerCaustic();
       });
     }
     if (this.el.btnTouch) {
@@ -132,6 +142,14 @@ export class HUD {
     // Bars & Counters
     this.el.hpFill.style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
     this.el.reflexFill.style.width = `${clamp((player.reflex / player.maxReflex) * 100, 0, 100)}%`;
+    if (this.el.causticWrap) {
+      const hasCaustic = (player.causticTimer || 0) > 0;
+      this.el.causticWrap.classList.toggle('hidden', !hasCaustic);
+      if (hasCaustic) {
+        this.el.causticFill.style.width = `${clamp((player.causticTimer / player.maxCaustic) * 100, 0, 100)}%`;
+        this.el.causticLabel.textContent = `CAUSTIC BLACK WEBS (${player.causticTimer.toFixed(1)}s)`;
+      }
+    }
     this.el.heroPoints.textContent = `${Math.floor(player.heroPoints).toLocaleString()} HERO PTS`;
     this.el.tokenCounter.textContent = `TOKENS ${player.tokensCollected}/${this.city.tokens.length}`;
     this.el.reflexVignette.classList.toggle('hidden', !player.reflexActive);
@@ -161,14 +179,17 @@ export class HUD {
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'swing') {
       const hasUfoWeb = player.webs && player.webs.some((w) => w.anchor.kind === 'ufo');
+      const hasCaustic = (player.causticTimer || 0) > 0;
       if (player.webs && player.webs.length >= 2) {
-        badgeText = hasUfoWeb ? 'UFO MUTUAL 2/2!' : 'MUTUAL WEBS 2/2';
+        badgeText = hasCaustic ? 'CAUSTIC MUTUAL 2/2!' : (hasUfoWeb ? 'UFO MUTUAL 2/2!' : 'MUTUAL WEBS 2/2');
       } else {
-        badgeText = hasUfoWeb
-          ? 'UFO WEB 1/2!'
-          : (player.swingBoostCooldown <= 0 ? 'WEB 1/2 • BOOST READY' : 'WEB 1/2');
+        badgeText = hasCaustic
+          ? (hasUfoWeb ? 'CAUSTIC UFO WEB!' : 'CAUSTIC WEB 1/2!')
+          : (hasUfoWeb
+            ? 'UFO WEB 1/2!'
+            : (player.swingBoostCooldown <= 0 ? 'WEB 1/2 • BOOST READY' : 'WEB 1/2'));
       }
-      badgeCls = 'state-badge swinging';
+      badgeCls = hasCaustic ? 'state-badge caustic' : 'state-badge swinging';
     } else if (player.ridingUfoId) {
       badgeText = 'SURFING UFO!!';
       badgeCls = 'state-badge wall';
@@ -444,6 +465,27 @@ export class HUD {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(rx, rz, 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Collectible Caustic Black Web Powerup Pods (toxic-lime diamonds!)
+    if (this.city.powerups) {
+      ctx.fillStyle = '#a3e635';
+      ctx.strokeStyle = '#050806';
+      ctx.lineWidth = 1.4;
+      for (const pw of this.city.powerups) {
+        if (pw.respawnTimer > 0) continue;
+        const rx = (pw.x - player.pos.x) * scale;
+        const rz = (pw.z - player.pos.z) * scale;
+        if (rx * rx + rz * rz > (half - 5) * (half - 5)) continue;
+        ctx.beginPath();
+        ctx.moveTo(rx, rz - 4);
+        ctx.lineTo(rx + 4, rz);
+        ctx.lineTo(rx, rz + 4);
+        ctx.lineTo(rx - 4, rz);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       }
     }

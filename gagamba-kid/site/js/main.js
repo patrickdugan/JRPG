@@ -15,7 +15,7 @@ import { renderElBerdugoBoss } from './boss.js';
 import { renderSkinwalkerBoss, renderSkinwalkerDecoy } from './skinwalker.js';
 import { ALIEN_CHATTER, renderAlienEnemy, renderPlasmaBolts, renderUfo } from './aliens.js';
 import { createPlayerState, stepPlayerPhysics } from './physics.js';
-import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
+import { activateCausticPowerup, createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
 import { UnifiedInput } from './input.js';
@@ -161,6 +161,10 @@ function handleInstantHotkeys(code) {
   } else if (code === 'F8') {
     startMission(missions, MISSION_TYPES.ALIENS, player);
     audio.playUfoWebLatch();
+  } else if (code === 'F9') {
+    activateCausticPowerup(missions, player, 'Caustic Black Web-Shooter');
+    audio.playCausticPickup();
+    spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 22, [0.46, 1.0, 0.14, 1], 7.5, 0.18, 0.55);
   } else if (code === 'KeyM') {
     const order = [
       MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS,
@@ -181,6 +185,13 @@ const hud = new HUD(city, {
     if (type === MISSION_TYPES.ALIENS) audio.playUfoWebLatch();
   },
   onTriggerCarCatch: () => triggerIncomingCarCatch(),
+  onTriggerCaustic: () => {
+    startGame();
+    audio.unlock();
+    activateCausticPowerup(missions, player, 'Caustic Black Web-Shooter');
+    audio.playCausticPickup();
+    spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 22, [0.46, 1.0, 0.14, 1], 7.5, 0.18, 0.55);
+  },
   onToggleTouch: () => {
     startGame();
     inputController.setTouchOverlayVisible(!inputController.touchOverlayVisible);
@@ -208,7 +219,12 @@ hud.setTimeLabel(renderer.getTimePreset().name);
 function processGameEvents() {
   for (const ev of player.events) {
     if (ev.type === 'web_attach') {
-      if (ev.anchor?.kind === 'ufo') {
+      if (ev.caustic) {
+        audio.playCausticThwip();
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.46, 1.0, 0.14, 0.98], 6.5, 0.18, 0.48);
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [0.06, 0.07, 0.08, 0.95], 5.0, 0.16, 0.42);
+        hud.flashTrick(ev.anchor?.kind === 'ufo' ? 'CAUSTIC UFO WEB!!' : (ev.webCount === 2 ? 'CAUSTIC MUTUAL 2/2!' : 'CAUSTIC BLACK WEB!'), Math.max(2, ev.conveyorChain));
+      } else if (ev.anchor?.kind === 'ufo') {
         audio.playUfoWebLatch();
         spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.35, 1.0, 0.72, 0.98], 6.5, 0.18, 0.45);
         hud.flashTrick(ev.webCount === 2 ? 'UFO MUTUAL WEB 2/2!' : 'UFO WEB-SWING!!', Math.max(2, ev.conveyorChain));
@@ -224,7 +240,11 @@ function processGameEvents() {
         }
       }
     } else if (ev.type === 'dual_web_fire') {
-      if (ev.anchor?.kind === 'ufo') {
+      if (ev.caustic) {
+        audio.playCausticThwip();
+        hud.flashTrick('CAUSTIC MUTUAL 2/2!', 2);
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.46, 1.0, 0.14, 0.98], 7, 0.18, 0.45);
+      } else if (ev.anchor?.kind === 'ufo') {
         audio.playUfoWebLatch();
         hud.flashTrick('UFO MUTUAL WEB 2/2!', 2);
         spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.35, 1.0, 0.72, 0.98], 7, 0.18, 0.45);
@@ -245,10 +265,11 @@ function processGameEvents() {
       hud.flashTrick('UFO CORE SMASH!', ev.comboStep);
       spawnParticles(ev.x, ev.y, ev.z, 18, [0.35, 1.0, 0.68, 1], 9, 0.22, 0.45);
     } else if (ev.type === 'ufo_web_hit') {
-      audio.playUfoWebLatch();
-      webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.26 });
-      hud.flashTrick('UFO WEB-STRIKE!', 1);
-      spawnParticles(ev.targetPos.x, ev.targetPos.y, ev.targetPos.z, 14, [0.45, 1.0, 0.78, 0.98], 7, 0.2, 0.45);
+      if (ev.caustic) audio.playCausticThwip();
+      else audio.playUfoWebLatch();
+      webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.28, caustic: !!ev.caustic });
+      hud.flashTrick(ev.caustic ? 'CAUSTIC UFO MELT!' : 'UFO WEB-STRIKE!', ev.caustic ? 2 : 1);
+      spawnParticles(ev.targetPos.x, ev.targetPos.y, ev.targetPos.z, 16, ev.caustic ? [0.48, 1.0, 0.14, 0.98] : [0.45, 1.0, 0.78, 0.98], 7.5, 0.2, 0.48);
     } else if (ev.type === 'wall_faceplant') {
       audio.playFaceplant();
       camShake = 0.72;
@@ -316,9 +337,17 @@ function processGameEvents() {
     } else if (ev.type === 'melee_whiff') {
       audio.playPunch(0);
     } else if (ev.type === 'web_shot_hit' || ev.type === 'web_shot') {
-      audio.playThwip();
-      webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.22 });
-      spawnParticles(ev.targetPos.x, ev.targetPos.y + 0.9, ev.targetPos.z, 8, [1, 1, 1, 0.95], 5, 0.16, 0.4);
+      if (ev.caustic) {
+        audio.playCausticThwip();
+        webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.28, caustic: true });
+        spawnParticles(ev.targetPos.x, ev.targetPos.y + 0.8, ev.targetPos.z, 14, [0.48, 1.0, 0.14, 0.98], 6.5, 0.18, 0.48);
+        spawnParticles(ev.targetPos.x, ev.targetPos.y + 0.8, ev.targetPos.z, 8, [0.05, 0.06, 0.07, 0.95], 5.0, 0.18, 0.45);
+        if (ev.type === 'web_shot_hit') hud.flashTrick('CAUSTIC ACID WEB!', 2);
+      } else {
+        audio.playThwip();
+        webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.22, caustic: false });
+        spawnParticles(ev.targetPos.x, ev.targetPos.y + 0.9, ev.targetPos.z, 8, [1, 1, 1, 0.95], 5, 0.16, 0.4);
+      }
     } else if (ev.type === 'perfect_dodge') {
       audio.playTrick(5);
       hud.flashTrick('GAGAMBA-SENSE DODGE! +150', 2);
@@ -400,20 +429,39 @@ function processGameEvents() {
       spawnParticles(ev.x, ev.y, ev.z, 40, [0.34, 1.0, 0.62, 1], 13, 0.3, 0.85);
       spawnParticles(ev.x, ev.y, ev.z, 26, [1.0, 0.84, 0.25, 1], 10, 0.25, 0.72);
       hud.flashTrick('UFO CRASHED!! +300', 3);
+    } else if (ev.type === 'caustic_pickup') {
+      audio.playCausticPickup();
+      camShake = 0.32;
+      spawnShockwave(ev.x, ev.y, ev.z, 0, 1, 4.5, [0.46, 1.0, 0.14, 0.95], 0.4);
+      spawnParticles(ev.x, ev.y, ev.z, 26, [0.48, 1.0, 0.16, 1], 8.5, 0.2, 0.6);
+      spawnParticles(ev.x, ev.y, ev.z, 16, [0.05, 0.06, 0.07, 0.95], 6.5, 0.22, 0.55);
+      hud.flashTrick('CAUSTIC BLACK WEBS!!', 2);
+    } else if (ev.type === 'caustic_sizzle') {
+      audio.playCausticSizzle();
+      if (ev.x !== undefined) {
+        spawnParticles(ev.x, ev.y, ev.z, 10, [0.48, 1.0, 0.14, 0.95], 5.0, 0.18, 0.45);
+        spawnParticles(ev.x, ev.y, ev.z, 6, [0.06, 0.08, 0.06, 0.9], 3.8, 0.2, 0.45);
+      }
     } else if (ev.type === 'tingle') {
       audio.playTingle();
     }
   }
 }
 
-function drawWebStrand(prim, hand, anchor, prog = 1.0, tint = [1, 1, 1, 0.98]) {
+function drawWebStrand(prim, hand, anchor, prog = 1.0, tint = [1, 1, 1, 0.98], caustic = false) {
   const tip = {
     x: lerp(hand.x, anchor.x, prog),
     y: lerp(hand.y, anchor.y, prog),
     z: lerp(hand.z, anchor.z, prog),
   };
-  renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.082), tint, { depthWrite: true });
-  renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.145), [0.85, 0.96, 1.0, 0.34], { additive: true });
+  if (caustic) {
+    // Pitch-black obsidian caustic web strand wrapped in sizzling neon-lime acid glow!
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.098), [0.04, 0.05, 0.06, 0.99], { depthWrite: true });
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.18), [0.46, 1.0, 0.14, 0.55], { additive: true });
+  } else {
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.082), tint, { depthWrite: true });
+    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.145), [0.85, 0.96, 1.0, 0.34], { additive: true });
+  }
 
   if (prog > 0.88) {
     const ax = anchor.x + (anchor.nx || 0) * 0.10;
@@ -421,23 +469,27 @@ function drawWebStrand(prim, hand, anchor, prog = 1.0, tint = [1, 1, 1, 0.98]) {
     const az = anchor.z + (anchor.nz || 0) * 0.10;
     const splatM = m4Create();
     m4Translate(splatM, ax, ay, az);
-    m4Scale(splatM, 0.95, 0.95, 0.95);
-    renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.95], { additive: true });
+    m4Scale(splatM, caustic ? 1.15 : 0.95, caustic ? 1.15 : 0.95, caustic ? 1.15 : 0.95);
+    if (caustic) {
+      renderer.drawUnlit(prim.sphere, splatM, [0.04, 0.05, 0.06, 0.96], { depthWrite: true });
+    } else {
+      renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.95], { additive: true });
+    }
 
     const faceRotY = Math.abs(anchor.nx || 0) > 0.5 ? Math.PI * 0.5 : 0;
     const ringM = m4Create();
     m4Translate(ringM, ax, ay, az);
     if (faceRotY) m4RotateY(ringM, faceRotY);
-    m4Scale(ringM, 1.35, 1.35, 0.2);
-    renderer.drawUnlit(prim.ring, ringM, [0.96, 0.99, 1, 0.9], { additive: true, cull: false });
+    m4Scale(ringM, caustic ? 1.65 : 1.35, caustic ? 1.65 : 1.35, 0.22);
+    renderer.drawUnlit(prim.ring, ringM, caustic ? [0.48, 1.0, 0.14, 0.95] : [0.96, 0.99, 1, 0.9], { additive: true, cull: false });
 
     for (let s = 0; s < 3; s++) {
       const spM = m4Create();
       m4Translate(spM, ax, ay, az);
       if (faceRotY) m4RotateY(spM, faceRotY);
       m4RotateZ(spM, (s * Math.PI) / 3);
-      m4Scale(spM, 2.7, 0.12, 0.12);
-      renderer.drawUnlit(prim.box, spM, [1, 1, 1, 0.85], { additive: true });
+      m4Scale(spM, caustic ? 3.0 : 2.7, 0.13, 0.13);
+      renderer.drawUnlit(prim.box, spM, caustic ? [0.46, 1.0, 0.16, 0.9] : [1, 1, 1, 0.85], { additive: true });
     }
   }
 }
@@ -487,31 +539,45 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Active Building & Moving UFO Web Lines (1-at-a-time, strict 2-web mutual-anchoring limit!)
+  // 2. Active Building & Moving UFO Web Lines (1-at-a-time, strict 2-web mutual-anchoring limit + Caustic Black Webs!)
+  const playerCaustic = player.causticTimer > 0;
   if (player.mode === 'swing' && player.webs.length > 0) {
     for (let i = 0; i < player.webs.length; i++) {
       const w = player.webs[i];
       const hand = toto.getWebHandWorldPos(w.hand);
       const isSecond = player.webs.length === 2 && i === 0;
+      const isCausticStrand = !!(w.caustic || playerCaustic);
       const tint = w.anchor.kind === 'ufo'
         ? [0.68, 1.0, 0.88, 0.98]
         : (isSecond
           ? [0.80, 0.96, 1.0, 0.94]
           : (player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98]));
-      drawWebStrand(prim, hand, w.anchor, clamp(w.shootProgress, 0.08, 1), tint);
+      drawWebStrand(prim, hand, w.anchor, clamp(w.shootProgress, 0.08, 1), tint, isCausticStrand);
     }
   }
 
   if (player.mode === 'zip' && player.zipTarget) {
-    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
-    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
+    if (playerCaustic) {
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.06), [0.04, 0.05, 0.06, 0.98], { depthWrite: true });
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.06), [0.04, 0.05, 0.06, 0.98], { depthWrite: true });
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.11), [0.46, 1.0, 0.14, 0.55], { additive: true });
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.11), [0.46, 1.0, 0.14, 0.55], { additive: true });
+    } else {
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
+      renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
+    }
   }
 
   for (let i = webBolts.length - 1; i >= 0; i--) {
     const b = webBolts[i];
     b.life -= dt;
     if (b.life <= 0) { webBolts.splice(i, 1); continue; }
-    renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.06), [0.96, 0.99, 1, b.life / 0.25], { additive: true });
+    if (b.caustic) {
+      renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.085), [0.04, 0.05, 0.06, clamp(b.life / 0.25, 0, 1)], { depthWrite: true });
+      renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.16), [0.48, 1.0, 0.14, (b.life / 0.28) * 0.85], { additive: true });
+    } else {
+      renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.06), [0.96, 0.99, 1, b.life / 0.25], { additive: true });
+    }
   }
 
   // 3. 28 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys
@@ -692,6 +758,76 @@ function renderDynamicWorld(dt) {
     m4RotateY(core, -timeSec * 2.4);
     m4Scale(core, 0.65, 0.65, 0.28);
     renderer.drawMesh(prim.box, core, { texId: TEX.WHITE, tint: [0.95, 0.2, 0.22, 1], emissive: 0.65, castShadow: false });
+  }
+
+  // 5b. Collectible Caustic Black Web-Shooter Powerup Pods & Bubbling Caustic Acid Puddles!
+  if (city.powerups) {
+    for (const pw of city.powerups) {
+      if (pw.respawnTimer > 0) continue;
+      if (Math.abs(pw.x - player.pos.x) > 165 || Math.abs(pw.z - player.pos.z) > 165) continue;
+      const bob = Math.sin(timeSec * 3.8 + pw.id) * 0.28;
+      const py = pw.y + bob;
+
+      // Obsidian black core canister
+      const cm = m4Create();
+      m4Translate(cm, pw.x, py, pw.z);
+      m4RotateY(cm, timeSec * 2.2);
+      m4Scale(cm, 0.92, 0.92, 0.92);
+      renderer.drawMesh(prim.sphere, cm, { texId: TEX.WHITE, tint: [0.05, 0.06, 0.07, 1], rim: 0.9 });
+
+      // Two tilted counter-spinning neon-lime caustic rings!
+      for (const tilt of [0.65, -0.65]) {
+        const rm = m4Create();
+        m4Translate(rm, pw.x, py, pw.z);
+        m4RotateY(rm, timeSec * (tilt > 0 ? 3.2 : -2.6));
+        m4RotateX(rm, tilt);
+        m4Scale(rm, 1.38, 1.38, 0.26);
+        renderer.drawUnlit(prim.ring, rm, [0.46, 1.0, 0.14, 0.95], { additive: true, cull: false });
+      }
+      const halo = m4Create();
+      m4Translate(halo, pw.x, py, pw.z);
+      const hs = 1.65 + Math.sin(timeSec * 6 + pw.id) * 0.16;
+      m4Scale(halo, hs, hs, hs);
+      renderer.drawUnlit(prim.sphere, halo, [0.42, 1.0, 0.12, 0.22], { additive: true });
+    }
+  }
+
+  if (missions.causticPuddles && missions.causticPuddles.length > 0) {
+    for (const pd of missions.causticPuddles) {
+      const fade = clamp(pd.life / 1.4, 0, 1);
+      const pulse = 1 + Math.sin(timeSec * 9 + pd.x) * 0.06;
+      const pm = m4Create();
+      m4Translate(pm, pd.x, pd.y + 0.12, pd.z);
+      m4Scale(pm, pd.r * 1.9 * pulse, 1, pd.r * 1.9 * pulse);
+      renderer.drawUnlit(prim.flatQuad, pm, [0.03, 0.05, 0.03, 0.86 * fade], { softRadial: true, cull: false });
+
+      const rim = m4Create();
+      m4Translate(rim, pd.x, pd.y + 0.16, pd.z);
+      m4RotateX(rim, Math.PI * 0.5);
+      m4Scale(rim, pd.r * 0.92 * pulse, pd.r * 0.92 * pulse, 0.3);
+      renderer.drawUnlit(prim.ring, rim, [0.46, 1.0, 0.14, 0.82 * fade], { additive: true, cull: false });
+
+      if (Math.random() < 0.22) {
+        particles.push({
+          x: pd.x + (Math.random() - 0.5) * pd.r * 1.3,
+          y: pd.y + 0.2,
+          z: pd.z + (Math.random() - 0.5) * pd.r * 1.3,
+          vx: (Math.random() - 0.5) * 0.8, vy: 2.2 + Math.random() * 2.0, vz: (Math.random() - 0.5) * 0.8,
+          life: 0.5, maxLife: 0.5, size: 0.16, color: [0.48, 1.0, 0.16, 0.92],
+        });
+      }
+    }
+  }
+
+  // Visual caustic black-and-lime sizzling aura on any corroding enemy, boss, or UFO!
+  for (const e of missions.enemies) {
+    if (!e.defeated && (e.causticBurnTimer || 0) > 0) {
+      const am = m4Create();
+      m4Translate(am, e.pos.x, e.pos.y + (e.isBoss ? 1.45 : 1.0), e.pos.z);
+      const sc = e.isBoss ? 2.15 : 1.25;
+      m4Scale(am, sc, sc * 1.15, sc);
+      renderer.drawUnlit(prim.sphere, am, [0.46, 1.0, 0.14, 0.28 + Math.sin(timeSec * 14) * 0.08], { additive: true });
+    }
   }
 
   // 6. Active Mission Objects + EL BERDUGO SYMBIOTE BOSS!
@@ -994,6 +1130,8 @@ window.__GAGAMBA_DEBUG__ = {
     ridingUfoId: player.ridingUfoId || 0,
     aliensAlive: missions.enemies.filter((e) => e.isAlien && !e.defeated).length,
     invasionUfosAlive: city.ufos ? city.ufos.filter((u) => u.invasionTarget && !u.destroyed).length : 0,
+    causticTimer: Math.round((player.causticTimer || 0) * 10) / 10,
+    causticPuddles: missions.causticPuddles ? missions.causticPuddles.length : 0,
     touchOverlay: inputController.touchOverlayVisible,
   }),
   startGame,

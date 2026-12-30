@@ -416,8 +416,19 @@ export class TotoCharacter {
       m4Translate(elbow, 0, -0.20, 0);
       m4RotateX(elbow, elbX);
       drawPart(elbow, prim.cyl, 0, -0.095, 0, 0, 0, 0, 0.072, 0.19, 0.072, SKIN);
-      drawPart(elbow, prim.cyl, 0, -0.155, 0, 0, 0, 0, 0.088, 0.055, 0.088, SHOOTER_BAND);
-      drawPart(elbow, prim.box, 0, -0.155, 0.042, 0, 0, 0, 0.042, 0.05, 0.036, SHOOTER_SILVER, 0.6);
+      const isCaustic = (state.causticTimer || 0) > 0;
+      if (isCaustic) {
+        // Upgraded Obsidian-Black Caustic Web-Shooters with glowing acid-lime canisters!
+        drawPart(elbow, prim.cyl, 0, -0.155, 0, 0, 0, 0, 0.105, 0.072, 0.105, [0.05, 0.06, 0.07, 1], 0.75);
+        const noz = m4Create();
+        m4Copy(noz, elbow);
+        m4Translate(noz, 0, -0.155, 0.052);
+        m4Scale(noz, 0.056, 0.064, 0.048);
+        renderer.drawMesh(prim.box, noz, { texId: TEX.WHITE, tint: [0.46, 1.0, 0.16, 1], emissive: 0.95, rim: 0.8 });
+      } else {
+        drawPart(elbow, prim.cyl, 0, -0.155, 0, 0, 0, 0, 0.088, 0.055, 0.088, SHOOTER_BAND);
+        drawPart(elbow, prim.box, 0, -0.155, 0.042, 0, 0, 0, 0.042, 0.05, 0.036, SHOOTER_SILVER, 0.6);
+      }
       drawPart(elbow, prim.sphere, 0, -0.21, 0, 0, 0, 0, 0.078, 0.078, 0.075, SKIN);
 
       const handOut = side < 0 ? this.leftHandWorld : this.rightHandWorld;

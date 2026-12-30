@@ -223,6 +223,15 @@ html, body {
   background: linear-gradient(90deg, #0284c7 0%, #38bdf8 60%, #a5f3fc 100%);
 }
 
+.caustic-track {
+  border-color: rgba(163, 230, 53, 0.85);
+  box-shadow: 0 0 10px rgba(132, 204, 22, 0.4);
+}
+
+.caustic-fill {
+  background: linear-gradient(90deg, #090d0a 0%, #365314 35%, #84cc16 78%, #d9f99d 100%);
+}
+
 .integrity-fill {
   background: linear-gradient(90deg, #ef4444 0%, #facc15 55%, #22c55e 100%);
 }
@@ -356,6 +365,7 @@ html, body {
 .btn-boss { background: linear-gradient(180deg, #1f1b2e, #991b1b); border-color: #f87171; }
 .btn-skinwalker { background: linear-gradient(180deg, #18362a, #0b1c17); border-color: #86efac; color: #dcfce7; }
 .btn-alien { background: linear-gradient(180deg, #0d9488, #4c1d95); border-color: #5eead4; color: #ccfbf1; }
+.btn-caustic { background: linear-gradient(180deg, #171c15, #050705); border-color: #a3e635; color: #d9f99d; box-shadow: 0 0 10px rgba(163, 230, 53, 0.35); }
 .btn-dark { background: linear-gradient(180deg, #334155, #0f172a); }
 
 /* El Berdugo Symbiote Boss Health Bar */
@@ -657,6 +667,13 @@ html, body {
 .state-badge.wall {
   background: rgba(22, 163, 74, 0.9);
   border-color: #86efac;
+}
+
+.state-badge.caustic {
+  background: rgba(12, 16, 12, 0.96);
+  border-color: #a3e635;
+  color: #bef264;
+  box-shadow: 0 0 12px rgba(132, 204, 22, 0.55);
 }
 
 /* Title Splash Screen */

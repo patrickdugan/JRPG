@@ -646,4 +646,57 @@ test('Alien Invasion mission spawns Alien Troopers & 3 Invasion UFOs, fires plas
   assert.ok(p.heroPoints >= 1800, `Expected high Hero Points reward from Alien Invasion (got ${p.heroPoints})`);
 });
 
+test('Caustic Black Web-Shooter powerup pod grants caustic webs, splatters acid puddles, corrodes shields/UFOs, and deals acid DoT', () => {
+  const freshCity = generateCity();
+  assert.ok(freshCity.powerups && freshCity.powerups.length >= 6, 'City should include >= 6 Caustic Black Web powerup pods');
+  const mm = createMissionManager(freshCity);
+  const p = createPlayerState();
+
+  // 1. Collect world Caustic Pod in Barangay Plaza -> activates 25s causticTimer!
+  const pod = freshCity.powerups[0];
+  p.pos = { x: pod.x, y: pod.y, z: pod.z };
+  updateMissions(mm, p, 0.016);
+  assert.ok(p.causticTimer > 20, `Picking up Caustic Pod should grant 25s causticTimer (got ${p.causticTimer})`);
+  assert.ok(pod.respawnTimer > 20, 'Picked-up Caustic Pod should enter respawn cooldown');
+
+  // 2. Caustic Black Web-Swing tags strand as caustic!
+  p.pos = { x: 29, y: 24, z: 0 };
+  p.vel = { x: 0, y: -2, z: -15 };
+  p.mode = 'air';
+  stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, swingJustPressed: true }), freshCity, Math.PI, -0.05, 0.016);
+  assert.equal(p.mode, 'swing');
+  assert.equal(p.webs[0].caustic, true, 'Web strand fired while caustic must be tagged caustic');
+  stepPlayerPhysics(p, blankInput({ swingHeld: false }), freshCity, Math.PI, -0.05, 0.016);
+
+  // 3. Caustic Black Web-Shot splatters a Caustic Acid Puddle & corrodes El Berdugo's Invincibility Shield directly!
+  startMission(mm, MISSION_TYPES.BOSS, p);
+  mm.boss.invincibleTimer = 8.0;
+  p.pos = { x: mm.boss.pos.x, y: mm.boss.pos.y, z: mm.boss.pos.z + 6 };
+  p.mode = 'ground';
+  p.webShotCooldown = 0;
+  stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+  updateMissions(mm, p, 0.016);
+  p.events.length = 0;
+  assert.ok(mm.boss.invincibleTimer < 5.0, `Caustic Black Web must directly corrode Boss Invincibility Shield (got ${mm.boss.invincibleTimer})`);
+  assert.ok(mm.causticPuddles.length >= 1, 'Caustic Black Web-Shot should splatter a Caustic Acid Puddle');
+  assert.ok(mm.boss.causticBurnTimer > 4.0, 'Target hit by Caustic Black Web should receive corrosive acid burn DoT');
+
+  // 4. Verify continuous corrosive Acid DoT ticks down UFO HP & damages enemies!
+  startMission(mm, MISSION_TYPES.ALIENS, p);
+  const ufo = freshCity.ufos.find((u) => u.invasionTarget && !u.destroyed);
+  const hp0 = ufo.hp;
+  p.pos = { x: ufo.x, y: ufo.y - 10, z: ufo.z + 8 };
+  p.webShotCooldown = 0;
+  stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0.4, 0.016, []);
+  updateMissions(mm, p, 0.016);
+  p.events.length = 0;
+  const hpAfterShot = ufo.hp;
+  assert.ok(hpAfterShot <= hp0 - 35, `Caustic Web-Shot should heavily corrode UFO plating (${hp0} -> ${hpAfterShot})`);
+  assert.ok(ufo.causticBurnTimer > 3.0, 'UFO hit by Caustic Web should continue corroding over time');
+  for (let i = 0; i < 15 && !ufo.destroyed; i++) {
+    updateMissions(mm, p, 0.1);
+  }
+  assert.ok(ufo.hp < hpAfterShot, `Caustic DoT must keep eating UFO HP over time (${hpAfterShot} -> ${ufo.hp})`);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

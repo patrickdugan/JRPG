@@ -114,6 +114,8 @@ export function createPlayerState() {
     reflex: 100,
     maxReflex: 100,
     reflexActive: false,
+    causticTimer: 0,      // Special Caustic Black Web-Shooter Powerup duration!
+    maxCaustic: 25.0,
     heroPoints: 0,
     tokensCollected: 0,
 
@@ -186,14 +188,16 @@ function clearAllWebs(p) {
 function shootSingleWeb(p, anchor, isChain = false) {
   const dist = v3Dist(p.pos, anchor);
   const hand = p.webs.length > 0 ? -p.webs[p.webs.length - 1].hand : (anchor.side < 0 ? -1 : 1);
+  const isCaustic = p.causticTimer > 0;
   const newWeb = {
     anchor: { ...anchor },
     restLen: clamp(dist * 0.985, 8.5, 78),
-    targetRestLen: clamp(dist * 0.88, 12.5, 34),
+    targetRestLen: clamp(dist * (isCaustic ? 0.85 : 0.88), 12.0, 34),
     hand,
     shootProgress: 0.08,
     stretch: 0,
     age: 0,
+    caustic: isCaustic,
   };
 
   // Hard 2-web limit: firing a 3rd web detaches the oldest web cleanly!
@@ -228,6 +232,7 @@ function shootSingleWeb(p, anchor, isChain = false) {
     webCount: p.webs.length,
     conveyorChain: p.conveyorChain,
     dualOverlap: p.webs.length === 2,
+    caustic: isCaustic,
   });
 }
 
@@ -397,6 +402,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   if (p.dodgeCooldown > 0) p.dodgeCooldown = Math.max(0, p.dodgeCooldown - dt);
   if (p.tingleTimer > 0) p.tingleTimer = Math.max(0, p.tingleTimer - dt);
   if (p.hurtCooldown > 0) p.hurtCooldown = Math.max(0, p.hurtCooldown - dt);
+  if (p.causticTimer > 0) p.causticTimer = Math.max(0, p.causticTimer - dt);
 
   // Reflex Slow-Mo resource management
   if (input.reflexTogglePressed) {
@@ -681,19 +687,20 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
 
   // === 1-AT-A-TIME SECOND WEB SHOT (Press K/Web while swinging -> connects 2nd mutual anchor, strict max 2!) ===
   if (input.webShotPressed && p.webShotCooldown <= 0) {
+    const isCaustic = p.causticTimer > 0;
     if (p.mode === 'swing' && p.webs.length > 0) {
       const latest = p.webs[p.webs.length - 1];
       const second = findBestSwingAnchor(city, p.pos, travelDir, -latest.hand, latest.anchor.buildingId, true);
       if (second) {
         shootSingleWeb(p, second, true);
         p.webShotCooldown = 0.28;
-        pushEvent(p, 'dual_web_fire', { anchor: { ...second }, webCount: p.webs.length });
+        pushEvent(p, 'dual_web_fire', { anchor: { ...second }, webCount: p.webs.length, caustic: isCaustic });
       }
     } else {
       p.webShotTimer = 0.22;
-      p.webShotCooldown = 0.34;
+      p.webShotCooldown = isCaustic ? 0.28 : 0.34;
       let target = null;
-      let bestD = 28;
+      let bestD = isCaustic ? 34 : 28;
       for (const e of enemies) {
         if (e.defeated) continue;
         const d = v3Dist(p.pos, e.pos);
@@ -701,12 +708,12 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       }
       if (target) {
         p.yaw = Math.atan2(target.pos.x - p.pos.x, target.pos.z - p.pos.z);
-        pushEvent(p, 'web_shot_hit', { enemyId: target.id, targetPos: { ...target.pos } });
+        pushEvent(p, 'web_shot_hit', { enemyId: target.id, targetPos: { ...target.pos }, caustic: isCaustic });
       } else {
         // Also allow web-shooting directly onto overhead/nearby UFOs to sabotage cores or snag them!
         let ufoTarget = null;
         if (city.ufos) {
-          let bestUD = 52;
+          let bestUD = isCaustic ? 58 : 52;
           for (const u of city.ufos) {
             if (u.destroyed) continue;
             const d = Math.hypot(u.x - p.pos.x, u.y - p.pos.y, u.z - p.pos.z);
@@ -718,9 +725,11 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           pushEvent(p, 'ufo_web_hit', {
             ufoId: ufoTarget.id,
             targetPos: { x: ufoTarget.x, y: ufoTarget.y - 0.5, z: ufoTarget.z },
+            caustic: isCaustic,
           });
         } else {
           pushEvent(p, 'web_shot', {
+            caustic: isCaustic,
             targetPos: {
               x: p.pos.x + Math.sin(p.yaw) * 18,
               y: p.pos.y + 1.2,
@@ -858,7 +867,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       const spd = v3Len(p.vel);
       if (p.vel.y > -2.5 && spd > 10) {
         const elasticBonus = clamp(p.webStretch * 3.4, 0, 5.8);
-        const boost = clamp(spd * 0.22 + elasticBonus, 3.0, 12.2);
+        const causticMult = p.causticTimer > 0 ? 1.15 : 1.0;
+        const boost = clamp((spd * 0.22 + elasticBonus) * causticMult, 3.0, 13.8);
         p.vel.y += boost * 0.88;
         const hSpd = Math.hypot(p.vel.x, p.vel.z) || 1;
         p.vel.x += (p.vel.x / hSpd) * (boost * 0.42);

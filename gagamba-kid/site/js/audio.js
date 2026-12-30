@@ -212,6 +212,26 @@ export class AudioEngine {
     setTimeout(() => this._tone(640, 960, 0.24, 'triangle', 0.20), 140);
   }
 
+  playCausticPickup() {
+    // Dark venomous powerup chime + bubbling acid hiss!
+    this._noiseBurst(2800, 3.8, 0.32, 0.34);
+    this._tone(220, 440, 0.16, 'sawtooth', 0.22);
+    setTimeout(() => this._tone(330, 660, 0.22, 'triangle', 0.24), 90);
+    setTimeout(() => this._tone(554.37, 880, 0.26, 'sine', 0.20), 180);
+  }
+
+  playCausticThwip() {
+    // Deeper venomous THWIP-TSSSSS with acid sizzle!
+    this._noiseBurst(2900, 3.4, 0.18, 0.44);
+    this._tone(620, 180, 0.11, 'sawtooth', 0.22);
+    this._tone(310, 980, 0.09, 'triangle', 0.15);
+  }
+
+  playCausticSizzle() {
+    this._noiseBurst(3400, 4.8, 0.16, 0.26);
+    this._tone(290, 175, 0.12, 'sawtooth', 0.09);
+  }
+
   playTrick(combo = 1) {
     const base = 440 * Math.pow(1.06, Math.min(combo, 8));
     this._tone(base, base * 1.25, 0.12, 'triangle', 0.2);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gagamba-kid-v5';
+const CACHE_NAME = 'gagamba-kid-v6';
 const ASSETS = [
   './',
   './index.html',

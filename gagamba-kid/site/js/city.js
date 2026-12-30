@@ -315,6 +315,29 @@ export function generateCity(seed = 20040630) {
 
   const ufos = createSkylineUfos();
 
+  // 6 Collectible Caustic Black Web-Shooter Powerup Pods (including 1 right in Barangay Central Plaza!)
+  const powerupCoords = [
+    { x: -9.5, y: 1.35, z: -2.5, name: 'Barangay Plaza Caustic Cartridge' },
+    { x: 29,   y: 1.35, z: -28,  name: 'East Avenue Caustic Cartridge' },
+    { x: -29,  y: 1.35, z: 24,   name: 'Sari-Sari Corner Caustic Cartridge' },
+    { x: 58,   y: 0,    z: -18,  name: 'Makati Rooftop Caustic Pod', snapRoof: true },
+    { x: -58,  y: 0,    z: -58,  name: 'Ochre Tower Caustic Pod', snapRoof: true },
+    { x: 0,    y: 1.35, z: -62,  name: 'North Avenue Caustic Cartridge' },
+  ];
+  const powerups = powerupCoords.map((p, idx) => {
+    let py = p.y;
+    if (p.snapRoof) {
+      let bestY = 0;
+      for (const b of buildings) {
+        if (p.x >= b.minX - 2 && p.x <= b.maxX + 2 && p.z >= b.minZ - 2 && p.z <= b.maxZ + 2) {
+          if (b.maxY > bestY) bestY = b.maxY;
+        }
+      }
+      py = bestY + 1.45;
+    }
+    return { id: 7000 + idx, kind: 'caustic_web', name: p.name, x: p.x, y: py, z: p.z, respawnTimer: 0 };
+  });
+
   return {
     buildings,
     props,
@@ -325,14 +348,20 @@ export function generateCity(seed = 20040630) {
     jeepneys,
     pedestrians,
     ufos,
+    powerups,
     plazaCenter: { x: 0, y: 0, z: 0 },
     spirePos: { x: BLOCK_STEP, y: 118.2, z: -BLOCK_STEP },
   };
 }
 
-// Update living Car/Jeepney traffic (respecting caught & crashed wreck states!), UFOs, & cheering pedestrians
+// Update living Car/Jeepney traffic (respecting caught & crashed wreck states!), UFOs, powerups, & cheering pedestrians
 export function updateCityActors(city, playerPos, playerSpeed, dt) {
   if (city.ufos) updateSkylineUfos(city.ufos, dt);
+  if (city.powerups) {
+    for (const pw of city.powerups) {
+      if (pw.respawnTimer > 0) pw.respawnTimer = Math.max(0, pw.respawnTimer - dt);
+    }
+  }
   const limit = CITY_HALF - 8;
   for (const j of city.jeepneys) {
     if (j.caughtByPlayer) {

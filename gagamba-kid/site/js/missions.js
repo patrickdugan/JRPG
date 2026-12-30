@@ -69,7 +69,23 @@ export function createMissionManager(city) {
     deliveryTargets: [], // [{ x, y, z, label, done }]
     deliveryIntegrity: 100,
     plasmaBolts: [], // Active glowing Alien Plasma projectiles
+    causticPuddles: [], // Bubbling black & neon-lime caustic acid traps!
   };
+}
+
+export function spawnCausticPuddle(mm, x, y, z, r = 3.2, life = 6.2) {
+  const surfY = getSurfaceBelow(mm.city, x, z, y + 1.5).y;
+  mm.causticPuddles.push({ x, y: surfY, z, r, life, maxLife: life, tick: 0 });
+  if (mm.causticPuddles.length > 12) mm.causticPuddles.shift();
+}
+
+export function activateCausticPowerup(mm, player, sourceLabel = 'Caustic Cartridge') {
+  player.causticTimer = player.maxCaustic;
+  player.heroPoints += 150;
+  player.reflex = Math.min(player.maxReflex, player.reflex + 25);
+  showBanner(mm, 'CAUSTIC BLACK WEB-SHOOTER!!', `${sourceLabel} — Melts armor, shields & UFO hulls (${player.maxCaustic}s)!`, 3.4);
+  showChatter(mm, 'Toto: "WHOA!! Black caustic webs — sizzling acid that melts shields, UFOs & baddies on contact!!"', 4.8);
+  mm.events.push({ type: 'caustic_pickup', x: player.pos.x, y: player.pos.y + 1.0, z: player.pos.z });
 }
 
 function showBanner(mm, title, sub = '', duration = 3.2) {
@@ -491,6 +507,13 @@ export function handleCombatEvents(mm, player) {
     } else if (ev.type === 'web_shot_hit') {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
+        const isCaustic = !!ev.caustic;
+        if (isCaustic) {
+          spawnCausticPuddle(mm, e.pos.x, e.pos.y, e.pos.z);
+          e.causticBurnTimer = 5.5;
+          e.causticTick = 0;
+          mm.events.push({ type: 'caustic_sizzle', x: e.pos.x, y: e.pos.y + 1.1, z: e.pos.z });
+        }
         if (e.isSkinwalkerDecoy) {
           e.defeated = true;
           e.hp = 0;
@@ -500,34 +523,55 @@ export function handleCombatEvents(mm, player) {
           continue;
         }
         if (e.isSkinwalker) {
-          applySkinwalkerDamage(e, 16, true, emitBossEv);
-          player.heroPoints += 55;
+          applySkinwalkerDamage(e, isCaustic ? 28 : 16, true, emitBossEv);
+          player.heroPoints += isCaustic ? 75 : 55;
           continue;
         }
         if (e.isBoss) {
-          applyBossDamage(e, 14, true, emitBossEv, player.pos.y);
-          if (e.invincibleTimer <= 0) player.heroPoints += 50;
+          // Caustic Black Webs directly CORRODE El Berdugo's Symbiote Invincibility Shield!
+          if (isCaustic && e.invincibleTimer > 0) {
+            e.invincibleTimer = Math.max(0, e.invincibleTimer - 3.6);
+            showChatter(mm, 'EL BERDUGO: "ARGH!! BLACK ACID WEBS ARE EATING THROUGH MY INVINCIBLE ARMOR!!"', 3.8);
+            if (e.invincibleTimer <= 0) {
+              e.vulnerableTimer = 14.0;
+              e.predationCooldown = 14.0;
+              emitBossEv('boss_shield_break', { text: BOSS_TAUNTS.shieldBreak, x: e.pos.x, y: e.pos.y + 1.6, z: e.pos.z });
+            }
+          } else {
+            applyBossDamage(e, isCaustic ? 26 : 14, true, emitBossEv, player.pos.y);
+            if (e.invincibleTimer <= 0) player.heroPoints += isCaustic ? 75 : 50;
+          }
           continue;
         }
-        e.webbed += 1;
-        e.stunTimer = 1.6;
+        e.webbed += isCaustic ? 2 : 1;
+        e.stunTimer = isCaustic ? 2.4 : 1.6;
         e.windupTimer = 0;
-        e.hp -= 15;
-        player.heroPoints += 40;
+        e.hp -= isCaustic ? 30 : 15;
+        player.heroPoints += isCaustic ? 60 : 40;
         if (e.webbed >= 2 || e.hp <= 0) {
           e.defeated = true;
           e.hp = 0;
           player.heroPoints += 140;
-          mm.events.push({ type: 'enemy_webbed', x: e.pos.x, y: e.pos.y + 1, z: e.pos.z });
+          mm.events.push({ type: 'enemy_webbed', x: e.pos.x, y: e.pos.y + 1, z: e.pos.z, caustic: isCaustic });
         }
       }
+    } else if (ev.type === 'web_shot' && ev.caustic) {
+      // Lay a bubbling black-and-lime Caustic Acid Puddle trap where the shot splashes!
+      spawnCausticPuddle(mm, ev.targetPos.x, ev.targetPos.y, ev.targetPos.z, 3.0, 6.0);
+      mm.events.push({ type: 'caustic_sizzle', x: ev.targetPos.x, y: getSurfaceBelow(mm.city, ev.targetPos.x, ev.targetPos.z, ev.targetPos.y + 2).y + 0.2, z: ev.targetPos.z });
     } else if (ev.type === 'ufo_melee_hit' || ev.type === 'ufo_web_hit') {
       const u = mm.city.ufos?.find((x) => x.id === ev.ufoId && !x.destroyed);
       if (u) {
         const isWeb = ev.type === 'ufo_web_hit';
-        const dmg = isWeb ? 24 : (ev.heavy ? 45 : 30);
+        const isCaustic = !!ev.caustic;
+        const dmg = isWeb ? (isCaustic ? 38 : 24) : (ev.heavy ? 45 : 30);
+        if (isCaustic) {
+          u.causticBurnTimer = 4.5;
+          u.causticTick = 0;
+          mm.events.push({ type: 'caustic_sizzle', x: u.x, y: u.y - 0.4, z: u.z });
+        }
         const killed = damageUfo(u, dmg, isWeb, (t, d) => mm.events.push({ type: t, ...d }));
-        player.heroPoints += killed ? 300 : 50;
+        player.heroPoints += killed ? 300 : (isCaustic ? 80 : 50);
         player.reflex = Math.min(player.maxReflex, player.reflex + 14);
         if (killed) {
           showChatter(mm, ALIEN_CHATTER.ufoSabotage, 4.0);
@@ -561,6 +605,17 @@ export function updateMissions(mm, player, dt) {
     }
   }
 
+  // Check Caustic Black Web Powerup Pods pickup!
+  if (mm.city.powerups) {
+    for (const pw of mm.city.powerups) {
+      if (pw.respawnTimer > 0) continue;
+      if (v3Dist(player.pos, pw) < 2.65) {
+        pw.respawnTimer = 28.0;
+        activateCausticPowerup(mm, player, pw.name);
+      }
+    }
+  }
+
   // Cheerful neighborhood shout-outs when swinging fast past streets!
   if (!mm.active && mm.cheerCooldown <= 0 && player.speedKph > 75 && player.altitude < 22) {
     mm.cheerCooldown = 12;
@@ -570,6 +625,70 @@ export function updateMissions(mm, player, dt) {
 
   // Process combat hits from player this frame
   handleCombatEvents(mm, player);
+
+  // === CAUSTIC ACID PUDDLES & CORROSIVE ACID-BURN DoT TICK ===
+  const emitAcidBossEv = (type, data = {}) => {
+    if (data.text) showChatter(mm, data.text, 4.0);
+    mm.events.push({ type, ...data });
+  };
+  for (let i = mm.causticPuddles.length - 1; i >= 0; i--) {
+    const pd = mm.causticPuddles[i];
+    pd.life -= dt;
+    if (pd.life <= 0) { mm.causticPuddles.splice(i, 1); continue; }
+    for (const e of mm.enemies) {
+      if (e.defeated) continue;
+      if (Math.hypot(e.pos.x - pd.x, e.pos.z - pd.z) <= pd.r && Math.abs(e.pos.y - pd.y) < 2.4) {
+        e.causticBurnTimer = Math.max(e.causticBurnTimer || 0, 2.2);
+        if (e.isBoss && !e.isSkinwalker && e.invincibleTimer > 0) {
+          e.invincibleTimer = Math.max(0, e.invincibleTimer - dt * 1.6);
+        }
+      }
+    }
+  }
+  for (const e of mm.enemies) {
+    if (e.defeated || !(e.causticBurnTimer > 0)) continue;
+    e.causticBurnTimer = Math.max(0, e.causticBurnTimer - dt);
+    e.causticTick = (e.causticTick || 0) + dt;
+    if (e.causticTick >= 0.5) {
+      e.causticTick -= 0.5;
+      mm.events.push({ type: 'caustic_sizzle', x: e.pos.x, y: e.pos.y + 1.1, z: e.pos.z });
+      if (e.isSkinwalkerDecoy) {
+        e.defeated = true; e.hp = 0;
+        mm.events.push({ type: 'skinwalker_decoy_pop', x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z });
+      } else if (e.isSkinwalker) {
+        applySkinwalkerDamage(e, 7, true, emitAcidBossEv);
+      } else if (e.isBoss) {
+        if (e.invincibleTimer > 0) {
+          e.invincibleTimer = Math.max(0, e.invincibleTimer - 0.85);
+        } else {
+          applyBossDamage(e, 7, false, emitAcidBossEv, player.pos.y);
+        }
+      } else {
+        e.hp -= 8;
+        if (e.hp <= 0) {
+          e.defeated = true; e.hp = 0;
+          player.heroPoints += 120;
+          mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: e.pos.y + 1.0, z: e.pos.z });
+        }
+      }
+    }
+  }
+  if (mm.city.ufos) {
+    for (const u of mm.city.ufos) {
+      if (u.destroyed || !(u.causticBurnTimer > 0)) continue;
+      u.causticBurnTimer = Math.max(0, u.causticBurnTimer - dt);
+      u.causticTick = (u.causticTick || 0) + dt;
+      if (u.causticTick >= 0.5) {
+        u.causticTick -= 0.5;
+        mm.events.push({ type: 'caustic_sizzle', x: u.x, y: u.y - 0.3, z: u.z });
+        const killed = damageUfo(u, 8, true, (t, d) => mm.events.push({ type: t, ...d }));
+        if (killed) {
+          player.heroPoints += 300;
+          showChatter(mm, ALIEN_CHATTER.ufoSabotage, 4.0);
+        }
+      }
+    }
+  }
 
   // === ORGANIC VILLAIN BUILD-UP OVER TIME (No raw drop-in!) ===
   const arc = mm.villainArc;
