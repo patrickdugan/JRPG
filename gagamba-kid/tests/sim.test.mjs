@@ -532,4 +532,118 @@ test('Anino the Kalye Skinwalker stalks disguised among civilians, unmasks on We
   assert.ok(p.heroPoints >= 1600, `Banishing Skinwalker should award >= 1600 Hero Points (got ${p.heroPoints})`);
 });
 
+test('Web-shooting onto moving UFOs tracks saucer motion dynamically and Web-Zip lands Toto surfing on top of a gliding UFO', () => {
+  const freshCity = generateCity();
+  assert.ok(freshCity.ufos && freshCity.ufos.length >= 5, 'City should include gliding skyline UFOs');
+  const ufo = freshCity.ufos[0];
+
+  // Position Toto below & slightly behind the gliding UFO looking directly toward it!
+  const p = createPlayerState();
+  p.pos = { x: ufo.x, y: 12, z: ufo.z + 18 };
+  p.vel = { x: 0, y: 2, z: -12 };
+  p.mode = 'air';
+
+  const anc = findBestSwingAnchor(freshCity, p.pos, { x: 0, y: 0, z: -1 }, 1);
+  assert.ok(anc, 'Should find swing anchor toward overhead UFO');
+  assert.equal(anc.kind, 'ufo', `Expected UFO swing anchor when aiming at gliding saucer (got ${anc.kind})`);
+  assert.equal(anc.ufoId, ufo.id);
+
+  // Shoot web onto the UFO and advance both UFO + physics so anchor tracks live saucer movement!
+  stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true, swingJustPressed: true }), freshCity, Math.PI, 0.3, 0.016);
+  assert.equal(p.mode, 'swing');
+  assert.equal(p.webs.length, 1);
+  assert.equal(p.webs[0].anchor.kind, 'ufo', 'Active web should be latched onto the UFO');
+  const ax0 = p.webs[0].anchor.x;
+  const az0 = p.webs[0].anchor.z;
+
+  for (let i = 0; i < 30; i++) {
+    updateCityActors(freshCity, p.pos, 15, 0.02);
+    stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true }), freshCity, Math.PI, 0.3, 0.02);
+  }
+  const anchorMoved = Math.hypot(p.webs[0].anchor.x - ax0, p.webs[0].anchor.z - az0);
+  assert.ok(anchorMoved > 1.5, `UFO web anchor must dynamically move with the gliding saucer (moved=${anchorMoved.toFixed(2)}m)`);
+  assert.ok(Math.hypot(p.webs[0].anchor.x - ufo.x, p.webs[0].anchor.z - ufo.z) < 0.5, 'Web anchor must stay locked to live UFO hull');
+
+  // Now test Web-Zipping straight onto a gliding UFO top deck & surfing along with it!
+  const pZip = createPlayerState();
+  pZip.pos = { x: ufo.x, y: ufo.y - 12, z: ufo.z + 16 };
+  pZip.mode = 'air';
+  const lookVec = { x: 0, y: 12.8, z: -16 };
+  const zipT = findBestZipTarget(freshCity, pZip.pos, lookVec);
+  assert.ok(zipT && zipT.kind === 'ufo' && zipT.ufoId === ufo.id, 'Web-Zip should lock onto gliding UFO deck');
+
+  const pitchUp = Math.atan2(12.8, 16);
+  stepPlayerPhysics(pZip, blankInput({ zipPressed: true }), freshCity, Math.PI, pitchUp, 0.016);
+  assert.equal(pZip.mode, 'zip');
+  for (let i = 0; i < 60 && pZip.mode === 'zip'; i++) {
+    updateCityActors(freshCity, pZip.pos, 20, 0.02);
+    stepPlayerPhysics(pZip, blankInput(), freshCity, Math.PI, pitchUp, 0.02);
+  }
+  assert.equal(pZip.mode, 'ground', 'Toto should land cleanly on top of the UFO deck');
+  assert.equal(pZip.ridingUfoId, ufo.id, 'Toto should register as riding/surfing the UFO');
+
+  // Verify riding carries Toto along with the saucer!
+  const rx0 = pZip.pos.x, rz0 = pZip.pos.z;
+  for (let i = 0; i < 20; i++) {
+    updateCityActors(freshCity, pZip.pos, 0, 0.02);
+    stepPlayerPhysics(pZip, blankInput(), freshCity, Math.PI, 0, 0.02);
+  }
+  const carried = Math.hypot(pZip.pos.x - rx0, pZip.pos.z - rz0);
+  assert.ok(carried > 1.0 && pZip.ridingUfoId === ufo.id, `Gliding UFO must carry Toto along as he surfs it (carried=${carried.toFixed(2)}m)`);
+});
+
+test('Alien Invasion mission spawns Alien Troopers & 3 Invasion UFOs, fires plasma bolts, and completes end-to-end', () => {
+  const freshCity = generateCity();
+  const mm = createMissionManager(freshCity);
+  const p = createPlayerState();
+
+  startMission(mm, MISSION_TYPES.ALIENS, p);
+  assert.equal(mm.active.type, MISSION_TYPES.ALIENS);
+  const aliens = mm.enemies.filter((e) => e.isAlien && !e.defeated);
+  const invUfos = freshCity.ufos.filter((u) => u.invasionTarget && !u.destroyed);
+  assert.equal(aliens.length, 5, 'Should spawn 4 Alien Grey Troopers + 1 Hover Commander');
+  assert.equal(invUfos.length, 3, 'Should activate 3 low-flying Invasion UFOs');
+
+  // Step combat briefly so aliens wind up and fire plasma bolts
+  let sawPlasma = false;
+  p.pos = { x: 0, y: 0, z: -2 };
+  for (let i = 0; i < 80; i++) {
+    updateCityActors(freshCity, p.pos, 0, 0.05);
+    updateMissions(mm, p, 0.05);
+    if (mm.plasmaBolts.length > 0) sawPlasma = true;
+  }
+  assert.ok(sawPlasma, 'Alien troopers should fire glowing plasma bolts');
+
+  // Defeat all Alien Troopers via Web-Shots & punches
+  for (const a of aliens) {
+    for (let k = 0; k < 6 && !a.defeated; k++) {
+      p.pos = { x: a.pos.x, y: a.pos.y, z: a.pos.z + 2.2 };
+      p.webShotCooldown = 0;
+      stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+      updateMissions(mm, p, 0.016);
+      p.events.length = 0;
+    }
+    assert.equal(a.defeated, true, 'Alien trooper/commander should be defeated');
+  }
+
+  // Web-shoot & smash all 3 Invasion UFOs to repel the fleet!
+  for (const u of invUfos) {
+    for (let k = 0; k < 6 && !u.destroyed; k++) {
+      p.pos = { x: u.x, y: u.y + 0.8, z: u.z };
+      p.attackCooldown = 0;
+      p.hitstopTimer = 0;
+      stepPlayerPhysics(p, blankInput({ heavyAttackPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+      updateMissions(mm, p, 0.016);
+      p.events.length = 0;
+    }
+    assert.equal(u.destroyed, true, 'Smashing Invasion UFO core should destroy the saucer');
+  }
+
+  // One more tick completes the invasion mission!
+  updateMissions(mm, p, 0.016);
+  assert.equal(mm.active, null, 'Destroying all Invasion UFOs & Aliens should complete the mission');
+  assert.ok(mm.completedTypes.has(MISSION_TYPES.ALIENS));
+  assert.ok(p.heroPoints >= 1800, `Expected high Hero Points reward from Alien Invasion (got ${p.heroPoints})`);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

@@ -4,6 +4,7 @@
 
 import { clamp, mulberry32, rayVsAABB, v3Dist } from './math.js';
 import { TEX } from './textures.js';
+import { createSkylineUfos, updateSkylineUfos } from './aliens.js';
 
 export const CITY_HALF = 216;
 export const BLOCK_STEP = 58; // 42m block + 16m jeepney/car avenue
@@ -312,6 +313,8 @@ export function generateCity(seed = 20040630) {
     });
   }
 
+  const ufos = createSkylineUfos();
+
   return {
     buildings,
     props,
@@ -321,13 +324,15 @@ export function generateCity(seed = 20040630) {
     aveCoords,
     jeepneys,
     pedestrians,
+    ufos,
     plazaCenter: { x: 0, y: 0, z: 0 },
     spirePos: { x: BLOCK_STEP, y: 118.2, z: -BLOCK_STEP },
   };
 }
 
-// Update living Car/Jeepney traffic (respecting caught & crashed wreck states!) & cheering pedestrians
+// Update living Car/Jeepney traffic (respecting caught & crashed wreck states!), UFOs, & cheering pedestrians
 export function updateCityActors(city, playerPos, playerSpeed, dt) {
+  if (city.ufos) updateSkylineUfos(city.ufos, dt);
   const limit = CITY_HALF - 8;
   for (const j of city.jeepneys) {
     if (j.caughtByPlayer) {
@@ -450,10 +455,11 @@ export function raycastCity(city, origin, dir, maxDist = 140) {
   return best;
 }
 
-// Ground/rooftop elevation directly below (x, z) at or below maxY
+// Ground/rooftop/UFO-deck elevation directly below (x, z) at or below maxY
 export function getSurfaceBelow(city, x, z, maxY) {
   let bestY = 0;
   let bestBuilding = null;
+  let bestUfo = null;
   for (const b of city.buildings) {
     if (x >= b.minX - 0.15 && x <= b.maxX + 0.15 && z >= b.minZ - 0.15 && z <= b.maxZ + 0.15) {
       if (b.maxY <= maxY + 0.6 && b.maxY > bestY) {
@@ -462,7 +468,20 @@ export function getSurfaceBelow(city, x, z, maxY) {
       }
     }
   }
-  return { y: bestY, building: bestBuilding };
+  if (city.ufos) {
+    for (const u of city.ufos) {
+      if (u.destroyed) continue;
+      if (Math.hypot(x - u.x, z - u.z) <= u.radius * 0.98) {
+        const deckY = u.y + 0.72;
+        if (deckY <= maxY + 1.1 && deckY > bestY) {
+          bestY = deckY;
+          bestBuilding = null;
+          bestUfo = u;
+        }
+      }
+    }
+  }
+  return { y: bestY, building: bestBuilding, ufo: bestUfo };
 }
 
 // Authentic Treyarch Spider-Man 2 Real-Building Corner Anchor Finder:
@@ -583,6 +602,63 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
     }
   }
 
+  // Also evaluate live gliding Flying-Saucer UFOs as dynamic overhead web-swing anchors!
+  if (city.ufos) {
+    for (const u of city.ufos) {
+      if (u.destroyed) continue;
+      if (strictExclude && excludeBuildingId && u.id === excludeBuildingId) continue;
+
+      const ax = u.x;
+      const ay = u.y - 0.85;
+      const az = u.z;
+      if (ay < pos.y + 3.5) continue;
+
+      const vx = ax - origin.x;
+      const vy = ay - origin.y;
+      const vz = az - origin.z;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 8 || dist > 98) continue;
+
+      const invD = 1 / dist;
+      const dirX = vx * invD, dirY = vy * invD, dirZ = vz * invD;
+      if (dirY < 0.14) continue;
+
+      const forwardAlign = dirX * fwd.x + dirZ * fwd.z;
+      if (forwardAlign < 0.25) continue;
+
+      // Ensure no skyscraper blocks line-of-sight to the saucer
+      const rayHit = raycastCity(city, origin, { x: dirX, y: dirY, z: dirZ }, dist - 1.5);
+      if (rayHit && rayHit.building) continue;
+
+      const sideProj = vx * right.x + vz * right.z;
+      // Strong, intuitive lock-on whenever aiming/heading toward an unobstructed overhead UFO!
+      const ufoBonus = (forwardAlign >= 0.62 && dist <= 70)
+        ? (u.invasionTarget ? 54 : 46)
+        : (forwardAlign >= 0.42 ? (u.invasionTarget ? 32 : 22) : 8);
+      const distScore = -Math.abs(dist - 28) * 0.45;
+      const elevScore = -Math.abs(dirY - 0.58) * 18;
+      const score = forwardAlign * 54 + distScore + elevScore + ufoBonus;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          x: ax,
+          y: ay,
+          z: az,
+          nx: 0,
+          ny: -1,
+          nz: 0,
+          dist,
+          buildingId: u.id,
+          ufoId: u.id,
+          side: Math.sign(sideProj) || 1,
+          isCorner: false,
+          kind: 'ufo',
+        };
+      }
+    }
+  }
+
   return best;
 }
 
@@ -654,9 +730,28 @@ export function findBestZipTarget(city, pos, lookDir) {
     const score = align * 65 - Math.abs(dist - 26) * 0.5 + (vy > 0 ? 6 : 0);
     if (score > bestScore) {
       bestScore = score;
-      best = { ...pt, dist, align };
+      best = { ...pt, dist, align, kind: 'perch' };
     }
   }
+
+  // Also allow Web-Zipping straight onto the top deck of any gliding Flying-Saucer UFO!
+  if (city.ufos) {
+    for (const u of city.ufos) {
+      if (u.destroyed) continue;
+      const tx = u.x, ty = u.y + 0.78, tz = u.z;
+      const vx = tx - pos.x, vy = ty - pos.y, vz = tz - pos.z;
+      const dist = Math.hypot(vx, vy, vz);
+      if (dist < 6 || dist > 78) continue;
+      const align = (vx * dir.x + vy * dir.y + vz * dir.z) / dist;
+      if (align < 0.68) continue;
+      const score = align * 72 - Math.abs(dist - 32) * 0.42 + (u.invasionTarget ? 22 : 16);
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x: tx, y: ty, z: tz, label: 'UFO DECK', dist, align, kind: 'ufo', ufoId: u.id };
+      }
+    }
+  }
+
   return best;
 }
 

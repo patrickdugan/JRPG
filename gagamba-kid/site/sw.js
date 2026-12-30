@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gagamba-kid-v4';
+const CACHE_NAME = 'gagamba-kid-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/character.js',
   './js/boss.js',
   './js/skinwalker.js',
+  './js/aliens.js',
   './js/physics.js',
   './js/missions.js',
   './js/audio.js',

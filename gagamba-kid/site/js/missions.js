@@ -12,6 +12,10 @@ import {
   applySkinwalkerDamage, createSkinwalkerBoss, createSkinwalkerDecoy,
   SKINWALKER_TAUNTS, updateSkinwalkerBoss,
 } from './skinwalker.js';
+import {
+  activateInvasionUfos, ALIEN_CHATTER, createAlienSquad, damageUfo,
+  resetUfosToFreeRoam, updateAlienInvasionCombat,
+} from './aliens.js';
 
 export const MISSION_TYPES = {
   BALLOON: 'balloon',
@@ -20,6 +24,7 @@ export const MISSION_TYPES = {
   CRIME: 'crime',
   BOSS: 'boss',
   SKINWALKER: 'skinwalker',
+  ALIENS: 'aliens',
 };
 
 const FILIPINO_CHEERS = [
@@ -63,6 +68,7 @@ export function createMissionManager(city) {
     rings: [], // [{ x, y, z, passed }]
     deliveryTargets: [], // [{ x, y, z, label, done }]
     deliveryIntegrity: 100,
+    plasmaBolts: [], // Active glowing Alien Plasma projectiles
   };
 }
 
@@ -258,6 +264,34 @@ export function startMission(mm, type, player) {
   mm.rings = [];
   mm.deliveryTargets = [];
   mm.deliveryIntegrity = 100;
+  mm.plasmaBolts = [];
+  if (type !== MISSION_TYPES.ALIENS && mm.city.ufos) {
+    resetUfosToFreeRoam(mm.city.ufos);
+  }
+
+  if (type === MISSION_TYPES.ALIENS) {
+    // ALIEN INVASION! 3 low-flying Invasion UFOs + 5 beamed-in Alien Troopers & Hover Commander!
+    if (mm.city.ufos) activateInvasionUfos(mm.city.ufos);
+    const squad = createAlienSquad(0, -14);
+    for (const a of squad) mm.enemies.push(a);
+    mm.active = {
+      type,
+      title: 'ALIEN INVASION!',
+      subtitle: 'Web-swing/zip onto UFOs [SHIFT]/[E], smash/web-shoot saucers [J]/[K], & stop the Aliens!',
+      phase: 'invasion',
+      timer: 150,
+      maxTimer: 150,
+      reward: 1200,
+    };
+    const u0 = mm.city.ufos?.find((u) => u.invasionTarget && !u.destroyed);
+    mm.beacon = u0
+      ? { x: u0.x, y: u0.y, z: u0.z, color: [0.28, 1.0, 0.58, 1], label: 'INVASION UFO' }
+      : { x: 0, y: 2, z: -14, color: [0.28, 1.0, 0.58, 1], label: 'ALIEN SQUAD' };
+    showBanner(mm, 'ALIEN INVASION!!', 'Web-shoot onto the Flying Saucers & stop the Alien Troopers!', 4.0);
+    showChatter(mm, ALIEN_CHATTER.invasionStart, 5.5);
+    mm.events.push({ type: 'mission_start', mission: type });
+    return;
+  }
 
   if (type === MISSION_TYPES.BALLOON) {
     // Classic Spider-Man 2 "MY BALLOON!!" rescue!
@@ -485,6 +519,18 @@ export function handleCombatEvents(mm, player) {
           e.hp = 0;
           player.heroPoints += 140;
           mm.events.push({ type: 'enemy_webbed', x: e.pos.x, y: e.pos.y + 1, z: e.pos.z });
+        }
+      }
+    } else if (ev.type === 'ufo_melee_hit' || ev.type === 'ufo_web_hit') {
+      const u = mm.city.ufos?.find((x) => x.id === ev.ufoId && !x.destroyed);
+      if (u) {
+        const isWeb = ev.type === 'ufo_web_hit';
+        const dmg = isWeb ? 24 : (ev.heavy ? 45 : 30);
+        const killed = damageUfo(u, dmg, isWeb, (t, d) => mm.events.push({ type: t, ...d }));
+        player.heroPoints += killed ? 300 : 50;
+        player.reflex = Math.min(player.maxReflex, player.reflex + 14);
+        if (killed) {
+          showChatter(mm, ALIEN_CHATTER.ufoSabotage, 4.0);
         }
       }
     } else if (ev.type === 'land' && ev.impactSpeed > 22 && mm.active?.type === MISSION_TYPES.PANDESAL) {
@@ -844,6 +890,39 @@ export function updateMissions(mm, player, dt) {
         x: sw.pos.x, y: sw.pos.y + 2.5, z: sw.pos.z,
         color: sw.form === 'disguise' ? [0.50, 1.0, 0.62, 1] : [0.35, 0.94, 1.0, 1],
         label: sw.form === 'disguise' ? 'IMPOSTER — WEB-SHOT [K]!' : 'ANINO — STRIKE!',
+      };
+    }
+  } else if (m.type === MISSION_TYPES.ALIENS) {
+    updateAlienInvasionCombat(mm.enemies, mm.plasmaBolts, player, dt, (type, data = {}) => {
+      mm.events.push({ type, ...data });
+    });
+
+    const aliveAliens = mm.enemies.filter((e) => e.isAlien && !e.defeated);
+    const aliveUfos = (mm.city.ufos || []).filter((u) => u.invasionTarget && !u.destroyed);
+    m.subtitle = `Aliens left: ${aliveAliens.length} • Invasion UFOs left: ${aliveUfos.length} — Web-shoot UFOs [SHIFT]/[K] or Zip [E]!`;
+
+    if (aliveAliens.length === 0 && aliveUfos.length === 0) {
+      mm.plasmaBolts.length = 0;
+      if (mm.city.ufos) resetUfosToFreeRoam(mm.city.ufos);
+      completeMission(mm, player, 'ALIEN INVASION REPELLED!!', ALIEN_CHATTER.victory);
+    } else if (aliveUfos.length > 0) {
+      let nearU = aliveUfos[0];
+      let bestD = Infinity;
+      for (const u of aliveUfos) {
+        const d = v3Dist(player.pos, u);
+        if (d < bestD) { bestD = d; nearU = u; }
+      }
+      mm.beacon = {
+        x: nearU.x, y: nearU.y, z: nearU.z,
+        color: [0.28, 1.0, 0.58, 1],
+        label: `UFO (${aliveUfos.length}) • WEB/ZIP!`,
+      };
+    } else {
+      const a0 = aliveAliens[0];
+      mm.beacon = {
+        x: a0.pos.x, y: a0.pos.y + 1.5, z: a0.pos.z,
+        color: [0.76, 0.36, 1.0, 1],
+        label: `ALIENS (${aliveAliens.length})`,
       };
     }
   }

@@ -13,6 +13,7 @@ import { buildCityBatches, generateCity, launchOncomingCarAtPlayer, raycastCity,
 import { TotoCharacter } from './character.js';
 import { renderElBerdugoBoss } from './boss.js';
 import { renderSkinwalkerBoss, renderSkinwalkerDecoy } from './skinwalker.js';
+import { ALIEN_CHATTER, renderAlienEnemy, renderPlasmaBolts, renderUfo } from './aliens.js';
 import { createPlayerState, stepPlayerPhysics } from './physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
 import { AudioEngine } from './audio.js';
@@ -157,8 +158,14 @@ function handleInstantHotkeys(code) {
   } else if (code === 'F7') {
     startMission(missions, MISSION_TYPES.SKINWALKER, player);
     audio.playSkinwalkerWhisper();
+  } else if (code === 'F8') {
+    startMission(missions, MISSION_TYPES.ALIENS, player);
+    audio.playUfoWebLatch();
   } else if (code === 'KeyM') {
-    const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME, MISSION_TYPES.BOSS, MISSION_TYPES.SKINWALKER];
+    const order = [
+      MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS,
+      MISSION_TYPES.CRIME, MISSION_TYPES.BOSS, MISSION_TYPES.SKINWALKER, MISSION_TYPES.ALIENS,
+    ];
     const curIdx = missions.active ? order.indexOf(missions.active.type) : -1;
     startMission(missions, order[(curIdx + 1) % order.length], player);
   }
@@ -171,6 +178,7 @@ const hud = new HUD(city, {
     startMission(missions, type, player);
     if (type === MISSION_TYPES.BOSS) audio.playBossRoar();
     if (type === MISSION_TYPES.SKINWALKER) audio.playSkinwalkerWhisper();
+    if (type === MISSION_TYPES.ALIENS) audio.playUfoWebLatch();
   },
   onTriggerCarCatch: () => triggerIncomingCarCatch(),
   onToggleTouch: () => {
@@ -200,17 +208,47 @@ hud.setTimeLabel(renderer.getTimePreset().name);
 function processGameEvents() {
   for (const ev of player.events) {
     if (ev.type === 'web_attach') {
-      audio.playThwip();
-      spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [1, 1, 1, 0.95], 5, 0.14, 0.35);
-      if (ev.webCount === 2) {
-        hud.flashTrick('MUTUAL ANCHOR 2/2!', 2);
-      } else if (ev.conveyorChain > 1) {
-        hud.flashTrick('WEB CHAIN 1/2!', ev.conveyorChain);
+      if (ev.anchor?.kind === 'ufo') {
+        audio.playUfoWebLatch();
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.35, 1.0, 0.72, 0.98], 6.5, 0.18, 0.45);
+        hud.flashTrick(ev.webCount === 2 ? 'UFO MUTUAL WEB 2/2!' : 'UFO WEB-SWING!!', Math.max(2, ev.conveyorChain));
+        missions.chatterText = ALIEN_CHATTER.ufoLatch;
+        missions.chatterTimer = 3.6;
+      } else {
+        audio.playThwip();
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [1, 1, 1, 0.95], 5, 0.14, 0.35);
+        if (ev.webCount === 2) {
+          hud.flashTrick('MUTUAL ANCHOR 2/2!', 2);
+        } else if (ev.conveyorChain > 1) {
+          hud.flashTrick('WEB CHAIN 1/2!', ev.conveyorChain);
+        }
       }
     } else if (ev.type === 'dual_web_fire') {
-      audio.playThwip();
-      hud.flashTrick('MUTUAL WEB 2/2!', 2);
-      spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 10, [0.7, 0.95, 1, 0.95], 6, 0.15, 0.38);
+      if (ev.anchor?.kind === 'ufo') {
+        audio.playUfoWebLatch();
+        hud.flashTrick('UFO MUTUAL WEB 2/2!', 2);
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 14, [0.35, 1.0, 0.72, 0.98], 7, 0.18, 0.45);
+      } else {
+        audio.playThwip();
+        hud.flashTrick('MUTUAL WEB 2/2!', 2);
+        spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 10, [0.7, 0.95, 1, 0.95], 6, 0.15, 0.38);
+      }
+    } else if (ev.type === 'ufo_ride') {
+      audio.playCheckpoint();
+      hud.flashTrick('SURFING UFO!! +100', 2);
+      spawnParticles(ev.x, ev.y, ev.z, 14, [0.35, 1.0, 0.72, 0.95], 6, 0.18, 0.48);
+      missions.chatterText = ALIEN_CHATTER.ufoRide;
+      missions.chatterTimer = 3.6;
+    } else if (ev.type === 'ufo_melee_hit') {
+      audio.playPunch(ev.comboStep);
+      camShake = 0.35;
+      hud.flashTrick('UFO CORE SMASH!', ev.comboStep);
+      spawnParticles(ev.x, ev.y, ev.z, 18, [0.35, 1.0, 0.68, 1], 9, 0.22, 0.45);
+    } else if (ev.type === 'ufo_web_hit') {
+      audio.playUfoWebLatch();
+      webBolts.push({ from: { ...toto.getWebHandWorldPos(1) }, to: { ...ev.targetPos }, life: 0.26 });
+      hud.flashTrick('UFO WEB-STRIKE!', 1);
+      spawnParticles(ev.targetPos.x, ev.targetPos.y, ev.targetPos.z, 14, [0.45, 1.0, 0.78, 0.98], 7, 0.2, 0.45);
     } else if (ev.type === 'wall_faceplant') {
       audio.playFaceplant();
       camShake = 0.72;
@@ -351,6 +389,17 @@ function processGameEvents() {
       camShake = 0.8;
       spawnParticles(ev.x, ev.y, ev.z, 36, [0.52, 1.0, 0.66, 0.95], 11, 0.28, 0.95);
       spawnParticles(ev.x, ev.y, ev.z, 28, [0.92, 0.90, 0.80, 1], 9, 0.22, 0.8);
+    } else if (ev.type === 'alien_laser') {
+      audio.playAlienLaser();
+    } else if (ev.type === 'ufo_hit') {
+      spawnParticles(ev.x, ev.y, ev.z, 16, [0.32, 1.0, 0.66, 1], 8.5, 0.22, 0.48);
+    } else if (ev.type === 'ufo_destroyed') {
+      audio.playUfoExplode();
+      camShake = 0.85;
+      spawnShockwave(ev.x, ev.y, ev.z, 0, 1, 7.5, [0.34, 1.0, 0.64, 0.95], 0.5);
+      spawnParticles(ev.x, ev.y, ev.z, 40, [0.34, 1.0, 0.62, 1], 13, 0.3, 0.85);
+      spawnParticles(ev.x, ev.y, ev.z, 26, [1.0, 0.84, 0.25, 1], 10, 0.25, 0.72);
+      hud.flashTrick('UFO CRASHED!! +300', 3);
     } else if (ev.type === 'tingle') {
       audio.playTingle();
     }
@@ -438,15 +487,17 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Active Building Web Lines (1-at-a-time, strict 2-web mutual-anchoring limit!)
+  // 2. Active Building & Moving UFO Web Lines (1-at-a-time, strict 2-web mutual-anchoring limit!)
   if (player.mode === 'swing' && player.webs.length > 0) {
     for (let i = 0; i < player.webs.length; i++) {
       const w = player.webs[i];
       const hand = toto.getWebHandWorldPos(w.hand);
       const isSecond = player.webs.length === 2 && i === 0;
-      const tint = isSecond
-        ? [0.80, 0.96, 1.0, 0.94]
-        : (player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98]);
+      const tint = w.anchor.kind === 'ufo'
+        ? [0.68, 1.0, 0.88, 0.98]
+        : (isSecond
+          ? [0.80, 0.96, 1.0, 0.94]
+          : (player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98]));
       drawWebStrand(prim, hand, w.anchor, clamp(w.shootProgress, 0.08, 1), tint);
     }
   }
@@ -668,7 +719,17 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Always render El Berdugo & Anino the Skinwalker whenever roaming across New Manila (Stages 1..3!)
+  // Always render El Berdugo, Anino the Skinwalker, and New Manila's Gliding UFO Fleet!
+  if (city.ufos) {
+    for (const u of city.ufos) {
+      if (u.destroyed) continue;
+      const tethered = player.mode === 'swing' && player.webs.some((w) => w.anchor.ufoId === u.id);
+      renderUfo(renderer, u, timeSec, tethered);
+    }
+  }
+  if (missions.plasmaBolts && missions.plasmaBolts.length > 0) {
+    renderPlasmaBolts(renderer, missions.plasmaBolts);
+  }
   if (missions.boss && !missions.boss.defeated) {
     renderElBerdugoBoss(renderer, missions.boss, timeSec);
   }
@@ -676,11 +737,15 @@ function renderDynamicWorld(dt) {
     renderSkinwalkerBoss(renderer, missions.skinwalker, timeSec, player.reflexActive);
   }
 
-  // Render Street Patrol Enemies & Skinwalker Mimic Decoys
+  // Render Street Patrol Enemies, Alien Invaders & Skinwalker Mimic Decoys
   for (const e of missions.enemies) {
     if (e.isBoss) continue;
     if (e.isSkinwalkerDecoy) {
       renderSkinwalkerDecoy(renderer, e, timeSec);
+      continue;
+    }
+    if (e.isAlien) {
+      renderAlienEnemy(renderer, e, timeSec);
       continue;
     }
     const em = m4Create();
@@ -726,8 +791,8 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Vertical PS2 Waypoint Light Pillar (hidden on Boss & Skinwalker so silhouettes & disguises stay clean!)
-  if (missions.beacon && missions.active?.type !== MISSION_TYPES.BOSS && missions.active?.type !== MISSION_TYPES.SKINWALKER) {
+  // Vertical PS2 Waypoint Light Pillar (hidden on Boss, Skinwalker & Aliens so silhouettes & UFO tractor beams stay crisp!)
+  if (missions.beacon && missions.active?.type !== MISSION_TYPES.BOSS && missions.active?.type !== MISSION_TYPES.SKINWALKER && missions.active?.type !== MISSION_TYPES.ALIENS) {
     const bc = missions.beacon;
     const pillar = m4Create();
     m4Translate(pillar, bc.x, bc.y + 42, bc.z);
@@ -924,6 +989,11 @@ window.__GAGAMBA_DEBUG__ = {
     skinwalkerForm: missions.skinwalker ? missions.skinwalker.form : null,
     skinwalkerStage: missions.skinwalkerArc ? missions.skinwalkerArc.stage : 0,
     skinwalkerDecoys: missions.skinwalker ? missions.skinwalker.activeDecoyCount : 0,
+    ufosCount: city.ufos ? city.ufos.filter((u) => !u.destroyed).length : 0,
+    tetheredUfoId: player.webs.find((w) => w.anchor.kind === 'ufo')?.anchor.ufoId || 0,
+    ridingUfoId: player.ridingUfoId || 0,
+    aliensAlive: missions.enemies.filter((e) => e.isAlien && !e.defeated).length,
+    invasionUfosAlive: city.ufos ? city.ufos.filter((u) => u.invasionTarget && !u.destroyed).length : 0,
     touchOverlay: inputController.touchOverlayVisible,
   }),
   startGame,

@@ -35,6 +35,7 @@ export function createPlayerState() {
     mode: 'ground', // 'ground' | 'air' | 'swing' | 'wall' | 'zip' | 'car_catch' | 'faceplant'
     perched: false,
     groundY: 0,
+    ridingUfoId: 0,
 
     // Charge Jump (ground & wall)
     chargeJump: 0,
@@ -230,8 +231,8 @@ function shootSingleWeb(p, anchor, isChain = false) {
   });
 }
 
-// Apply Hooke's law viscoelastic spider-silk force for one anchored tether
-function applyElasticTether(p, anchor, restLen, dt, weight = 1.0) {
+// Apply Hooke's law viscoelastic spider-silk force for one anchored tether (supports moving UFO anchors!)
+function applyElasticTether(p, anchor, restLen, dt, weight = 1.0, anchorVel = null) {
   const rx = p.pos.x - anchor.x;
   const ry = p.pos.y - anchor.y;
   const rz = p.pos.z - anchor.z;
@@ -242,9 +243,12 @@ function applyElasticTether(p, anchor, restLen, dt, weight = 1.0) {
   const ny = ry / dist;
   const nz = rz / dist;
   const stretch = dist - restLen;
-  const vRadial = p.vel.x * nx + p.vel.y * ny + p.vel.z * nz;
+  const avx = anchorVel ? anchorVel.x : 0;
+  const avy = anchorVel ? anchorVel.y : 0;
+  const avz = anchorVel ? anchorVel.z : 0;
+  const vRadial = (p.vel.x - avx) * nx + (p.vel.y - avy) * ny + (p.vel.z - avz) * nz;
 
-  // Elastic tension pulls inward along -n; viscous damping arrests outward stretch cleanly
+  // Elastic tension pulls inward along -n; viscous damping arrests outward relative stretch cleanly
   const springAccel = SILK_K * stretch * weight;
   const dampAccel = vRadial > 0 ? SILK_C * vRadial * weight : SILK_C * 0.22 * vRadial * weight;
   const totalPull = Math.max(0, springAccel + dampAccel);
@@ -259,7 +263,7 @@ function applyElasticTether(p, anchor, restLen, dt, weight = 1.0) {
     p.pos.x = anchor.x + nx * maxAllowed;
     p.pos.y = anchor.y + ny * maxAllowed;
     p.pos.z = anchor.z + nz * maxAllowed;
-    const outNow = p.vel.x * nx + p.vel.y * ny + p.vel.z * nz;
+    const outNow = (p.vel.x - avx) * nx + (p.vel.y - avy) * ny + (p.vel.z - avz) * nz;
     if (outNow > 0) {
       p.vel.x -= nx * outNow;
       p.vel.y -= ny * outNow;
@@ -649,7 +653,29 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         z: target.pos.z,
       });
     } else {
-      pushEvent(p, 'melee_whiff', { comboStep: p.comboStep, heavy: isHeavy });
+      // Allow smashing a UFO power core directly when riding on top of or hovering next to a Flying Saucer!
+      let hitUfo = null;
+      if (city.ufos) {
+        let bestUD = 8.5;
+        for (const u of city.ufos) {
+          if (u.destroyed) continue;
+          const d = Math.hypot(p.pos.x - u.x, p.pos.y - (u.y + 0.6), p.pos.z - u.z);
+          if (d < bestUD) { bestUD = d; hitUfo = u; }
+        }
+      }
+      if (hitUfo) {
+        p.hitstopTimer = 0.04;
+        pushEvent(p, 'ufo_melee_hit', {
+          ufoId: hitUfo.id,
+          comboStep: p.comboStep,
+          heavy: isHeavy,
+          x: hitUfo.x,
+          y: hitUfo.y + 1.0,
+          z: hitUfo.z,
+        });
+      } else {
+        pushEvent(p, 'melee_whiff', { comboStep: p.comboStep, heavy: isHeavy });
+      }
     }
   }
 
@@ -677,26 +703,50 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.yaw = Math.atan2(target.pos.x - p.pos.x, target.pos.z - p.pos.z);
         pushEvent(p, 'web_shot_hit', { enemyId: target.id, targetPos: { ...target.pos } });
       } else {
-        pushEvent(p, 'web_shot', {
-          targetPos: {
-            x: p.pos.x + Math.sin(p.yaw) * 18,
-            y: p.pos.y + 1.2,
-            z: p.pos.z + Math.cos(p.yaw) * 18,
-          },
-        });
+        // Also allow web-shooting directly onto overhead/nearby UFOs to sabotage cores or snag them!
+        let ufoTarget = null;
+        if (city.ufos) {
+          let bestUD = 52;
+          for (const u of city.ufos) {
+            if (u.destroyed) continue;
+            const d = Math.hypot(u.x - p.pos.x, u.y - p.pos.y, u.z - p.pos.z);
+            if (d < bestUD) { bestUD = d; ufoTarget = u; }
+          }
+        }
+        if (ufoTarget) {
+          p.yaw = Math.atan2(ufoTarget.x - p.pos.x, ufoTarget.z - p.pos.z);
+          pushEvent(p, 'ufo_web_hit', {
+            ufoId: ufoTarget.id,
+            targetPos: { x: ufoTarget.x, y: ufoTarget.y - 0.5, z: ufoTarget.z },
+          });
+        } else {
+          pushEvent(p, 'web_shot', {
+            targetPos: {
+              x: p.pos.x + Math.sin(p.yaw) * 18,
+              y: p.pos.y + 1.2,
+              z: p.pos.z + Math.cos(p.yaw) * 18,
+            },
+          });
+        }
       }
     }
   }
 
-  // === WEB-ZIP TO PERCH / ROOFTOP LEDGE ===
+  // === WEB-ZIP TO PERCH / ROOFTOP LEDGE / MOVING UFO DECK ===
   if (input.zipPressed && p.previewZip && p.mode !== 'zip') {
     clearAllWebs(p);
     p.mode = 'zip';
     p.diving = false;
     p.chargeJump = 0;
     p.chargeHolding = false;
-    p.zipTarget = { x: p.previewZip.x, y: p.previewZip.y + 0.08, z: p.previewZip.z };
-    p.zipTimer = 0.72;
+    p.zipTarget = {
+      x: p.previewZip.x,
+      y: p.previewZip.y + 0.08,
+      z: p.previewZip.z,
+      kind: p.previewZip.kind || 'perch',
+      ufoId: p.previewZip.ufoId || 0,
+    };
+    p.zipTimer = 0.85;
     const dx = p.zipTarget.x - p.pos.x;
     const dy = p.zipTarget.y - p.pos.y;
     const dz = p.zipTarget.z - p.pos.z;
@@ -732,36 +782,74 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   // === MODE-SPECIFIC PHYSICS ===
   if (p.mode === 'zip') {
     p.zipTimer -= dt;
-    const dx = p.zipTarget.x - p.pos.x;
-    const dy = p.zipTarget.y - p.pos.y;
-    const dz = p.zipTarget.z - p.pos.z;
-    const dist = Math.hypot(dx, dy, dz);
-    if (dist < 1.8 || p.zipTimer <= 0) {
-      p.pos.x = p.zipTarget.x;
-      p.pos.y = p.zipTarget.y;
-      p.pos.z = p.zipTarget.z;
-      p.vel.x *= 0.2;
-      p.vel.y = 0;
-      p.vel.z *= 0.2;
-      p.mode = 'ground';
-      p.perched = true;
-      p.zipTarget = null;
-      pushEvent(p, 'perch_land');
-    } else {
-      const sp = 42;
-      p.vel.x = (dx / dist) * sp;
-      p.vel.y = (dy / dist) * sp;
-      p.vel.z = (dz / dist) * sp;
-      p.pos.x += p.vel.x * dt;
-      p.pos.y += p.vel.y * dt;
-      p.pos.z += p.vel.z * dt;
+    // Track moving UFO deck live during Web-Zip!
+    if (p.zipTarget?.ufoId && city.ufos) {
+      const u = city.ufos.find((x) => x.id === p.zipTarget.ufoId);
+      if (!u || u.destroyed) {
+        p.mode = 'air';
+        p.zipTarget = null;
+      } else {
+        p.zipTarget.x = u.x;
+        p.zipTarget.y = u.y + 0.78;
+        p.zipTarget.z = u.z;
+      }
+    }
+    if (p.mode === 'zip' && p.zipTarget) {
+      const dx = p.zipTarget.x - p.pos.x;
+      const dy = p.zipTarget.y - p.pos.y;
+      const dz = p.zipTarget.z - p.pos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 2.2 || p.zipTimer <= 0) {
+        const landedUfoId = p.zipTarget.ufoId || 0;
+        p.pos.x = p.zipTarget.x;
+        p.pos.y = p.zipTarget.y;
+        p.pos.z = p.zipTarget.z;
+        p.vel.x *= 0.2;
+        p.vel.y = 0;
+        p.vel.z *= 0.2;
+        p.mode = 'ground';
+        p.perched = true;
+        p.ridingUfoId = landedUfoId;
+        p.zipTarget = null;
+        if (landedUfoId) {
+          p.heroPoints += 100;
+          pushEvent(p, 'ufo_ride', { ufoId: landedUfoId, x: p.pos.x, y: p.pos.y, z: p.pos.z });
+        } else {
+          pushEvent(p, 'perch_land');
+        }
+      } else {
+        const sp = 46;
+        p.vel.x = (dx / dist) * sp;
+        p.vel.y = (dy / dist) * sp;
+        p.vel.z = (dz / dist) * sp;
+        p.pos.x += p.vel.x * dt;
+        p.pos.y += p.vel.y * dt;
+        p.pos.z += p.vel.z * dt;
+      }
     }
   } else if (p.mode === 'swing') {
     p.swingTime += dt;
-    for (const w of p.webs) {
+    p.ridingUfoId = 0;
+    // Update moving UFO anchor coordinates & velocities live each frame!
+    for (let i = p.webs.length - 1; i >= 0; i--) {
+      const w = p.webs[i];
       w.age += dt;
       w.shootProgress = Math.min(1, w.shootProgress + dt * 13.5);
+      if (w.anchor.kind === 'ufo' && city.ufos) {
+        const u = city.ufos.find((x) => x.id === w.anchor.ufoId);
+        if (!u || u.destroyed) {
+          p.webs.splice(i, 1);
+        } else {
+          w.anchor.x = u.x;
+          w.anchor.y = u.y - 0.85;
+          w.anchor.z = u.z;
+          w.anchorVel = { x: u.vx, y: u.vy, z: u.vz };
+        }
+      } else {
+        w.anchorVel = null;
+      }
     }
+    syncWebMirrors(p);
 
     // Manual release swing -> detaches active webs cleanly and launches Toto with elastic + pendulum momentum!
     if (!input.swingHeld || p.webs.length === 0) {
@@ -867,9 +955,9 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.pos.y += p.vel.y * sdt;
         p.pos.z += p.vel.z * sdt;
 
-        // Apply true mutual viscoelastic tension from EVERY connected anchor (1 or 2 max!)
+        // Apply true mutual viscoelastic tension from EVERY connected anchor (1 or 2 max, including moving UFOs!)
         for (const w of p.webs) {
-          w.stretch = applyElasticTether(p, w.anchor, w.restLen, sdt, 1.0);
+          w.stretch = applyElasticTether(p, w.anchor, w.restLen, sdt, 1.0, w.anchorVel);
           if (w.stretch > peakStretch) peakStretch = w.stretch;
         }
       }
@@ -1030,17 +1118,28 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.vel.x *= friction;
         p.vel.z *= friction;
       }
+      // Carry Toto along when riding on top of a gliding Flying-Saucer UFO!
+      const ufoUnder = p.ridingUfoId && city.ufos
+        ? city.ufos.find((u) => u.id === p.ridingUfoId && !u.destroyed)
+        : null;
+      if (ufoUnder) {
+        p.pos.x += ufoUnder.vx * dt;
+        p.pos.z += ufoUnder.vz * dt;
+      }
+
       p.vel.y = 0;
       p.pos.x += p.vel.x * dt;
       p.pos.z += p.vel.z * dt;
 
-      const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.45);
-      if (p.pos.y - surf.y > 0.45) {
+      const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.85);
+      if (p.pos.y - surf.y > 0.75) {
         p.mode = 'air';
         p.perched = false;
+        p.ridingUfoId = 0;
       } else {
         p.pos.y = surf.y;
         p.groundY = surf.y;
+        p.ridingUfoId = surf.ufo ? surf.ufo.id : 0;
       }
     }
   } else {
@@ -1108,6 +1207,25 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   // === BUILDING COLLISIONS: UNSCRIPTED ANGLE-BASED FACEPLANT vs CLEAN WALL-CLIMB ===
   if (p.mode !== 'wall' && p.mode !== 'zip' && p.mode !== 'faceplant') {
     resolveCityCollisions(p, city, input, moveX, moveZ, hasMove);
+  }
+
+  // Allow landing directly onto a gliding UFO top deck from mid-air or swinging!
+  if ((p.mode === 'air' || p.mode === 'swing') && p.vel.y <= 3.0 && city.ufos) {
+    for (const u of city.ufos) {
+      if (u.destroyed) continue;
+      const deckY = u.y + 0.72;
+      if (Math.hypot(p.pos.x - u.x, p.pos.z - u.z) <= u.radius * 0.94 && p.pos.y >= deckY - 0.9 && p.pos.y <= deckY + 0.85) {
+        clearAllWebs(p);
+        p.pos.y = deckY;
+        p.vel.y = 0;
+        p.mode = 'ground';
+        p.diving = false;
+        p.ridingUfoId = u.id;
+        p.heroPoints += 100;
+        pushEvent(p, 'ufo_ride', { ufoId: u.id, x: p.pos.x, y: p.pos.y, z: p.pos.z });
+        break;
+      }
+    }
   }
 
   // City outer perimeter soft turnaround

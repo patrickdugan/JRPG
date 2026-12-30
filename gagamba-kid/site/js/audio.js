@@ -194,6 +194,24 @@ export class AudioEngine {
     this._tone(520, 140, 0.22, 'sine', 0.22);
   }
 
+  playUfoWebLatch() {
+    // Classic sci-fi metallic magnetic THWIP + theremin sweep when webbing onto a UFO!
+    this.playThwip();
+    this._tone(360, 880, 0.18, 'sine', 0.20);
+    setTimeout(() => this._tone(880, 620, 0.14, 'triangle', 0.16), 95);
+  }
+
+  playAlienLaser() {
+    this._tone(1320, 260, 0.14, 'sawtooth', 0.18);
+    this._noiseBurst(1800, 3.0, 0.08, 0.14);
+  }
+
+  playUfoExplode() {
+    this._noiseBurst(420, 0.7, 0.55, 0.52);
+    this._tone(210, 42, 0.48, 'sawtooth', 0.38);
+    setTimeout(() => this._tone(640, 960, 0.24, 'triangle', 0.20), 140);
+  }
+
   playTrick(combo = 1) {
     const base = 440 * Math.pow(1.06, Math.min(combo, 8));
     this._tone(base, base * 1.25, 0.12, 'triangle', 0.2);
@@ -251,16 +269,26 @@ export class AudioEngine {
     const isDelivery = missionType === 'pandesal';
     const isBoss = missionType === 'boss';
     const isSkinwalker = missionType === 'skinwalker';
+    const isAliens = missionType === 'aliens';
     const urgent = isDelivery && missionTimer > 0 && missionTimer < 20;
-    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isBoss ? 1.18 : (isSkinwalker ? 1.12 : (isDelivery ? 1.15 : 1.0))));
-    const stepLen = (isDelivery ? 0.155 : (isBoss ? 0.175 : (isSkinwalker ? 0.185 : 0.21))) / tempoScale;
+    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isBoss ? 1.18 : (isAliens ? 1.22 : (isSkinwalker ? 1.12 : (isDelivery ? 1.15 : 1.0)))));
+    const stepLen = (isDelivery ? 0.155 : (isBoss ? 0.175 : (isAliens ? 0.165 : (isSkinwalker ? 0.185 : 0.21)))) / tempoScale;
 
     this.musicTimer += dt;
     if (this.musicTimer < stepLen) return;
     this.musicTimer -= stepLen;
 
     const s = this.musicStep++;
-    if (isSkinwalker) {
+    if (isAliens) {
+      // Retro PS2 Sci-Fi Alien Invasion Synth Wave!
+      const alienBass = [110.0, 110.0, 130.81, 146.83, 164.81, 146.83, 130.81, 98.0];
+      const theremin = [659.25, 0, 783.99, 880.0, 987.77, 0, 783.99, 659.25];
+      const b = alienBass[s % alienBass.length];
+      this._tone(b, b * 1.03, stepLen * 0.82, 'sawtooth', 0.095);
+      if (s % 2 === 1) this._noiseBurst(2600, 3.2, 0.04, 0.055);
+      const t = theremin[s % theremin.length];
+      if (t > 0) this._tone(t, t * 1.06, stepLen * 0.85, 'sine', 0.065);
+    } else if (isSkinwalker) {
       // Eerie PS2 horror-thriller stalking groove (minor tritone pulse + hollow bone chimes!)
       const swBass = [73.42, 0, 77.78, 73.42, 0, 103.83, 98.0, 0];
       const swEerie = [587.33, 0, 0, 622.25, 0, 830.61, 0, 554.37];

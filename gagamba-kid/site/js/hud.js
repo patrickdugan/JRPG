@@ -160,12 +160,18 @@ export class HUD {
       badgeText = 'CAR CATCH!!';
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'swing') {
+      const hasUfoWeb = player.webs && player.webs.some((w) => w.anchor.kind === 'ufo');
       if (player.webs && player.webs.length >= 2) {
-        badgeText = 'MUTUAL WEBS 2/2';
+        badgeText = hasUfoWeb ? 'UFO MUTUAL 2/2!' : 'MUTUAL WEBS 2/2';
       } else {
-        badgeText = player.swingBoostCooldown <= 0 ? 'WEB 1/2 • BOOST READY' : 'WEB 1/2';
+        badgeText = hasUfoWeb
+          ? 'UFO WEB 1/2!'
+          : (player.swingBoostCooldown <= 0 ? 'WEB 1/2 • BOOST READY' : 'WEB 1/2');
       }
       badgeCls = 'state-badge swinging';
+    } else if (player.ridingUfoId) {
+      badgeText = 'SURFING UFO!!';
+      badgeCls = 'state-badge wall';
     } else if (player.mode === 'wall') {
       badgeText = player.chargeJump > 0.05
         ? `WALL CHARGE ${Math.round(player.chargeJump * 100)}%`
@@ -307,9 +313,23 @@ export class HUD {
     // Neighborhood Chatter
     this.el.chatterText.textContent = missions.chatterText;
 
-    // 3D Projected World Reticles (Real Building Anchor & Rooftop Web-Zip!)
-    this._updateWorldMarker(this.el.anchorReticle, player.mode !== 'swing' ? player.previewAnchor : null, vpMatrix, screenW, screenH);
-    this._updateWorldMarker(this.el.zipReticle, player.mode !== 'zip' ? player.previewZip : null, vpMatrix, screenW, screenH);
+    // 3D Projected World Reticles (Real Building Anchor, Moving UFO Anchor & Rooftop/UFO Web-Zip!)
+    const swingPrev = player.mode !== 'swing' ? player.previewAnchor : null;
+    this._updateWorldMarker(this.el.anchorReticle, swingPrev, vpMatrix, screenW, screenH);
+    if (swingPrev) {
+      const isUfo = swingPrev.kind === 'ufo';
+      this.el.anchorReticle.classList.toggle('ufo-target', isUfo);
+      const tag = this.el.anchorReticle.querySelector('.reticle-tag');
+      if (tag) tag.textContent = isUfo ? 'UFO SWING' : 'SWING';
+    }
+    const zipPrev = player.mode !== 'zip' ? player.previewZip : null;
+    this._updateWorldMarker(this.el.zipReticle, zipPrev, vpMatrix, screenW, screenH);
+    if (zipPrev) {
+      const isUfo = zipPrev.kind === 'ufo';
+      this.el.zipReticle.classList.toggle('ufo-target', isUfo);
+      const tag = this.el.zipReticle.querySelector('.reticle-tag');
+      if (tag) tag.textContent = isUfo ? 'UFO ZIP' : 'ZIP';
+    }
 
     if (missions.beacon) {
       const proj = m4ProjectToNDC(vpMatrix, { x: missions.beacon.x, y: missions.beacon.y + 4, z: missions.beacon.z });
@@ -411,6 +431,21 @@ export class HUD {
       ctx.beginPath();
       ctx.arc(rx, rz, 3.3, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Gliding Flying-Saucer UFOs (glowing neon-emerald rings!)
+    if (this.city.ufos) {
+      for (const u of this.city.ufos) {
+        if (u.destroyed) continue;
+        const rx = (u.x - player.pos.x) * scale;
+        const rz = (u.z - player.pos.z) * scale;
+        if (rx * rx + rz * rz > (half - 5) * (half - 5)) continue;
+        ctx.strokeStyle = u.invasionTarget ? '#4ade80' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rx, rz, 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Active Mission Beacon (clamped to radar edge if far away!)
