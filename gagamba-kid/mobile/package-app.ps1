@@ -20,7 +20,8 @@ $required = @(
   "js\main.js",
   "js\input.js",
   "js\physics.js",
-  "js\boss.js"
+  "js\boss.js",
+  "js\skinwalker.js"
 )
 foreach ($rel in $required) {
   $p = Join-Path $siteDir $rel

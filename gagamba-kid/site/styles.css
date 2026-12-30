@@ -344,6 +344,7 @@ html, body {
 .btn-green { background: linear-gradient(180deg, #22c55e, #15803d); }
 .btn-red { background: linear-gradient(180deg, #ef4444, #b91c1c); }
 .btn-boss { background: linear-gradient(180deg, #1f1b2e, #991b1b); border-color: #f87171; }
+.btn-skinwalker { background: linear-gradient(180deg, #18362a, #0b1c17); border-color: #86efac; color: #dcfce7; }
 .btn-dark { background: linear-gradient(180deg, #334155, #0f172a); }
 
 /* El Berdugo Symbiote Boss Health Bar */
@@ -387,6 +388,23 @@ html, body {
 }
 .shield-fill.draining {
   background: linear-gradient(90deg, #0284c7 0%, #38bdf8 60%, #a5f3fc 100%);
+}
+.boss-panel.skinwalker-mode {
+  border-color: rgba(134, 239, 172, 0.82);
+  background: linear-gradient(180deg, rgba(12, 34, 26, 0.94), rgba(8, 16, 14, 0.95));
+  box-shadow: 0 6px 26px rgba(52, 211, 153, 0.35);
+}
+.boss-panel.skinwalker-mode .boss-head {
+  color: #dcfce7;
+}
+.boss-fill.skinwalker-fill {
+  background: linear-gradient(90deg, #14532d 0%, #22c55e 55%, #bef264 100%);
+}
+.shield-fill.disguise {
+  background: linear-gradient(90deg, #065f46 0%, #34d399 55%, #bbf7d0 100%);
+}
+.shield-fill.exposed {
+  background: linear-gradient(90deg, #0284c7 0%, #38bdf8 55%, #fde047 100%);
 }
 
 /* Top-Right Circular Radar Minimap */

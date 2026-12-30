@@ -438,4 +438,98 @@ test('Villain builds up organically over time (no raw drop-in), predates on NPCs
   assert.ok(p.heroPoints >= 1500, `Defeating boss should award >= 1500 Hero Points (got ${p.heroPoints})`);
 });
 
+test('Anino the Kalye Skinwalker stalks disguised among civilians, unmasks on Web-Shot/Reflex, scales buildings, spawns Phase 2 Mimic Decoys, and can be banished', () => {
+  const freshCity = generateCity();
+  const mm = createMissionManager(freshCity);
+  const p = createPlayerState();
+
+  // Peaceful start: no Skinwalker drop-in at t=0
+  assert.equal(mm.skinwalker, null, 'Skinwalker must NOT drop in at second 0');
+  assert.equal(mm.skinwalkerArc.stage, 0);
+
+  // Launch Skinwalker Hunt -> spawns disguised at stalking distance (not on Toto's face!)
+  startMission(mm, MISSION_TYPES.SKINWALKER, p);
+  assert.ok(mm.skinwalker, 'Skinwalker mission should initialize Anino');
+  assert.equal(mm.skinwalker.form, 'disguise', 'Anino must start disguised as a Barangay pedestrian');
+  assert.ok(v3Dist(p.pos, mm.skinwalker.pos) > 25, 'Anino must stalk from a distance rather than dropping on Toto');
+
+  // Approaching within 20m triggers eerie Gagamba-Sense Tingle warning
+  p.pos = { x: mm.skinwalker.pos.x, y: 0, z: mm.skinwalker.pos.z + 14 };
+  updateMissions(mm, p, 0.05);
+  assert.ok(p.tingleTimer > 0, 'Being near disguised Skinwalker should trigger Gagamba-Sense tingle');
+
+  // Shooting a Web-Shot [K] unmasks Anino & stuns him!
+  p.webShotCooldown = 0;
+  stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+  updateMissions(mm, p, 0.016);
+  p.events.length = 0;
+  assert.equal(mm.skinwalker.form, 'morphing', 'Web-Shot must rip off Skinwalker disguise into morphing');
+  assert.ok(mm.skinwalker.exposedTimer > 5, 'Unmasking must open bonus exposed damage window');
+
+  // Finish morph transition -> True 3.1m Skinwalker form
+  for (let i = 0; i < 20 && mm.skinwalker.form !== 'true'; i++) {
+    updateMissions(mm, p, 0.05);
+  }
+  assert.equal(mm.skinwalker.form, 'true', 'Skinwalker must finish transforming into True Form');
+
+  // Verify skyscraper pursuit (wall-climb / shadow-leap up toward rooftop Toto!)
+  mm.skinwalker.stunTimer = 0;
+  mm.skinwalker.state = 'chase';
+  p.pos = { x: mm.skinwalker.pos.x + 22, y: 26, z: mm.skinwalker.pos.z - 12 };
+  let sawPursuitMove = false;
+  for (let i = 0; i < 40; i++) {
+    updateMissions(mm, p, 0.05);
+    if (mm.skinwalker.moveMode === 'leap' || mm.skinwalker.moveMode === 'wall_climb' || mm.skinwalker.moveMode === 'air') {
+      sawPursuitMove = true;
+    }
+  }
+  assert.ok(sawPursuitMove, 'True-form Skinwalker should shadow-leap or wall-climb after rooftop Toto');
+
+  // Fight down below 50% HP -> triggers Phase 2 & spawns 2 Mimic Decoys!
+  let sawPhase2 = false;
+  let sawDecoys = false;
+  let poppedDecoy = false;
+  for (let i = 0; i < 65 && !mm.skinwalker.defeated; i++) {
+    const sw = mm.skinwalker;
+    // Pop a decoy when Phase 2 spawns them to verify decoy combat!
+    const decoy = mm.enemies.find((e) => e.isSkinwalkerDecoy && !e.defeated);
+    if (decoy) {
+      sawDecoys = true;
+      p.pos = { x: decoy.pos.x, y: 0, z: decoy.pos.z + 2.0 };
+      p.attackCooldown = 0;
+      p.hitstopTimer = 0;
+      stepPlayerPhysics(p, blankInput({ attackPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+      updateMissions(mm, p, 0.016);
+      p.events.length = 0;
+      if (decoy.defeated) poppedDecoy = true;
+      continue;
+    }
+
+    if (sw.form === 'disguise' || sw.state === 'shed_retreat') {
+      p.pos = { x: sw.pos.x, y: sw.pos.y, z: sw.pos.z + 6 };
+      p.webShotCooldown = 0;
+      stepPlayerPhysics(p, blankInput({ webShotPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+      updateMissions(mm, p, 0.016);
+      p.events.length = 0;
+      for (let m = 0; m < 18 && sw.form === 'morphing'; m++) updateMissions(mm, p, 0.05);
+      continue;
+    }
+
+    p.pos = { x: sw.pos.x, y: sw.pos.y, z: sw.pos.z + 2.1 };
+    p.attackCooldown = 0;
+    p.hitstopTimer = 0;
+    stepPlayerPhysics(p, blankInput({ attackPressed: true }), freshCity, Math.PI, 0, 0.016, mm.enemies);
+    updateMissions(mm, p, 0.016);
+    p.events.length = 0;
+    if (sw.phase === 2) sawPhase2 = true;
+  }
+
+  assert.ok(sawPhase2, 'Skinwalker must enter Phase 2 below 50% HP');
+  assert.ok(sawDecoys, 'Skinwalker Phase 2 must spawn Mimic Decoy clones');
+  assert.ok(poppedDecoy, 'Hitting a Mimic Decoy must pop it cleanly');
+  assert.equal(mm.skinwalker.defeated, true, 'Combos & unmasking should banish Anino the Skinwalker');
+  assert.equal(mm.skinwalkerArc.stage, 4, 'Banishing Anino must advance skinwalkerArc to stage 4');
+  assert.ok(p.heroPoints >= 1600, `Banishing Skinwalker should award >= 1600 Hero Points (got ${p.heroPoints})`);
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

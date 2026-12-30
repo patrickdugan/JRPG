@@ -17,6 +17,7 @@ A standalone **WebGL2** 3D open-world web-swinging action game imitating **Treya
   - **Charge Jump (`Hold Space` on ground or wall)** + **Upright Vertical Wall-Climb, Wall-Run, Rooftop Vault, Charged Wall-Jump & Mid-Air Alley Wall-Kick Chains (`Space` near any skyscraper wall)**.
   - **One-Arm Car & Jeepney Catch + Crash (`F5` or step into traffic)**: Toto plants in a braced hero stance, thrusts his arm out against the bumper, skids dark marks & blazing sparks across the asphalt, and **crashes/crumples** the vehicle with flying 3D debris (`+250 HERO PTS`).
   - **El Berdugo — Staged Villain Build-Up & Rooftop Chase Showdown (`F6` or organic over time)**: Builds up across 3 organic stages (**Skyline Rumors** -> **Avenue NPC Predation Prowl** -> **City-Wide Rooftop Chase** — never a raw drop-in!). El Berdugo **climbs skyscrapers upright & swings on black/crimson symbiote tendrils**, **predates on street NPCs to heal & gain Temporary Invincibility**, and relentlessly gives chase — pull **chase distance UP ON ROOFTOPS** away from civilians to rapidly burn out his invincibility shield, shatter his armor, and brawl him with **4-Hit Fist Combos (`J`)**, **Heavy Haymakers (`X`)**, **Web-Blinds (`K`)**, and **Gagamba-Sense Dodges (`L`)**!
+  - **Anino — The Kalye Skinwalker (`F7` or organic after El Berdugo)**: Shapeshifting urban-legend cryptid that **disguises itself as a Barangay pedestrian** (copying nearby NPC clothes & skin) with eerie head-twitches, phosphorescent green eye glints, and **Gagamba-Sense tingles**. Spot the imposter and hit **`[K]` Web-Shot** or trigger **`[V]` Gagamba-Reflex Slo-Mo** to **UNMASK** him into his towering **3.1m antlered skull-stag True Form** — he skitters straight up skyscraper walls on all fours, shadow-leaps across avenues, unleashes spectral **Howl Shockwaves**, sheds his skin back into crowds, and spawns **Phase 2 Mimic Decoy clones**!
   - **Unified Controls & Packaged Mobile App (iPhone + Android)**: Seamless Keyboard/Mouse + Gamepad + Multi-Touch Mobile Overlay (left analog thumbstick, right-half camera drag, tactile `SWING/JUMP/PUNCH/WEB/DODGE/ZIP/DIVE/SLO-MO` cluster, `📱 Touch` toggle), installable offline **PWA (`manifest.webmanifest`, `sw.js`, PNG app icons)**, **Capacitor iOS/Android project** (`mobile/`), and packaged bundle (`dist/gagamba-kid-mobile-app.zip`).
 - **New Manila / Kalye Skyline Open World**:
   - `7 × 7` vertical skyline (`70+` textured buildings, `118m` Kalye Clock & Radio Spire, Barangay Central Plaza & Basketball Court, Tita's Pandesal Bakery, Lola's Halo-Halo Corner, water towers, tropical palms, billboards).
@@ -45,7 +46,7 @@ A standalone **WebGL2** 3D open-world web-swinging action game imitating **Treya
 | `V` / `Tab` (`R1`) | Toggle **Gagamba-Reflex** Slow-Mo |
 | `Mouse Drag` / `Dbl-Click Lock` / `Q`/`Z` / `←`/`→` | Orbit Camera |
 | `O` / `T` / `P` / `U` / `H` | Outfit / Time of Day / PS2 CRT Filter / Mute Audio / Hide Controls |
-| `F1`–`F4` / `M` | Launch Balloon / Pandesal / Ring Race / Patrol Mission |
+| `F1`–`F7` / `M` | Launch Balloon / Pandesal / Ring Race / Patrol / Car Catch / El Berdugo / Anino Skinwalker |
 
 ## Run Locally & Verify
 

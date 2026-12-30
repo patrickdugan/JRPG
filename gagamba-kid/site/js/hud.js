@@ -211,11 +211,56 @@ export class HUD {
       this.el.missionBar.classList.add('hidden');
     }
 
-    // Active Boss Health Bar + NPC Predation Invincibility Shield / Rooftop Chase Counterplay Bar!
+    // Active Villain Boss Health Bar (supports both EL BERDUGO & ANINO THE SKINWALKER!)
     if (this.el.bossBarWrap) {
-      const b = missions.boss && !missions.boss.defeated && missions.villainArc.stage >= 2 ? missions.boss : null;
+      const swActive = missions.skinwalker && !missions.skinwalker.defeated && missions.skinwalkerArc.stage >= 2
+        ? missions.skinwalker : null;
+      const ebActive = missions.boss && !missions.boss.defeated && missions.villainArc.stage >= 2
+        ? missions.boss : null;
+      const showSw = swActive && (missions.active?.type === 'skinwalker' || !ebActive);
+      const b = showSw ? swActive : ebActive;
+
       this.el.bossBarWrap.classList.toggle('hidden', !b);
-      if (b) {
+      this.el.bossBarWrap.classList.toggle('skinwalker-mode', !!showSw);
+      this.el.bossFill.classList.toggle('skinwalker-fill', !!showSw);
+
+      if (b && showSw) {
+        this.el.bossName.textContent = b.phase === 2 ? 'ANINO — PHASE 2 SKINWALKER PACK!' : b.name;
+        this.el.bossFill.style.width = `${clamp((b.hp / b.maxHp) * 100, 0, 100)}%`;
+        if (b.form === 'disguise') {
+          this.el.bossStatus.textContent = 'DISGUISED — WEB-SHOT [K] TO UNMASK!';
+        } else if (b.form === 'morphing') {
+          this.el.bossStatus.textContent = 'SHEDDING SKIN...';
+        } else if (b.stunTimer > 0) {
+          this.el.bossStatus.textContent = 'UNMASKED & STUNNED — FIST COMBOS [J]!';
+        } else if (b.activeDecoyCount > 0) {
+          this.el.bossStatus.textContent = `${b.activeDecoyCount} DECOYS • ${Math.ceil(b.hp)}/${b.maxHp}`;
+        } else {
+          this.el.bossStatus.textContent = b.exposedTimer > 0
+            ? `EXPOSED (${Math.ceil(b.exposedTimer)}s) • ${Math.ceil(b.hp)}/${b.maxHp}`
+            : `${Math.ceil(b.hp)}/${b.maxHp}`;
+        }
+
+        if (this.el.bossShieldWrap) {
+          const showSub = b.form === 'disguise' || b.exposedTimer > 0 || b.activeDecoyCount > 0;
+          this.el.bossShieldWrap.classList.toggle('hidden', !showSub);
+          if (showSub) {
+            this.el.bossShieldFill.classList.remove('draining');
+            this.el.bossShieldFill.classList.toggle('disguise', b.form === 'disguise');
+            this.el.bossShieldFill.classList.toggle('exposed', b.form !== 'disguise');
+            if (b.form === 'disguise') {
+              this.el.bossShieldFill.style.width = '100%';
+              this.el.bossShieldLabel.textContent = 'DISGUISED AMONG CIVILIANS — SPOT TWITCH & WEB-SHOT [K] OR REFLEX [V]!';
+            } else if (b.exposedTimer > 0) {
+              this.el.bossShieldFill.style.width = `${clamp((b.exposedTimer / 11.0) * 100, 0, 100)}%`;
+              this.el.bossShieldLabel.textContent = `UNMASKED BONUS DAMAGE (${b.exposedTimer.toFixed(1)}s)`;
+            } else {
+              this.el.bossShieldFill.style.width = '100%';
+              this.el.bossShieldLabel.textContent = `MIMIC DECOYS ACTIVE (${b.activeDecoyCount}) — POP CLONES!`;
+            }
+          }
+        }
+      } else if (b) {
         this.el.bossName.textContent = b.phase === 2 ? 'EL BERDUGO — ENRAGED PHASE 2!' : b.name;
         this.el.bossFill.style.width = `${clamp((b.hp / b.maxHp) * 100, 0, 100)}%`;
         if (b.invincibleTimer > 0) {
@@ -240,6 +285,7 @@ export class HUD {
           if (showShield) {
             const pct = clamp((b.invincibleTimer / b.maxInvincible) * 100, 0, 100);
             this.el.bossShieldFill.style.width = `${pct}%`;
+            this.el.bossShieldFill.classList.remove('disguise', 'exposed');
             this.el.bossShieldFill.classList.toggle('draining', b.rooftopChaseActive);
             this.el.bossShieldLabel.textContent = b.rooftopChaseActive
               ? `ROOFTOP CHASE DRAINING SHIELD (${b.invincibleTimer.toFixed(1)}s)`
@@ -352,6 +398,18 @@ export class HUD {
       if (rx * rx + rz * rz > (half - 4) * (half - 4)) continue;
       ctx.beginPath();
       ctx.arc(rx, rz, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active Skinwalker Mimic Decoys (eerie pale-green blips!)
+    ctx.fillStyle = '#86efac';
+    for (const e of missions.enemies) {
+      if (!e.isSkinwalkerDecoy || e.defeated) continue;
+      const rx = (e.pos.x - player.pos.x) * scale;
+      const rz = (e.pos.z - player.pos.z) * scale;
+      if (rx * rx + rz * rz > (half - 4) * (half - 4)) continue;
+      ctx.beginPath();
+      ctx.arc(rx, rz, 3.3, 0, Math.PI * 2);
       ctx.fill();
     }
 

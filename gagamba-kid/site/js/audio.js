@@ -171,6 +171,29 @@ export class AudioEngine {
     this._tone(135, 72, 0.52, 'sawtooth', 0.32);
   }
 
+  playSkinwalkerWhisper() {
+    this._noiseBurst(2400, 4.5, 0.42, 0.26);
+    this._tone(620, 410, 0.38, 'sine', 0.14);
+    setTimeout(() => this._tone(585, 310, 0.34, 'triangle', 0.12), 110);
+  }
+
+  playSkinwalkerShriek() {
+    this._noiseBurst(1900, 2.2, 0.48, 0.42);
+    this._tone(420, 1280, 0.22, 'sawtooth', 0.26);
+    setTimeout(() => this._tone(1180, 260, 0.34, 'sawtooth', 0.28), 160);
+  }
+
+  playSkinwalkerHowl() {
+    this._noiseBurst(860, 1.8, 0.55, 0.36);
+    this._tone(280, 740, 0.28, 'sawtooth', 0.24);
+    setTimeout(() => this._tone(740, 185, 0.42, 'triangle', 0.26), 240);
+  }
+
+  playSkinwalkerDecoyPop() {
+    this._noiseBurst(1600, 2.6, 0.18, 0.32);
+    this._tone(520, 140, 0.22, 'sine', 0.22);
+  }
+
   playTrick(combo = 1) {
     const base = 440 * Math.pow(1.06, Math.min(combo, 8));
     this._tone(base, base * 1.25, 0.12, 'triangle', 0.2);
@@ -227,16 +250,26 @@ export class AudioEngine {
     // Dynamic PS2 Soundtrack Sequencer
     const isDelivery = missionType === 'pandesal';
     const isBoss = missionType === 'boss';
+    const isSkinwalker = missionType === 'skinwalker';
     const urgent = isDelivery && missionTimer > 0 && missionTimer < 20;
-    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isBoss ? 1.18 : (isDelivery ? 1.15 : 1.0)));
-    const stepLen = (isDelivery ? 0.155 : (isBoss ? 0.175 : 0.21)) / tempoScale;
+    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isBoss ? 1.18 : (isSkinwalker ? 1.12 : (isDelivery ? 1.15 : 1.0))));
+    const stepLen = (isDelivery ? 0.155 : (isBoss ? 0.175 : (isSkinwalker ? 0.185 : 0.21))) / tempoScale;
 
     this.musicTimer += dt;
     if (this.musicTimer < stepLen) return;
     this.musicTimer -= stepLen;
 
     const s = this.musicStep++;
-    if (isBoss) {
+    if (isSkinwalker) {
+      // Eerie PS2 horror-thriller stalking groove (minor tritone pulse + hollow bone chimes!)
+      const swBass = [73.42, 0, 77.78, 73.42, 0, 103.83, 98.0, 0];
+      const swEerie = [587.33, 0, 0, 622.25, 0, 830.61, 0, 554.37];
+      const b = swBass[s % swBass.length];
+      if (b > 0) this._tone(b, b * 0.98, stepLen * 0.9, 'sawtooth', 0.10);
+      if (s % 4 === 0) this._noiseBurst(2100, 3.8, 0.06, 0.06);
+      const e = swEerie[s % swEerie.length];
+      if (e > 0) this._tone(e, e * 0.99, stepLen * 0.85, 'sine', 0.055);
+    } else if (isBoss) {
       // Heavy 2004 PS2 Boss Battle Symbiote Metal/Orchestral Riff!
       const bossBass = [82.41, 82.41, 98.0, 82.41, 110.0, 103.83, 98.0, 73.42];
       const bossLead = [329.63, 0, 311.13, 329.63, 392.0, 0, 311.13, 293.66];

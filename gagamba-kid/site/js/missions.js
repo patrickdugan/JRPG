@@ -8,6 +8,10 @@
 import { clamp, v3Dist } from './math.js';
 import { getSurfaceBelow } from './city.js';
 import { applyBossDamage, BOSS_TAUNTS, createElBerdugoBoss, updateElBerdugoBoss } from './boss.js';
+import {
+  applySkinwalkerDamage, createSkinwalkerBoss, createSkinwalkerDecoy,
+  SKINWALKER_TAUNTS, updateSkinwalkerBoss,
+} from './skinwalker.js';
 
 export const MISSION_TYPES = {
   BALLOON: 'balloon',
@@ -15,6 +19,7 @@ export const MISSION_TYPES = {
   RINGS: 'rings',
   CRIME: 'crime',
   BOSS: 'boss',
+  SKINWALKER: 'skinwalker',
 };
 
 const FILIPINO_CHEERS = [
@@ -34,11 +39,18 @@ export function createMissionManager(city) {
     completedTypes: new Set(),
     enemies: [],
     boss: null,
+    skinwalker: null,
     // Organic Villain Build-Up Over Time (0: peaceful -> 1: skyline rumors -> 2: avenue NPC predation prowl -> 3: rooftop chase showdown -> 4: defeated)
     villainArc: {
       stage: 0,
       timer: 0,
     },
+    // Organic Skinwalker Urban-Legend Arc (0: calm -> 1: kalye whispers -> 2: disguised mimic prowl -> 3: hunt -> 4: defeated)
+    skinwalkerArc: {
+      stage: 0,
+      timer: 0,
+    },
+    nextDecoyId: 2000,
     chatterText: 'Hold SHIFT/RMB to shoot corner webs (1 at a time, max 2 mutual anchors!). Watch the skyline for rumors...',
     chatterTimer: 7.0,
     bannerText: '',
@@ -120,6 +132,99 @@ export function advanceVillainArc(mm, player, forceStage = null) {
   }
 }
 
+function findSkinwalkerSidewalkSpot(city, playerPos, minDist = 34, maxDist = 72) {
+  let best = null;
+  let bestScore = Infinity;
+  for (const ped of city.pedestrians) {
+    const d = Math.hypot(ped.x - playerPos.x, ped.z - playerPos.z);
+    const targetD = (minDist + maxDist) * 0.5;
+    const penalty = (d < minDist ? (minDist - d) * 4 : 0) + (d > maxDist ? (d - maxDist) * 2 : 0) + Math.abs(d - targetD);
+    if (penalty < bestScore) {
+      bestScore = penalty;
+      best = ped;
+    }
+  }
+  if (best) return { x: best.x + 1.4, y: 0, z: best.z + 1.0 };
+  return { x: clamp(playerPos.x - 36, -145, 145), y: 0, z: clamp(playerPos.z - 28, -145, 145) };
+}
+
+export function advanceSkinwalkerArc(mm, player, forceStage = null) {
+  const arc = mm.skinwalkerArc;
+  const targetStage = forceStage !== null ? forceStage : Math.min(3, arc.stage + 1);
+  if (targetStage <= arc.stage && mm.skinwalker && !mm.skinwalker.defeated) return;
+  arc.stage = targetStage;
+  arc.timer = 0;
+
+  if (targetStage === 1) {
+    // Stage 1: Eerie Kalye Whispers & distant disguised sighting on a far Barangay sidewalk (~88m away!)
+    const spot = findSkinwalkerSidewalkSpot(mm.city, player.pos, 78, 125);
+    mm.skinwalker = createSkinwalkerBoss(spot.x, 0, spot.z, mm.city);
+    mm.skinwalker.state = 'stalk_disguised';
+    mm.skinwalker.form = 'disguise';
+    showBanner(mm, 'KALYE WHISPERS...', 'Neighbors swear a familiar stranger with glowing eyes is stalking the avenue...', 3.8);
+    showChatter(mm, SKINWALKER_TAUNTS.whisper, 5.5);
+    mm.events.push({ type: 'skinwalker_whisper' });
+  } else if (targetStage === 2) {
+    // Stage 2: Mimic Prowl ~42m away disguised right among Barangay pedestrians (NO raw drop-in!)
+    if (!mm.skinwalker || mm.skinwalker.defeated) {
+      const spot = findSkinwalkerSidewalkSpot(mm.city, player.pos, 34, 60);
+      mm.skinwalker = createSkinwalkerBoss(spot.x, 0, spot.z, mm.city);
+    }
+    mm.skinwalker.state = 'stalk_disguised';
+    mm.skinwalker.form = 'disguise';
+    if (!mm.enemies.includes(mm.skinwalker)) mm.enemies.push(mm.skinwalker);
+    showBanner(mm, 'SKINWALKER IN DISGUISE!', 'Watch for twitching heads & green eyes — Web-Shot [K] to UNMASK!', 4.0);
+    showChatter(mm, SKINWALKER_TAUNTS.prowl, 5.5);
+    mm.events.push({ type: 'skinwalker_whisper' });
+  } else if (targetStage === 3) {
+    // Stage 3: Full Hunt for Anino — The Kalye Skinwalker!
+    if (!mm.skinwalker || mm.skinwalker.defeated) {
+      const spot = findSkinwalkerSidewalkSpot(mm.city, player.pos, 34, 58);
+      mm.skinwalker = createSkinwalkerBoss(spot.x, 0, spot.z, mm.city);
+    }
+    if (!mm.enemies.includes(mm.skinwalker)) mm.enemies.push(mm.skinwalker);
+    mm.active = {
+      type: MISSION_TYPES.SKINWALKER,
+      title: 'HUNT: ANINO THE SKINWALKER!',
+      subtitle: 'Spot the twitching imposter with Gagamba-Sense! Web-Shot [K] or Reflex [V] to UNMASK!',
+      phase: 'skinwalker',
+      timer: 210,
+      maxTimer: 210,
+      reward: 1600,
+    };
+    mm.beacon = {
+      x: mm.skinwalker.pos.x, y: mm.skinwalker.pos.y + 2.4, z: mm.skinwalker.pos.z,
+      color: [0.46, 1.0, 0.58, 1],
+      label: 'SUSPECT IMPOSTER',
+    };
+    showBanner(mm, 'ANINO — THE KALYE SKINWALKER!', 'Find the twitching imposter in the crowd & hit [K] Web-Shot to rip off his disguise!', 4.2);
+    showChatter(mm, SKINWALKER_TAUNTS.prowl, 5.5);
+    mm.events.push({ type: 'mission_start', mission: MISSION_TYPES.SKINWALKER });
+  }
+}
+
+function spawnSkinwalkerDecoys(mm, sw) {
+  // Remove old defeated/lingering decoys first
+  mm.enemies = mm.enemies.filter((e) => !e.isSkinwalkerDecoy);
+  const offsets = [[-14, 10], [15, -11]];
+  let spawned = 0;
+  for (const [ox, oz] of offsets) {
+    const dx = clamp(sw.pos.x + ox, -155, 155);
+    const dz = clamp(sw.pos.z + oz, -155, 155);
+    const ped = mm.city.pedestrians[(mm.nextDecoyId + spawned) % mm.city.pedestrians.length];
+    const dec = createSkinwalkerDecoy(
+      mm.nextDecoyId++,
+      dx,
+      dz,
+      ped ? ped.shirt : sw.disguiseShirt,
+      ped ? ped.skin : sw.disguiseSkin,
+    );
+    mm.enemies.push(dec);
+    spawned++;
+  }
+  sw.activeDecoyCount = spawned;
+}
+
 export function startMission(mm, type, player) {
   if (type === MISSION_TYPES.BOSS) {
     // Advance villain story escalation cleanly rather than dropping him raw on Toto's face!
@@ -130,6 +235,20 @@ export function startMission(mm, type, player) {
       advanceVillainArc(mm, player, 3);
     } else {
       advanceVillainArc(mm, player, 3);
+    }
+    return;
+  }
+
+  if (type === MISSION_TYPES.SKINWALKER) {
+    // Launch Anino's eerie disguised hunt at safe stalking distance (never raw drop-in!)
+    mm.enemies = mm.enemies.filter((e) => !e.isSkinwalkerDecoy);
+    if (mm.skinwalkerArc.stage < 2 || !mm.skinwalker || mm.skinwalker.defeated) {
+      mm.skinwalkerArc.stage = 0;
+      mm.skinwalker = null;
+      advanceSkinwalkerArc(mm, player, 2);
+      advanceSkinwalkerArc(mm, player, 3);
+    } else {
+      advanceSkinwalkerArc(mm, player, 3);
     }
     return;
   }
@@ -277,6 +396,30 @@ export function handleCombatEvents(mm, player) {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
         const dmg = ev.heavy ? 36 : (ev.comboStep === 4 ? 34 : (ev.comboStep === 3 ? 24 : 18));
+        if (e.isSkinwalkerDecoy) {
+          e.defeated = true;
+          e.hp = 0;
+          player.heroPoints += 75;
+          showChatter(mm, SKINWALKER_TAUNTS.decoyPop, 3.2);
+          mm.events.push({ type: 'skinwalker_decoy_pop', x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z });
+          continue;
+        }
+        if (e.isSkinwalker) {
+          const ko = applySkinwalkerDamage(e, dmg, false, emitBossEv);
+          if (e.form === 'true' && e.state !== 'shed_retreat') {
+            const dx = e.pos.x - player.pos.x;
+            const dz = e.pos.z - player.pos.z;
+            const d = Math.hypot(dx, dz) || 1;
+            e.vel.x += (dx / d) * (ev.comboStep >= 3 ? 8 : 4);
+            e.vel.z += (dz / d) * (ev.comboStep >= 3 ? 8 : 4);
+            player.heroPoints += 45;
+            player.reflex = Math.min(player.maxReflex, player.reflex + 12);
+          }
+          if (ko) {
+            mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z });
+          }
+          continue;
+        }
         if (e.isBoss) {
           const ko = applyBossDamage(e, dmg, false, emitBossEv, player.pos.y);
           if (e.invincibleTimer <= 0) {
@@ -314,6 +457,19 @@ export function handleCombatEvents(mm, player) {
     } else if (ev.type === 'web_shot_hit') {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
+        if (e.isSkinwalkerDecoy) {
+          e.defeated = true;
+          e.hp = 0;
+          player.heroPoints += 75;
+          showChatter(mm, SKINWALKER_TAUNTS.decoyPop, 3.2);
+          mm.events.push({ type: 'skinwalker_decoy_pop', x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z });
+          continue;
+        }
+        if (e.isSkinwalker) {
+          applySkinwalkerDamage(e, 16, true, emitBossEv);
+          player.heroPoints += 55;
+          continue;
+        }
         if (e.isBoss) {
           applyBossDamage(e, 14, true, emitBossEv, player.pos.y);
           if (e.invincibleTimer <= 0) player.heroPoints += 50;
@@ -421,9 +577,92 @@ export function updateMissions(mm, player, dt) {
     }
   }
 
+  // === ORGANIC SKINWALKER URBAN-LEGEND ARC (Emerges naturally after El Berdugo, or anytime via F7!) ===
+  const swArc = mm.skinwalkerArc;
+  if (arc.stage === 4 || swArc.stage >= 1) {
+    swArc.timer += dt;
+  }
+  if (swArc.stage === 0 && arc.stage === 4 && swArc.timer >= 10.0) {
+    advanceSkinwalkerArc(mm, player, 1);
+  } else if (swArc.stage === 1 && mm.skinwalker) {
+    const dSw = v3Dist(player.pos, mm.skinwalker.pos);
+    if (swArc.timer >= 14.0 || dSw < 82) {
+      advanceSkinwalkerArc(mm, player, 2);
+    }
+  } else if (swArc.stage === 2 && mm.skinwalker) {
+    const dSw = v3Dist(player.pos, mm.skinwalker.pos);
+    if (dSw < 52 && (!mm.active || mm.active.type === MISSION_TYPES.SKINWALKER)) {
+      advanceSkinwalkerArc(mm, player, 3);
+    }
+  }
+
+  // Simulate living Skinwalker boss & any active Mimic Decoy clones
+  if (mm.skinwalker && !mm.skinwalker.defeated) {
+    const sw = mm.skinwalker;
+    const swShowdown = swArc.stage >= 2;
+    updateSkinwalkerBoss(sw, player, mm.city, dt, (type, data = {}) => {
+      if (type === 'skinwalker_unmask') {
+        showBanner(mm, 'SKINWALKER UNMASKED!!', 'Anino is stunned & exposed — unleash Fist Combos [J]!', 3.2);
+        if (data.text) showChatter(mm, data.text, 4.6);
+      } else if (type === 'skinwalker_ambush') {
+        showBanner(mm, 'SKINWALKER AMBUSH!!', 'Dodge [L] his pounce and strike back!', 3.0);
+        if (data.text) showChatter(mm, data.text, 4.5);
+      } else if (type === 'skinwalker_shed') {
+        showBanner(mm, 'SHED SKIN — BACK IN DISGUISE!', 'Spot the twitching neighbor & Web-Shot [K] to expose him!', 3.2);
+        if (data.text) showChatter(mm, data.text, 4.5);
+      } else if (type === 'skinwalker_phase2') {
+        showBanner(mm, 'PHASE 2: MIMIC DECOYS!!', 'Pop the fake skin-clones and unmask the real Skinwalker!', 3.4);
+        if (data.text) showChatter(mm, data.text, 4.8);
+      } else if ((type === 'skinwalker_whisper' || type === 'skinwalker_taunt') && data.text) {
+        showChatter(mm, data.text, 4.0);
+      }
+      mm.events.push({ type, ...data });
+    }, swShowdown);
+
+    if (sw.pendingDecoys) {
+      sw.pendingDecoys = false;
+      spawnSkinwalkerDecoys(mm, sw);
+    }
+
+    // Update Mimic Decoys (eerie wandering imposters that pop in 1 hit!)
+    let decoyAlive = 0;
+    for (const e of mm.enemies) {
+      if (!e.isSkinwalkerDecoy || e.defeated) continue;
+      decoyAlive++;
+      e.life -= dt;
+      if (e.life <= 0) { e.defeated = true; continue; }
+      const ddx = player.pos.x - e.pos.x;
+      const ddz = player.pos.z - e.pos.z;
+      const dd = Math.hypot(ddx, ddz) || 1;
+      e.yaw = Math.atan2(ddx, ddz);
+      if (dd > 3.5 && dd < 48) {
+        e.pos.x += (ddx / dd) * 3.8 * dt;
+        e.pos.z += (ddz / dd) * 3.8 * dt;
+      }
+    }
+    sw.activeDecoyCount = decoyAlive;
+  }
+
+  if (mm.skinwalker && mm.skinwalker.defeated && swArc.stage !== 4) {
+    swArc.stage = 4;
+    mm.enemies = mm.enemies.filter((e) => !e.isSkinwalkerDecoy);
+    if (mm.active?.type === MISSION_TYPES.SKINWALKER) {
+      completeMission(mm, player, 'SKINWALKER BANISHED!!', 'Neighbors: "SALAMAT, GAGAMBA KID!! THE STREETS ARE SAFE AGAIN!!"');
+    } else {
+      player.heroPoints += 1600;
+      showBanner(mm, 'SKINWALKER BANISHED!!', '+1600 HERO POINTS!', 3.8);
+    }
+  }
+
   if (!mm.active) {
-    // Show subtle distant crimson beacon during Stage 1/2 villain build-up so you can track him across the skyline!
-    if (mm.boss && !mm.boss.defeated && arc.stage >= 1) {
+    // Show subtle distant beacon during Stage 1/2 villain build-up so you can track active roaming villains!
+    if (mm.skinwalker && !mm.skinwalker.defeated && swArc.stage >= 1) {
+      mm.beacon = {
+        x: mm.skinwalker.pos.x, y: mm.skinwalker.pos.y + 2.4, z: mm.skinwalker.pos.z,
+        color: [0.46, 1.0, 0.58, 1],
+        label: swArc.stage === 1 ? 'STRANGE WHISPERS' : 'SUSPECT IMPOSTER',
+      };
+    } else if (mm.boss && !mm.boss.defeated && arc.stage >= 1) {
       mm.beacon = {
         x: mm.boss.pos.x, y: mm.boss.pos.y + 2.5, z: mm.boss.pos.z,
         color: [0.96, 0.14, 0.22, 1],
@@ -596,6 +835,15 @@ export function updateMissions(mm, player, dt) {
         x: boss.pos.x, y: boss.pos.y + 2.5, z: boss.pos.z,
         color: boss.invincibleTimer > 0 ? [1.0, 0.22, 0.3, 1] : [0.25, 0.95, 0.55, 1],
         label: boss.invincibleTimer > 0 ? 'INVINCIBLE — LURE TO ROOFS!' : 'VULNERABLE — STRIKE!',
+      };
+    }
+  } else if (m.type === MISSION_TYPES.SKINWALKER && mm.skinwalker) {
+    const sw = mm.skinwalker;
+    if (!sw.defeated) {
+      mm.beacon = {
+        x: sw.pos.x, y: sw.pos.y + 2.5, z: sw.pos.z,
+        color: sw.form === 'disguise' ? [0.50, 1.0, 0.62, 1] : [0.35, 0.94, 1.0, 1],
+        label: sw.form === 'disguise' ? 'IMPOSTER — WEB-SHOT [K]!' : 'ANINO — STRIKE!',
       };
     }
   }

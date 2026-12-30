@@ -12,6 +12,7 @@ import { TEX } from './textures.js';
 import { buildCityBatches, generateCity, launchOncomingCarAtPlayer, raycastCity, updateCityActors } from './city.js';
 import { TotoCharacter } from './character.js';
 import { renderElBerdugoBoss } from './boss.js';
+import { renderSkinwalkerBoss, renderSkinwalkerDecoy } from './skinwalker.js';
 import { createPlayerState, stepPlayerPhysics } from './physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
 import { AudioEngine } from './audio.js';
@@ -153,8 +154,11 @@ function handleInstantHotkeys(code) {
   } else if (code === 'F6') {
     startMission(missions, MISSION_TYPES.BOSS, player);
     audio.playBossRoar();
+  } else if (code === 'F7') {
+    startMission(missions, MISSION_TYPES.SKINWALKER, player);
+    audio.playSkinwalkerWhisper();
   } else if (code === 'KeyM') {
-    const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME, MISSION_TYPES.BOSS];
+    const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME, MISSION_TYPES.BOSS, MISSION_TYPES.SKINWALKER];
     const curIdx = missions.active ? order.indexOf(missions.active.type) : -1;
     startMission(missions, order[(curIdx + 1) % order.length], player);
   }
@@ -166,6 +170,7 @@ const hud = new HUD(city, {
     startGame();
     startMission(missions, type, player);
     if (type === MISSION_TYPES.BOSS) audio.playBossRoar();
+    if (type === MISSION_TYPES.SKINWALKER) audio.playSkinwalkerWhisper();
   },
   onTriggerCarCatch: () => triggerIncomingCarCatch(),
   onToggleTouch: () => {
@@ -321,6 +326,31 @@ function processGameEvents() {
       camShake = 0.8;
       spawnParticles(ev.x, ev.y, ev.z, 36, [0.1, 0.1, 0.15, 0.95], 11, 0.3, 0.9);
       spawnParticles(ev.x, ev.y, ev.z, 28, [1.0, 0.95, 0.85, 1], 9, 0.22, 0.75);
+    } else if (ev.type === 'skinwalker_whisper') {
+      audio.playSkinwalkerWhisper();
+      if (ev.x !== undefined) spawnParticles(ev.x, ev.y, ev.z, 10, [0.55, 1.0, 0.65, 0.8], 4.5, 0.18, 0.55);
+    } else if (ev.type === 'skinwalker_unmask' || ev.type === 'skinwalker_ambush') {
+      audio.playSkinwalkerShriek();
+      camShake = 0.55;
+      spawnParticles(ev.x, ev.y, ev.z, 28, [0.52, 1.0, 0.64, 0.95], 9.5, 0.22, 0.65);
+      spawnParticles(ev.x, ev.y, ev.z, 18, [0.88, 0.86, 0.76, 0.9], 7.0, 0.2, 0.55);
+      hud.flashTrick(ev.type === 'skinwalker_unmask' ? 'SKINWALKER UNMASKED!' : 'SKINWALKER AMBUSH!', 2);
+    } else if (ev.type === 'skinwalker_shed') {
+      audio.playSkinwalkerWhisper();
+      spawnParticles(ev.x, ev.y, ev.z, 24, [0.46, 0.95, 0.62, 0.85], 8, 0.24, 0.6);
+    } else if (ev.type === 'skinwalker_phase2' || ev.type === 'skinwalker_howl') {
+      audio.playSkinwalkerHowl();
+      camShake = 0.62;
+      spawnParticles(ev.x, ev.y, ev.z, 28, [0.54, 1.0, 0.66, 0.95], 11, 0.25, 0.7);
+    } else if (ev.type === 'skinwalker_decoy_pop') {
+      audio.playSkinwalkerDecoyPop();
+      hud.flashTrick('DECOY POPPED! +75', 1);
+      spawnParticles(ev.x, ev.y, ev.z, 20, [0.56, 1.0, 0.68, 0.92], 8, 0.2, 0.5);
+    } else if (ev.type === 'skinwalker_defeated') {
+      audio.playVictory();
+      camShake = 0.8;
+      spawnParticles(ev.x, ev.y, ev.z, 36, [0.52, 1.0, 0.66, 0.95], 11, 0.28, 0.95);
+      spawnParticles(ev.x, ev.y, ev.z, 28, [0.92, 0.90, 0.80, 1], 9, 0.22, 0.8);
     } else if (ev.type === 'tingle') {
       audio.playTingle();
     }
@@ -638,14 +668,21 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Always render El Berdugo whenever he is roaming/climbing/swinging across the skyline (Stages 1..3!)
+  // Always render El Berdugo & Anino the Skinwalker whenever roaming across New Manila (Stages 1..3!)
   if (missions.boss && !missions.boss.defeated) {
     renderElBerdugoBoss(renderer, missions.boss, timeSec);
   }
+  if (missions.skinwalker && !missions.skinwalker.defeated) {
+    renderSkinwalkerBoss(renderer, missions.skinwalker, timeSec, player.reflexActive);
+  }
 
-  // Render Street Patrol Enemies
+  // Render Street Patrol Enemies & Skinwalker Mimic Decoys
   for (const e of missions.enemies) {
     if (e.isBoss) continue;
+    if (e.isSkinwalkerDecoy) {
+      renderSkinwalkerDecoy(renderer, e, timeSec);
+      continue;
+    }
     const em = m4Create();
     m4Translate(em, e.pos.x, e.pos.y, e.pos.z);
     m4RotateY(em, e.yaw);
@@ -689,8 +726,8 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Vertical PS2 Waypoint Light Pillar (hidden right on top of Boss so boss silhouette stays super crisp!)
-  if (missions.beacon && missions.active?.type !== MISSION_TYPES.BOSS) {
+  // Vertical PS2 Waypoint Light Pillar (hidden on Boss & Skinwalker so silhouettes & disguises stay clean!)
+  if (missions.beacon && missions.active?.type !== MISSION_TYPES.BOSS && missions.active?.type !== MISSION_TYPES.SKINWALKER) {
     const bc = missions.beacon;
     const pillar = m4Create();
     m4Translate(pillar, bc.x, bc.y + 42, bc.z);
@@ -802,6 +839,13 @@ function updateCamera(dt, manuallyOrbiting) {
       const wallCamYaw = Math.atan2(-n.x, -n.z);
       camYaw = dampAngle(camYaw, wallCamYaw, 4.5, dt);
     }
+  } else if (missions.skinwalker && !missions.skinwalker.defeated && missions.skinwalker.form === 'true' && !manuallyOrbiting && Math.hypot(player.vel.x, player.vel.z) < 8) {
+    // Subtle boss framing lock once Anino unmasks into True Form!
+    const dx = missions.skinwalker.pos.x - player.pos.x;
+    const dz = missions.skinwalker.pos.z - player.pos.z;
+    if (Math.hypot(dx, dz) < 26) {
+      camYaw = dampAngle(camYaw, Math.atan2(dx, dz), 3.0, dt);
+    }
   } else if (missions.boss && !missions.boss.defeated && !manuallyOrbiting && Math.hypot(player.vel.x, player.vel.z) < 8) {
     // Subtle boss framing lock during fist-fights so El Berdugo stays in view!
     const dx = missions.boss.pos.x - player.pos.x;
@@ -876,6 +920,10 @@ window.__GAGAMBA_DEBUG__ = {
     faceplantCount: player.faceplantCount,
     carStopCount: player.carStopCount,
     bossHp: missions.boss ? missions.boss.hp : null,
+    skinwalkerHp: missions.skinwalker ? missions.skinwalker.hp : null,
+    skinwalkerForm: missions.skinwalker ? missions.skinwalker.form : null,
+    skinwalkerStage: missions.skinwalkerArc ? missions.skinwalkerArc.stage : 0,
+    skinwalkerDecoys: missions.skinwalker ? missions.skinwalker.activeDecoyCount : 0,
     touchOverlay: inputController.touchOverlayVisible,
   }),
   startGame,
