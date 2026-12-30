@@ -130,6 +130,13 @@ html, body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
+.top-right-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .mini-btn {
   pointer-events: auto;
   cursor: pointer;
@@ -146,6 +153,97 @@ html, body {
 .mini-btn:hover {
   background: rgba(120, 200, 255, 0.30);
   transform: translateY(-1px);
+}
+
+.map-btn {
+  border-color: rgba(255, 218, 120, 0.48);
+  background: rgba(255, 202, 88, 0.16);
+  color: #fff0be;
+}
+
+.map-btn:hover {
+  background: rgba(255, 202, 88, 0.30);
+}
+
+/* Live Arcane Mini-Map Widget (below .top-left with clean separation) */
+.minimap-wrap {
+  position: absolute;
+  top: 244px;
+  left: 14px;
+  width: 170px;
+  padding: 8px 8px 7px;
+  border-radius: 20px;
+  background: rgba(8, 14, 30, 0.66);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 220, 128, 0.34);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 0 18px rgba(108, 224, 255, 0.10);
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.minimap-wrap:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 230, 146, 0.70);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.52), 0 0 18px rgba(130, 226, 255, 0.28);
+}
+
+.minimap-ring {
+  position: relative;
+  width: 152px;
+  height: 152px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(255, 218, 118, 0.58);
+  box-shadow: 0 0 16px rgba(90, 200, 255, 0.25), inset 0 0 14px rgba(0, 0, 0, 0.55);
+  background: #0a1b38;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 152px;
+  height: 152px;
+  border-radius: 50%;
+}
+
+.mm-dir {
+  position: absolute;
+  font-size: 0.58rem;
+  font-weight: 800;
+  color: rgba(255, 240, 185, 0.90);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+}
+.mm-n { top: 3px; left: 50%; transform: translateX(-50%); }
+.mm-s { bottom: 2px; left: 50%; transform: translateX(-50%); }
+.mm-e { right: 5px; top: 50%; transform: translateY(-50%); }
+.mm-w { left: 5px; top: 50%; transform: translateY(-50%); }
+
+.minimap-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 0.70rem;
+  font-weight: 700;
+}
+
+@media (max-height: 620px) {
+  .minimap-wrap {
+    top: 234px;
+    width: 138px;
+    padding: 6px;
+  }
+  .minimap-ring, #minimap-canvas {
+    width: 122px;
+    height: 122px;
+  }
 }
 
 .unicorn-header {
@@ -530,4 +628,325 @@ kbd {
   border: 1px solid rgba(255, 210, 96, 0.45);
   color: #ffe896;
   font-weight: 700;
+}
+
+/* ============================================================================
+   INTERACTIVE MAGIC WORLD ATLAS MODAL (M KEY)
+   ============================================================================ */
+.map-modal-card {
+  width: min(940px, 95vw);
+  height: min(610px, 90vh);
+  max-height: 90vh;
+  border-color: rgba(255, 222, 128, 0.42);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72), 0 0 32px rgba(105, 208, 255, 0.18);
+}
+
+.map-header-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.pill-cyan {
+  background: rgba(106, 206, 255, 0.18);
+  border-color: rgba(106, 206, 255, 0.45);
+  color: #b4e9ff;
+}
+
+.map-modal-body {
+  display: grid;
+  grid-template-columns: minmax(320px, 416px) 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.map-stage {
+  padding: 10px 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.10);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  background: rgba(6, 11, 24, 0.55);
+}
+
+.map-canvas-shell {
+  position: relative;
+  width: min(392px, 100%, 56vh);
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 224, 130, 0.46);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 24px rgba(80, 190, 255, 0.16);
+  background: #0b1c3a;
+}
+
+#magic-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.map-hover-tip {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(7, 13, 28, 0.88);
+  border: 1px solid rgba(176, 228, 255, 0.40);
+  font-size: 0.72rem;
+  color: #edf6ff;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+}
+
+.map-hover-tip.hidden {
+  display: none;
+}
+
+.map-toolbar {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.map-tool-btn {
+  cursor: pointer;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(154, 214, 255, 0.30);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6f3ff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.map-tool-btn:hover {
+  background: rgba(122, 210, 255, 0.22);
+  border-color: rgba(154, 224, 255, 0.65);
+}
+
+.map-legend {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 11px;
+  font-size: 0.66rem;
+  color: #b5cae6;
+}
+
+.leg-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.leg-ygg    { background: #ffd859; box-shadow: 0 0 6px #ffd859; }
+.leg-isl    { background: linear-gradient(135deg, #f872ba, #54f5d8, #ba70fa); }
+.leg-cont   { background: #52d688; }
+.leg-turtle { background: #38f5e0; }
+.leg-built  { background: #e89b52; border-radius: 2px; }
+.leg-wp     { background: #ff69e0; box-shadow: 0 0 6px #ff69e0; }
+
+.map-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.map-selected-card {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 220, 128, 0.28);
+}
+
+.map-sel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.map-sel-title {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.map-sel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 9px;
+}
+
+.map-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(128, 198, 255, 0.14);
+  border: 1px solid rgba(128, 198, 255, 0.30);
+  color: #cfeaff;
+}
+
+.map-tag.gold {
+  background: rgba(255, 212, 92, 0.18);
+  border-color: rgba(255, 212, 92, 0.45);
+  color: #ffe99c;
+}
+
+.map-tag.disc {
+  background: rgba(88, 240, 178, 0.18);
+  border-color: rgba(88, 240, 178, 0.45);
+  color: #a6ffe0;
+}
+
+.map-sel-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.map-act-btn {
+  flex: 1;
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(154, 224, 255, 0.42);
+  background: rgba(108, 196, 255, 0.18);
+  color: #f3faff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.map-act-btn:hover {
+  background: rgba(108, 196, 255, 0.34);
+  transform: translateY(-1px);
+}
+
+.map-act-btn.warp {
+  border-color: rgba(255, 168, 240, 0.56);
+  background: linear-gradient(90deg, rgba(255, 114, 186, 0.28), rgba(104, 212, 255, 0.28), rgba(182, 126, 255, 0.30));
+  color: #ffffff;
+}
+
+.map-act-btn.warp:hover {
+  background: linear-gradient(90deg, rgba(255, 114, 186, 0.48), rgba(104, 212, 255, 0.48), rgba(182, 126, 255, 0.50));
+}
+
+.map-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #cfe0f7;
+  padding: 0 2px;
+}
+
+.map-realm-list {
+  flex: 1;
+  min-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 3px;
+}
+
+.realm-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 0.76rem;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.realm-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.realm-row.selected {
+  background: rgba(124, 212, 255, 0.16);
+  border-color: rgba(255, 224, 126, 0.60);
+}
+
+.realm-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+}
+
+.realm-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.realm-name {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.realm-sub {
+  font-size: 0.67rem;
+  color: #a8bedb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.realm-dist {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #cbe3ff;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+@media (max-width: 680px) {
+  .map-modal-card {
+    height: auto;
+    max-height: 92vh;
+  }
+  .map-modal-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    overflow-y: auto;
+  }
+  .map-sidebar {
+    overflow: visible;
+  }
+  .map-realm-list {
+    max-height: 220px;
+  }
 }

@@ -335,6 +335,42 @@ pub extern "C" fn clear_audio_events() {
     with_engine_mut(|e| e.audio_events.clear());
 }
 
+// --- Zero-Copy Magic Map Rasterizer, Waypoints & Bifrost Warp FFI ---
+#[no_mangle]
+pub extern "C" fn render_magic_map(cx: f32, cz: f32, half_span: f32, size: u32) -> usize {
+    with_engine_mut(|e| e.render_magic_map(cx, cz, half_span, size as usize))
+}
+
+#[no_mangle]
+pub extern "C" fn magic_map_ptr() -> *const u8 {
+    with_engine(|e| e.magic_map_rgba.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn magic_map_json_ptr() -> *const u8 {
+    with_engine(|e| e.magic_map_json.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn magic_map_json_len() -> usize {
+    with_engine(|e| e.magic_map_json.len())
+}
+
+#[no_mangle]
+pub extern "C" fn set_magic_waypoint(wx: f32, wz: f32) {
+    with_engine_mut(|e| e.set_magic_waypoint(wx, wz));
+}
+
+#[no_mangle]
+pub extern "C" fn clear_magic_waypoint() {
+    with_engine_mut(|e| e.clear_magic_waypoint());
+}
+
+#[no_mangle]
+pub extern "C" fn bifrost_warp(wx: f32, wz: f32) {
+    with_engine_mut(|e| e.bifrost_warp(wx, wz));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,8 +457,19 @@ mod tests {
         for sz in -2..=2 {
             for sx in -2..=2 {
                 if let Some(isl) = eng.world.island_in_sector(sx, sz) {
-                    let (ih, _, _) = eng.world.sample_outer_terrain(isl.center_x, isl.center_z);
-                    if ih > SEA_LEVEL + 3.0 {
+                    // Check center AND crescent rim points so Crescent Atoll lagoons also register!
+                    let r_rim = isl.radius * 0.62;
+                    let max_ih = [
+                        (isl.center_x, isl.center_z),
+                        (isl.center_x + r_rim, isl.center_z),
+                        (isl.center_x - r_rim, isl.center_z),
+                        (isl.center_x, isl.center_z + r_rim),
+                        (isl.center_x, isl.center_z - r_rim),
+                    ]
+                    .iter()
+                    .map(|&(px, pz)| eng.world.sample_outer_terrain(px, pz).0)
+                    .fold(0.0f32, f32::max);
+                    if max_ih > SEA_LEVEL + 2.5 {
                         found_outer_islands += 1;
                     }
                 }
@@ -433,7 +480,7 @@ mod tests {
         let cx = eng.world.continent.center_x;
         let cz = eng.world.continent.center_z;
         let (ch, ckind, _) = eng.world.sample_outer_terrain(cx, cz);
-        assert_eq!(ckind, 10, "Continent center should register as continent terrain");
+        assert_eq!(ckind, 20, "Continent center should register as continent terrain (kind=20)");
         assert!(ch > SEA_LEVEL + 4.0, "Continent center should rise high above sea level, got {}", ch);
 
         // Test ZERO BARRIER & ZERO FALL-OFF: travel straight onto the distant Randomly Generated Continent (~295m away!),
@@ -560,5 +607,91 @@ mod tests {
         println!("Continent ({:.0},{:.0}) col({},{}) foods={} EmeraldGrass={} ForestMoss={} PineNeedle={} BlossomPetal={} CocoaPuff={} ShroomCap={}",
             cx, cz, ccx0, ccz0, total_foods, counts[6], counts[5], counts[16], counts[18], counts[21], counts[24]);
         assert!(counts[16] + counts[18] + counts[21] + counts[24] > 50, "Continent MUST have lush trees/bushes/shrooms!");
+    }
+
+    #[test]
+    fn test_island_randomizations_central_yggdrasil_and_magic_map() {
+        use std::collections::HashSet;
+
+        let mut seen_archetypes = HashSet::new();
+        let mut seen_shapes = HashSet::new();
+        let mut continent_headings = Vec::new();
+
+        for &seed in &[2026u64, 77777, 424242] {
+            let world = crate::world::VoxelWorld::generate(seed);
+            // Central Yggdrasil invariant: always anchored at (0,0), sector (0,0) reserved!
+            assert!(
+                world.island_in_sector(0, 0).is_none(),
+                "Sector (0,0) must stay permanently reserved for Central Yggdrasil!"
+            );
+            let ygg_peak = world.approx_terrain_y(0.0, 0.0);
+            assert!(
+                ygg_peak > 14.0,
+                "Yggdrasil Mountain must remain central at (0,0) on seed {}, got y={:.2}",
+                seed,
+                ygg_peak
+            );
+            continent_headings.push(world.continent.dir_angle);
+
+            let islands = world.collect_islands_in_bounds(0.0, 0.0, 290.0);
+            assert!(
+                islands.len() >= 10,
+                "Seed {} should spawn a rich archipelago of >=10 islands in map bounds, got {}",
+                seed,
+                islands.len()
+            );
+            for isl in &islands {
+                // Every outer island must respect the clean navigable surf ring around Central Yggdrasil!
+                assert!(
+                    isl.center_x.hypot(isl.center_z) >= 74.0,
+                    "Outer island {} too close to Central Yggdrasil (0,0)",
+                    isl.name
+                );
+                seen_archetypes.insert(isl.archetype as u8);
+                seen_shapes.insert(isl.shape as u8);
+            }
+        }
+
+        println!(
+            "Island Randomization Diversity across 3 seeds: {}/10 archetypes, {}/5 shapes, continent headings={:?}",
+            seen_archetypes.len(),
+            seen_shapes.len(),
+            continent_headings
+        );
+        assert!(seen_archetypes.len() >= 8, "Expected >=8 distinct island archetypes, got {}", seen_archetypes.len());
+        assert_eq!(seen_shapes.len(), 5, "Expected all 5 distinct island macro-shapes!");
+
+        // Test Magic Map RGBA rasterization, JSON cartography, Waypoint Beacon & Bifrost Warp!
+        let mut eng = Engine::new(2026);
+        let rgba_len = eng.render_magic_map(0.0, 0.0, 260.0, 128);
+        assert_eq!(rgba_len, 128 * 128 * 4);
+        assert!(eng.magic_map_json.contains("\"yggdrasil\":{\"x\":0,\"z\":0"));
+        assert!(eng.magic_map_json.contains("\"continent\":{"));
+        assert!(eng.magic_map_json.contains("\"islands\":["));
+
+        // Verify map RGBA has real land/ocean/Yggdrasil visual contrast (not solid fill!)
+        let mut distinct_rgb = HashSet::new();
+        for px in eng.magic_map_rgba.chunks_exact(4).step_by(7) {
+            distinct_rgb.insert((px[0] / 16, px[1] / 16, px[2] / 16));
+        }
+        assert!(distinct_rgb.len() >= 12, "Magic Map RGBA should render rich cartographic colors, got {} buckets", distinct_rgb.len());
+
+        // Pick a randomized outer island, set Magic Waypoint, and Bifrost Warp straight onto it!
+        let islands = eng.world.collect_islands_in_bounds(0.0, 0.0, 220.0);
+        let target = &islands[0];
+        eng.set_magic_waypoint(target.center_x, target.center_z);
+        assert!(eng.waypoint_active);
+        assert!(eng.compass_hint.contains("★"));
+
+        eng.bifrost_warp(target.center_x, target.center_z);
+        let p = eng.unicorns[eng.active_idx].pos;
+        assert!(p.x.hypot(p.z) >= 60.0, "Bifrost Warp should transport player to outer island, got ({:.1},{:.1})", p.x, p.z);
+        assert!(p.y >= SEA_LEVEL, "Bifrost Warp must land safely above sea level, got y={:.2}", p.y);
+        assert!(!eng.discovered_islands.is_empty(), "Warping to a randomized island should mark it discovered!");
+
+        // Bifrost Warp back to Central Yggdrasil (0, 0) -> safely lands at South Clearing (0, 31)!
+        eng.bifrost_warp(0.0, 0.0);
+        let ph = eng.unicorns[eng.active_idx].pos;
+        assert!((ph.x).abs() < 2.0 && (ph.z - 31.0).abs() < 2.0, "Warping to Yggdrasil Center should land at (0, 31), got ({:.1},{:.1})", ph.x, ph.z);
     }
 }

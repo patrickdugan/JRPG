@@ -4,9 +4,12 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 
 ## Highlights
 
-- **Infinite Streaming Micro-Voxel World (Zero Barriers, Zero End-of-World Fall-Off, `32×224×32` dynamic chunks at `0.25m`)**:
-  - **7 Home World Themes** (`N` key, HUD dice button, or `?seed=12345`): *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*.
-  - **Endless Archipelago Islands**: Surf, fly, swim, or bridge beyond Yggdrasil in ANY direction to discover procedurally generated islands across 6 archetypes (*Cocoa Volcano Atoll*, *Rainbow Cereal Coral Isle*, *Sakura Blossom Isle*, *Amethyst Crystal Isle*, *Aurora Frost Glacier Isle*, and *Ancient Meta-Ruin Isle*).
+- **Infinite Streaming Micro-Voxel World (Central Yggdrasil `(0, 0)`, Zero Barriers, Zero End-of-World Fall-Off, `32×224×32` dynamic chunks at `0.25m`)**:
+  - **Central Yggdrasil Sanctuary (`(0, 0)`) across 7 Home Themes** (`N` key, HUD dice button, or `?seed=12345`): Yggdrasil Mountain & World-Tree stay permanently anchored dead-center at `(0, 0)` across *Emerald Yggdrasil Spire*, *Sakura Blossom Archipelago*, *Amethyst Crystal Caldera*, *Aurora Frost-Peak Sanctuary*, *Cocoa-Prism Root Atoll*, *Obsidian Twin-Peaks Volcano*, and *Sunken Rainbow Coral Reefs*, encircled by randomized home sea-stacks and floating sky-islets.
+  - **Deep Island Generation Randomizations (10 Archetypes × 5 Macro-Shapes)**: Every random seed generates an endless surrounding archipelago combining **10 distinct archetypes** (*Cocoa Volcano Atoll*, *Rainbow Cereal Coral Isle*, *Sakura Blossom Isle*, *Amethyst Crystal Isle*, *Aurora Frost Glacier Isle*, *Ancient Meta-Ruin Isle*, *Floating Sky-Crown Atoll*, *Twin-Spire Canyon Mesa*, *Giant Shroom Grotto Isle*, and *Golden Apple Orchard Isle*) × **5 distinct procedural island silhouettes** (*Volcanic Cone*, *Crescent Lagoon Atoll*, *Twin-Peak Saddle*, *Terraced Ziggurat Mesa*, and *Star Peninsula*) with randomized rotation, elongation, lobes, crater lagoons, and hovering crystal sky-crowns!
+  - **Interactive Magic Map (`M` Key + Live Arcane Mini-Map)**:
+    - **Live Arcane Mini-Map** always visible on the HUD showing Central Yggdrasil `(0, 0)` golden star, nearby randomized islands, Magic Sea Turtles, active Waypoint, and live directional unicorn chevron.
+    - **Full Interactive Magic World Atlas (`M`)**: Zero-copy Rust terrain rasterizer rendering Central Yggdrasil `(0, 0)`, every randomized Archipelago Island silhouette & archetype color, the Randomly Generated Continent, player-built structures, herd unicorns, active Rainbow Surges, and live 7m Mega-Tsunamis. Includes keyboard & mouse zoom/pan, **Sky-Beacon Waypoints (`Enter` / click)** spawning a towering 3D rainbow pillar in the world & locking the HUD Compass, and **Bifrost Horn-Warp (`Space` / double-click)** for instant travel to Yggdrasil Center or any island/continent!
   - **Randomly Generated Continent (`~380m × 300m` primary discovery continent + infinite far continents)**: Every seed places a sprawling multi-biome continent across the Rainbow Ocean with golden beaches, emerald wildlands, cocoa savannahs, sakura highlands, inland rivers/lakes, 40m crystal/snow mountain ranges, wild exotic unicorns, and live HUD compass tracking (`🧭 Compass`).
 - **Minecraft-Style Poop-to-Build Concrete, Meta-Alloy Metal & Rainbow-Puff Bricks**:
   - Eating **Cocoa Puffs** (`1` -> `F`) stocks **Cocoa Concrete (+5)** & **Meta-Alloy Metal (+3)**; eating **Rainbow Cereal** (`2` -> `F`) stocks **Rainbow-Puff Bricks (+5)** & **Metal (+2)**; digging Crystal Geodes yields **+4 Meta-Metal**.
@@ -44,14 +47,15 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 | `U` | **Water Spring** — summon pressurized flowing water that fills trenches & cascades off cliffs |
 | `Y` | **Raise Spire** — hoof stomp raising a sculpted crystal & root pillar |
 | `O` | **Diet Flora Bloom** — sprout Cocoa Puff shrubs, Rainbow Cereal basins, or glowing mushrooms |
-| `N` | **Randomize World** — generate a brand-new random seed across 7 archipelago themes |
+| `M` | **Magic Map** — open the Interactive Magic World Atlas (select realms, set Sky-Beacon `Enter`, Bifrost Warp `Space`, zoom/pan) |
+| `N` | **Randomize World** — generate a brand-new random seed (keeps Yggdrasil central at `(0,0)` & randomizes surrounding islands & Continent!) |
 | `F` / `Enter` | Eat nearby Cocoa Puffs, Rainbow Cereal, Moss, Golden Apples, or Kelp (restocks build materials!) |
 | `1` / `2` | Scatter **Cocoa Puffs** (`1`) or **Rainbow Cereal** (`2`) in front of your unicorn |
 | `3` / `4` | **Herd Call** (`3`) / **Horn Magic Burst** (`4`) |
 | `B` / `Tab` / `G` | **Breed Foal** (`B`) / **Switch Unicorn** (`Tab`) / **Diploid Genetics Inspector** (`G`) |
 | `Q` / `E` / `R` / `Z` / Drag | Smoothly orbit and tilt camera |
 | `Scroll` / `-` `=` | Smooth zoom from `2.8m` close-up to `78m` archipelago vista |
-| `T` / `C` / `P` / `H` / `M` | Lighting Preset (`T`) / Camera Preset (`C`) / Snap-Center (`P`) / Photo Mode (`H`) / Mute (`M`) |
+| `T` / `C` / `P` / `H` / `0` | Lighting Preset (`T`) / Camera Preset (`C`) / Snap-Center (`P`) / Photo Mode (`H`) / Mute Audio (`0`) |
 
 ## Build & Run Locally
 

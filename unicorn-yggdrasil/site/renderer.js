@@ -9,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=9';
+} from './shaders.js?v=11';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,

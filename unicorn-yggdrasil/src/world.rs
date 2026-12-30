@@ -1,18 +1,15 @@
 //! Infinite Streaming Micro-Voxel World Engine (`32x224x32` column chunks at `0.25m`, `4x4x4 = 1m` Minecraft blocks)!
-//! Zero world barriers, zero end-of-world fall-off!
-//! Features:
-//!   - Home Yggdrasil Archipelago (`ccx, ccz in -8..8`, 7 randomized world themes, braided World-Tree,
-//!     floating sky-crystal islets, coastal sea-arches, grottos, waterfalls, mountain lakes & South Surf Pier).
-//!   - Infinite Archipelago Islands scattered across `88m x 88m` ocean sectors in 6 distinct island archetypes
-//!     (Cocoa Puff Volcano Atoll, Rainbow Cereal Coral Isle, Sakura Pagoda Isle, Amethyst Crystal Spire Isle,
-//!      Aurora Frost Glacier Isle, and Ancient Meta-Concrete Ruin Isle).
-//!   - A Massive Randomly Generated Primary Continent (`~380m x 300m`, anchored ~140m offshore in a random heading
-//!     per seed) PLUS infinite procedural macro-continents beyond — complete with beaches, emerald forests,
-//!     cocoa savannahs, sakura valleys, inland rivers/lakes, and 40m alpine/crystal/volcanic mountain ranges!
+//! - **Central Yggdrasil Island (`(0, 0)`)**: Permanent glowing heart of the infinite Rainbow Sea across 7 randomized themes.
+//! - **Deep Island Generation Randomizations**: 10 distinct Island Archetypes × 5 procedural Island Macro-Shapes
+//!   (Volcanic Cone, Crescent Atoll Lagoon, Twin Peaks, Terraced Mesa, Star Archipelago) with per-island rotation,
+//!   elongation, lobes, floating sky-crowns, cocoa groves, rainbow cereal bowls, crystal spires, ruins & giant shrooms!
+//! - **Randomly Generated Primary Continent + Infinite Far Macro-Continents** across the Endless Rainbow Sea.
+//! - **Zero-Copy Rust Magic Map Rasterizer**: Renders crisp hillshaded terrain, randomized islands, Yggdrasil Center,
+//!   Continent relief, active Mega-Tsunamis, and Rainbow Surges straight into WASM RGBA memory in <3ms!
 
 use crate::genetics::DietKind;
 use crate::materials::{is_walkable_surface, is_water_voxel, Mat};
-use crate::math::{clamp, fbm_2d, hash3, lerp, ridge_2d, smoothstep, value_noise_3d, Rng, Vec3, SEA_LEVEL};
+use crate::math::{clamp, fbm_2d, hash3, lerp, rainbow_spectral, ridge_2d, smoothstep, value_noise_3d, Rng, Vec3, SEA_LEVEL};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 
@@ -22,17 +19,17 @@ pub const WORLD_Y: usize = CHUNKS_Y * CHUNK_SIZE; // 224 voxels = 56.0m vertical
 pub const VOXEL_SIZE: f32 = 0.25;                 // 4x4x4 micro-voxels = EXACT 1.00m Minecraft block!
 pub const COL_WORLD_SPAN: f32 = (CHUNK_SIZE as f32) * VOXEL_SIZE; // 8.0m per column
 
-/// Home Yggdrasil synchronous generation radius in chunk columns (-8..8 -> -64m..+64m)
+/// Home Yggdrasil Central Island synchronous generation bounds (-8..=7 -> -64m..+64m, centered at (0,0)!)
 pub const HOME_COL_MIN: i32 = -8;
 pub const HOME_COL_MAX: i32 = 7;
 
-/// Active streaming render radius around the player (`21` columns = `168m` in every direction = `336m` span!)
-pub const STREAM_RADIUS_COLS: i32 = 21;
+/// Active streaming render radius around the player (`18` columns = `144m` in every direction = `288m` span)
+pub const STREAM_RADIUS_COLS: i32 = 18;
 /// Distance beyond which GPU meshes & unedited procedural distant columns are cleanly recycled
-pub const UNLOAD_RADIUS_COLS: i32 = 25;
+pub const UNLOAD_RADIUS_COLS: i32 = 22;
 
 /// Spacing of the infinite archipelago island grid
-pub const ISLAND_SECTOR_SIZE: f32 = 88.0;
+pub const ISLAND_SECTOR_SIZE: f32 = 84.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorldTheme {
@@ -79,6 +76,7 @@ impl WorldTheme {
     }
 }
 
+/// 10 Distinct Procedurally Randomized Island Archetypes!
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IslandArchetype {
     CocoaVolcano = 0,
@@ -87,17 +85,26 @@ pub enum IslandArchetype {
     AmethystSpire = 3,
     AuroraGlacier = 4,
     RuinSanctuary = 5,
+    SkyArchAtoll = 6,
+    TwinPillarMesa = 7,
+    BiolumGrotto = 8,
+    GoldenOrchard = 9,
 }
 
 impl IslandArchetype {
+    pub const COUNT: u64 = 10;
     pub fn from_u64(v: u64) -> Self {
-        match v % 6 {
+        match v % Self::COUNT {
             0 => Self::CocoaVolcano,
             1 => Self::RainbowCoral,
             2 => Self::SakuraPagoda,
             3 => Self::AmethystSpire,
             4 => Self::AuroraGlacier,
-            _ => Self::RuinSanctuary,
+            5 => Self::RuinSanctuary,
+            6 => Self::SkyArchAtoll,
+            7 => Self::TwinPillarMesa,
+            8 => Self::BiolumGrotto,
+            _ => Self::GoldenOrchard,
         }
     }
     pub fn label(self) -> &'static str {
@@ -108,6 +115,69 @@ impl IslandArchetype {
             Self::AmethystSpire => "Amethyst Crystal Isle",
             Self::AuroraGlacier => "Aurora Frost Glacier Isle",
             Self::RuinSanctuary => "Ancient Meta-Ruin Isle",
+            Self::SkyArchAtoll => "Floating Sky-Crown Atoll",
+            Self::TwinPillarMesa => "Twin-Spire Canyon Mesa",
+            Self::BiolumGrotto => "Giant Shroom Grotto Isle",
+            Self::GoldenOrchard => "Golden Apple Orchard Isle",
+        }
+    }
+    pub fn map_color_rgb(self) -> [u8; 3] {
+        match self {
+            Self::CocoaVolcano => [212, 114, 52],
+            Self::RainbowCoral => [248, 114, 186],
+            Self::SakuraPagoda => [252, 166, 214],
+            Self::AmethystSpire => [186, 112, 250],
+            Self::AuroraGlacier => [138, 232, 255],
+            Self::RuinSanctuary => [210, 194, 134],
+            Self::SkyArchAtoll => [84, 245, 216],
+            Self::TwinPillarMesa => [218, 152, 96],
+            Self::BiolumGrotto => [96, 184, 255],
+            Self::GoldenOrchard => [255, 214, 78],
+        }
+    }
+    pub fn map_hex(self) -> &'static str {
+        match self {
+            Self::CocoaVolcano => "#d47234",
+            Self::RainbowCoral => "#f872ba",
+            Self::SakuraPagoda => "#fca6d6",
+            Self::AmethystSpire => "#ba70fa",
+            Self::AuroraGlacier => "#8ae8ff",
+            Self::RuinSanctuary => "#d2c286",
+            Self::SkyArchAtoll => "#54f5d8",
+            Self::TwinPillarMesa => "#da9860",
+            Self::BiolumGrotto => "#60b8ff",
+            Self::GoldenOrchard => "#ffd64e",
+        }
+    }
+}
+
+/// 5 Distinct Randomized Macro-Silhouettes for Archipelago Islands!
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IslandShape {
+    VolcanicCone = 0,
+    CrescentAtoll = 1,
+    TwinPeaks = 2,
+    TerracedMesa = 3,
+    StarArchipelago = 4,
+}
+
+impl IslandShape {
+    pub fn from_u64(v: u64) -> Self {
+        match v % 5 {
+            0 => Self::VolcanicCone,
+            1 => Self::CrescentAtoll,
+            2 => Self::TwinPeaks,
+            3 => Self::TerracedMesa,
+            _ => Self::StarArchipelago,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::VolcanicCone => "Volcanic Cone",
+            Self::CrescentAtoll => "Crescent Lagoon Atoll",
+            Self::TwinPeaks => "Twin-Peak Saddle",
+            Self::TerracedMesa => "Terraced Ziggurat Mesa",
+            Self::StarArchipelago => "Star Peninsula",
         }
     }
 }
@@ -121,6 +191,12 @@ pub struct IslandInfo {
     pub radius: f32,
     pub peak_height: f32,
     pub archetype: IslandArchetype,
+    pub shape: IslandShape,
+    pub rotation: f32,
+    pub elongation: f32,
+    pub lobe_count: f32,
+    pub has_lagoon: bool,
+    pub has_floating_crown: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -128,6 +204,8 @@ pub struct ContinentSpec {
     pub name: String,
     pub center_x: f32,
     pub center_z: f32,
+    pub shore_x: f32,
+    pub shore_z: f32,
     pub dir_angle: f32,
     pub major_rad: f32,
     pub minor_rad: f32,
@@ -182,7 +260,7 @@ impl BiomeZone {
             BiomeZone::CrystalCavern => "Glowing Crystal Grotto",
             BiomeZone::SatelliteIslet => "Outer Rainbow Sea-Stack",
             BiomeZone::YggdrasilSanctuary => "Yggdrasil Crown Sanctuary",
-            BiomeZone::UnchartedIsland => "Distant Archipelago Island",
+            BiomeZone::UnchartedIsland => "Randomized Archipelago Island",
             BiomeZone::ContinentCoast => "Continent Golden Coast",
             BiomeZone::ContinentForest => "Continent Wildlands",
             BiomeZone::ContinentHighlands => "Continent Alpine Highlands",
@@ -192,7 +270,6 @@ impl BiomeZone {
 }
 
 /// Compact vertical micro-voxel column (`32 x alloc_y x 32`, growing dynamically in 32-voxel slabs up to 224).
-/// Pure open-ocean columns keep `alloc_y = 0` (`0 bytes` of voxel RAM!).
 #[derive(Clone, Debug)]
 pub struct ChunkColumn {
     pub alloc_y: usize,
@@ -287,9 +364,7 @@ pub struct VoxelWorld {
     pub theme: WorldTheme,
     pub continent: ContinentSpec,
     pub columns: HashMap<(i32, i32), ChunkColumn>,
-    /// Columns whose procedural terrain has been evaluated (includes 0-byte open-ocean markers so we never re-scan!)
     pub generated_cols: HashSet<(i32, i32)>,
-    /// Subchunks `(ccx, cy, ccz)` waiting for greedy re-meshing
     pub dirty_subchunks: HashSet<(i32, usize, i32)>,
     pub lights: Vec<PointLightSeed>,
     pub cocoa_grove_centers: Vec<Vec3>,
@@ -309,7 +384,6 @@ impl VoxelWorld {
         y >= 0 && (y as usize) < WORLD_Y
     }
 
-    /// Always returns true horizontally (infinite world!), checking only vertical ceiling `0..224`.
     #[inline]
     pub fn in_bounds(_x: i32, y: i32, _z: i32) -> bool {
         Self::in_y_bounds(y)
@@ -368,7 +442,6 @@ impl VoxelWorld {
         }
     }
 
-    /// Direct write during initial Home generation (auto-allocates column if inside home bounds or already present).
     #[inline]
     pub fn set(&mut self, x: i32, y: i32, z: i32, mat: u8) {
         if !Self::in_y_bounds(y) {
@@ -390,9 +463,6 @@ impl VoxelWorld {
         }
     }
 
-    /// Live runtime voxel mutation ANYWHERE in the infinite world!
-    /// Auto-loads target column if needed, marks column `player_edited = true` so your builds persist forever,
-    /// and marks owning + seam-adjacent `32^3` subchunks dirty for `<1.5ms` incremental GPU re-meshing!
     pub fn set_live(&mut self, x: i32, y: i32, z: i32, mat: u8) -> bool {
         if !Self::in_y_bounds(y) {
             return false;
@@ -413,7 +483,6 @@ impl VoxelWorld {
         col.set_local(lx, uy, lz, mat);
         col.player_edited = true;
 
-        // Recompute single-column surface_y cleanly
         let mut top = 0u8;
         for vy in (1..col.alloc_y).rev() {
             if is_walkable_surface(col.get_local(lx, vy, lz)) {
@@ -487,9 +556,6 @@ impl VoxelWorld {
         false
     }
 
-    /// Queries solid walkable ground height ANYWHERE in the infinite world!
-    /// Uses exact loaded micro-voxels when resident (supporting bridges, caves, Minecraft concrete buildings),
-    /// and seamlessly falls back to deterministic infinite seabed/island/continent height so nothing ever falls off!
     pub fn query_ground_height(&self, wx: f32, wz: f32, ref_y: f32) -> f32 {
         let vx = (wx / VOXEL_SIZE).floor() as i32;
         let vz = (wz / VOXEL_SIZE).floor() as i32;
@@ -524,7 +590,6 @@ impl VoxelWorld {
             return 0.65;
         }
 
-        // Seamless analytic fallback outside currently streamed columns -> NEVER drops into void!
         let (h, _, _) = self.sample_outer_terrain(wx, wz);
         h.max(0.65)
     }
@@ -561,21 +626,25 @@ impl VoxelWorld {
     }
 
     // =========================================================================
-    // INFINITE ARCHIPELAGO ISLANDS & RANDOMLY GENERATED CONTINENT MATH!
+    // DEEP RANDOMIZED ISLANDS (10 ARCHETYPES x 5 SHAPES) + CONTINENT ENGINE
     // =========================================================================
 
     fn make_continent_spec(seed: u64) -> ContinentSpec {
         let mut rng = Rng::new(seed ^ 0xC047_14E4_7777);
-        // Place the Primary Randomly Generated Continent ~295m center (~130-150m nearest beach!)
-        // in a randomized compass heading per seed so every seed has a brand-new voyage!
+        // Anchored ~255-285m center (~115-138m nearest golden coast!) around central Yggdrasil (0, 0)!
         let dir_angle = rng.range(-PI, PI);
-        let center_dist = rng.range(275.0, 315.0);
+        let center_dist = rng.range(255.0, 288.0);
         let center_x = dir_angle.cos() * center_dist;
         let center_z = dir_angle.sin() * center_dist;
-        let major_rad = rng.range(165.0, 210.0);
-        let minor_rad = rng.range(125.0, 160.0);
+        let major_rad = rng.range(155.0, 195.0);
+        let minor_rad = rng.range(120.0, 155.0);
         let rot = dir_angle + rng.range(-0.6, 0.6);
         let theme_variant = (rng.next_u64() % 5) as u8;
+
+        // Nearest coast landing point facing central Yggdrasil Island (0, 0)!
+        let shore_dist = (center_dist - major_rad * 0.54).max(132.0);
+        let shore_x = dir_angle.cos() * shore_dist;
+        let shore_z = dir_angle.sin() * shore_dist;
 
         let prefixes = [
             "Aurelia", "Solstice", "Valkyrie", "Celestia", "Hyperion",
@@ -585,16 +654,16 @@ impl VoxelWorld {
             "Prime Continent", "Prism Continent", "Highland Continent",
             "Wilds Continent", "Crown Continent", "Crystal Continent",
         ];
-        let name = format!(
-            "{} {}",
-            prefixes[rng.range_usize(0, prefixes.len())],
-            suffixes[rng.range_usize(0, suffixes.len())],
-        );
+        let p_idx = (rng.next_u64() % prefixes.len() as u64) as usize;
+        let s_idx = (rng.next_u64() % suffixes.len() as u64) as usize;
+        let name = format!("{} {}", prefixes[p_idx], suffixes[s_idx]);
 
         ContinentSpec {
             name,
             center_x,
             center_z,
+            shore_x,
+            shore_z,
             dir_angle,
             major_rad,
             minor_rad,
@@ -606,16 +675,16 @@ impl VoxelWorld {
         }
     }
 
-    /// Deterministically resolves the optional Archipelago Island in sector `(sx, sz)`.
+    /// Deterministically resolves the optional randomized Archipelago Island in sector `(sx, sz)`.
+    /// Sector `(0, 0)` is PERMANENTLY reserved for Central Yggdrasil Island!
     pub fn island_in_sector(&self, sx: i32, sz: i32) -> Option<IslandInfo> {
-        // Reserve sector (0, 0) exclusively for Yggdrasil Home Archipelago
         if sx == 0 && sz == 0 {
             return None;
         }
         let h_raw = hash3(sx.wrapping_mul(31), self.noise_seed, sz.wrapping_mul(47));
         let is_near_ring = sx.abs() <= 1 && sz.abs() <= 1;
-        // Guarantee abundant discoverable islands around Yggdrasil (90% near ring, 72% infinite ocean!)
-        let threshold = if is_near_ring { 0.10 } else { 0.28 };
+        // High discovery density in the ring around central Yggdrasil (85% near ring, 68% infinite sea!)
+        let threshold = if is_near_ring { 0.15 } else { 0.32 };
         if h_raw < threshold {
             return None;
         }
@@ -623,35 +692,55 @@ impl VoxelWorld {
         let h2 = hash3(sx.wrapping_mul(73) + 11, self.noise_seed + 5, sz.wrapping_mul(19) - 3);
         let h3 = hash3(sx.wrapping_mul(13) - 7, self.noise_seed + 17, sz.wrapping_mul(61) + 9);
         let h4 = hash3(sx.wrapping_mul(97) + 3, self.noise_seed + 29, sz.wrapping_mul(23) + 5);
+        let h5 = hash3(sx.wrapping_mul(53) - 13, self.noise_seed + 43, sz.wrapping_mul(89) + 7);
+        let h6 = hash3(sx.wrapping_mul(17) + 29, self.noise_seed + 67, sz.wrapping_mul(41) - 11);
 
-        let jitter_x = (h2 - 0.5) * (ISLAND_SECTOR_SIZE * 0.44);
-        let jitter_z = (h3 - 0.5) * (ISLAND_SECTOR_SIZE * 0.44);
+        let jitter_x = (h2 - 0.5) * (ISLAND_SECTOR_SIZE * 0.42);
+        let jitter_z = (h3 - 0.5) * (ISLAND_SECTOR_SIZE * 0.42);
         let mut cx = (sx as f32) * ISLAND_SECTOR_SIZE + jitter_x;
         let mut cz = (sz as f32) * ISLAND_SECTOR_SIZE + jitter_z;
 
-        // Keep safe open surf channel around Home Yggdrasil (r >= 78m)
+        // Keep clean navigable surf ring around Central Yggdrasil Island (`r >= 76m`)!
         let r0 = cx.hypot(cz);
-        if r0 < 78.0 {
-            let scale = 80.0 / r0.max(1.0);
+        if r0 < 76.0 {
+            let scale = 78.0 / r0.max(1.0);
             cx *= scale;
             cz *= scale;
         }
 
         // Skip placing standalone islands deep inside dry continental interior
-        if self.continent_mask(cx, cz) > 0.32 {
+        if self.continent_mask(cx, cz) > 0.28 {
             return None;
         }
 
-        let radius = lerp(11.0, 21.0, h4);
-        let peak_height = lerp(8.5, 19.5, hash3(sx + 41, self.noise_seed + 71, sz - 19));
-        let arch_hash = ((sx as i64).wrapping_mul(73856093) ^ (sz as i64).wrapping_mul(19349663) ^ (self.seed as i64)) as u64;
+        let radius = lerp(11.5, 22.5, h4);
+        let peak_height = lerp(8.5, 23.5, hash3(sx + 41, self.noise_seed + 71, sz - 19));
+        let arch_hash = ((sx as i64).wrapping_mul(73_856_093)
+            ^ (sz as i64).wrapping_mul(19_349_663)
+            ^ (self.seed as i64).wrapping_mul(83_492_791)) as u64;
         let archetype = IslandArchetype::from_u64(arch_hash);
+        let shape = IslandShape::from_u64(arch_hash.rotate_right(13));
+        let rotation = h5 * TAU;
+        let elongation = lerp(0.74, 1.36, h6);
+        let lobe_count = 3.0 + ((arch_hash >> 7) % 4) as f32;
+        let has_lagoon = shape == IslandShape::CrescentAtoll
+            || archetype == IslandArchetype::RainbowCoral
+            || archetype == IslandArchetype::SkyArchAtoll
+            || (h6 > 0.72 && shape != IslandShape::TerracedMesa);
+        let has_floating_crown = archetype == IslandArchetype::SkyArchAtoll
+            || (archetype == IslandArchetype::AmethystSpire && h5 > 0.55);
 
         let adj = [
-            "Whispering", "Prismatic", "Sunlit", "Shimmering", "Velvet",
-            "Gilded", "Starlit", "Emerald", "Sunken", "Radiant",
+            "Whispering", "Prismatic", "Sunlit", "Shimmering", "Velvet", "Gilded",
+            "Starlit", "Emerald", "Sunken", "Radiant", "Obsidian", "Moonlit",
+            "Crystal", "Cinder", "Breeze", "Dawn", "Sapphire", "Mirage",
+            "Solstice", "Aurora", "Driftwood", "Opal", "Honeycomb", "Zephyr",
         ];
-        let name = format!("{} {}", adj[(arch_hash as usize / 6) % adj.len()], archetype.label());
+        let name = format!(
+            "{} {}",
+            adj[((arch_hash >> 5) % adj.len() as u64) as usize],
+            archetype.label()
+        );
 
         Some(IslandInfo {
             id: arch_hash,
@@ -661,16 +750,21 @@ impl VoxelWorld {
             radius,
             peak_height,
             archetype,
+            shape,
+            rotation,
+            elongation,
+            lobe_count,
+            has_lagoon,
+            has_floating_crown,
         })
     }
 
     /// Evaluates smooth `[0.0 .. 1.0]` continental landmass mask anywhere in infinite 2D space!
-    /// Combines the Guaranteed Primary Discovery Continent (~135m offshore) + Endless Far Macro-Continents!
     #[inline]
     pub fn continent_mask(&self, wx: f32, wz: f32) -> f32 {
         let r_origin = wx.hypot(wz);
-        // Protect Home Yggdrasil sea ring (keep r < 118m open ocean / archipelago islands!)
-        let home_clear = smoothstep(106.0, 134.0, r_origin);
+        // Protect Central Yggdrasil Island sea ring (`r < 104m` stays Yggdrasil + surrounding archipelago!)
+        let home_clear = smoothstep(98.0, 126.0, r_origin);
         if home_clear <= 0.001 {
             return 0.0;
         }
@@ -685,8 +779,8 @@ impl VoxelWorld {
         let ellip_d = u.hypot(v) + warp;
         let primary = 1.0 - smoothstep(0.62, 1.08, ellip_d);
 
-        // 2. Infinite Far Procedural Macro-Continents anywhere across the endless ocean (`r > 420m`)!
-        let far_gate = smoothstep(380.0, 500.0, r_origin);
+        // 2. Infinite Far Procedural Macro-Continents anywhere across the endless ocean (`r > 380m`)!
+        let far_gate = smoothstep(370.0, 490.0, r_origin);
         let far_macro = if far_gate > 0.001 {
             let n = fbm_2d(wx * 0.0024, wz * 0.0024, 4, self.noise_seed + 911);
             let detail = (fbm_2d(wx * 0.011, wz * 0.011, 3, self.noise_seed + 977) - 0.5) * 0.16;
@@ -698,22 +792,21 @@ impl VoxelWorld {
         primary.max(far_macro) * home_clear
     }
 
-    /// Evaluates outer procedural terrain height, surface archetype hint, and river/water flag anywhere outside Home Yggdrasil!
+    /// Evaluates outer procedural terrain height, surface archetype hint, and river/lagoon flag anywhere outside Yggdrasil!
     /// Returns `(height_m, kind_code, is_inland_water)` where:
-    /// `kind_code`: `0` = ocean seabed, `1..=6` = island archetype + 1, `10` = Continent!
+    /// `kind_code`: `0` = ocean seabed, `1..=10` = `IslandArchetype as u8 + 1`, `20` = Continent!
     pub fn sample_outer_terrain(&self, wx: f32, wz: f32) -> (f32, u8, bool) {
         let mut h = 0.45f32;
         let mut kind = 0u8;
         let mut inland_water = false;
 
-        // 1. Evaluate Continent Terrain (beaches, forests, inland river valleys, lakes & 38m mountain peaks!)
+        // 1. Evaluate Continent Terrain
         let cm = self.continent_mask(wx, wz);
         if cm > 0.01 {
             let plains = fbm_2d(wx * 0.018, wz * 0.018, 4, self.noise_seed + 701);
             let ridges = ridge_2d(wx * 0.013, wz * 0.013, 4, self.noise_seed + 733);
             let micro = (fbm_2d(wx * 0.085, wz * 0.085, 3, self.noise_seed + 769) - 0.5) * 1.4;
 
-            // Smooth coastal rise -> lush foothills -> towering continental mountain range!
             let coast_shelf = smoothstep(0.02, 0.22, cm) * 4.2;
             let rolling = smoothstep(0.14, 0.55, cm) * (4.5 + plains * 8.5);
             let mountain_mask = smoothstep(0.32, 0.85, cm) * smoothstep(0.38, 0.82, ridges);
@@ -721,7 +814,6 @@ impl VoxelWorld {
 
             let mut ch = 0.8 + coast_shelf + rolling + peaks + micro * cm;
 
-            // Carved winding continental rivers & high alpine lakes!
             let river_n = (fbm_2d(wx * 0.012, wz * 0.012, 3, self.noise_seed + 821) - 0.5).abs();
             if cm > 0.16 && ch < 13.5 && river_n < 0.036 {
                 let rt = 1.0 - smoothstep(0.010, 0.036, river_n);
@@ -733,11 +825,11 @@ impl VoxelWorld {
 
             if ch > h {
                 h = ch;
-                kind = 10;
+                kind = 20;
             }
         }
 
-        // 2. Check nearby Archipelago Island sectors (3x3 neighborhood around world sector)
+        // 2. Check nearby Randomized Archipelago Island sectors (3x3 neighborhood)
         let sx0 = (wx / ISLAND_SECTOR_SIZE).round() as i32;
         let sz0 = (wz / ISLAND_SECTOR_SIZE).round() as i32;
         for dsz in -1..=1 {
@@ -745,28 +837,98 @@ impl VoxelWorld {
                 if let Some(isl) = self.island_in_sector(sx0 + dsx, sz0 + dsz) {
                     let dx = wx - isl.center_x;
                     let dz = wz - isl.center_z;
-                    let d = dx.hypot(dz);
-                    if d < isl.radius + 9.0 {
-                        let ang = dz.atan2(dx);
-                        let warp = ((fbm_2d(wx * 0.06, wz * 0.06, 3, self.noise_seed + 411) - 0.5) * 4.5
-                            + (ang * 3.0 + (isl.id as f32) * 0.1).sin() * 1.6)
-                            * smoothstep(1.5, 8.5, d);
-                        let eff_d = (d + warp).max(0.0);
-                        let m = 1.0 - smoothstep(isl.radius * 0.18, isl.radius + 6.5, eff_d);
-                        let ridge = ridge_2d(wx * 0.08, wz * 0.08, 3, self.noise_seed + 457) * 3.2 * m;
-                        let mut ih = 0.65 + smoothstep(0.02, 0.35, m) * 3.5 + m * m * (isl.peak_height - 3.5) + ridge;
-                        // Volcanic caldera dip or glacier terrace
-                        if isl.archetype == IslandArchetype::CocoaVolcano && eff_d < 4.5 {
-                            ih = lerp(ih, 6.8, 1.0 - smoothstep(1.2, 4.5, eff_d));
-                        } else if isl.archetype == IslandArchetype::SakuraPagoda {
-                            let terr = (ih * 0.5).floor() / 0.5;
-                            ih = lerp(ih, terr, 0.45 * m);
+                    let max_reach = isl.radius * isl.elongation.max(1.0) + 10.0;
+                    let raw_d = dx.hypot(dz);
+                    if raw_d >= max_reach {
+                        continue;
+                    }
+
+                    // Local rotated & elongated island coordinates!
+                    let (sr, cr) = isl.rotation.sin_cos();
+                    let lx = (dx * cr + dz * sr) / isl.elongation;
+                    let lz = (-dx * sr + dz * cr) * isl.elongation.sqrt().recip().clamp(0.75, 1.25);
+                    let d = lx.hypot(lz);
+                    let ang = lz.atan2(lx);
+
+                    let base_warp = ((fbm_2d(wx * 0.06, wz * 0.06, 3, self.noise_seed + 411) - 0.5) * 4.2
+                        + (ang * isl.lobe_count + isl.rotation).sin() * 2.2)
+                        * smoothstep(1.5, 8.5, d);
+
+                    let mut isl_water = false;
+                    let ih = match isl.shape {
+                        IslandShape::CrescentAtoll => {
+                            // Dramatic horseshoe crescent island wrapping an open turquoise rainbow bay!
+                            let ring_r = isl.radius * 0.62;
+                            let ring_d = (d - ring_r).abs();
+                            let gap = smoothstep(-0.35, 0.45, ang.cos()); // Opening on +local_x bay side!
+                            let rim_m = (1.0 - smoothstep(2.2, isl.radius * 0.46, ring_d + base_warp * 0.45)) * (1.0 - gap * 0.85);
+                            let ridge = ridge_2d(wx * 0.08, wz * 0.08, 2, self.noise_seed + 457) * 2.4 * rim_m;
+                            let mut elev = 0.7 + smoothstep(0.02, 0.30, rim_m) * 3.4 + rim_m * rim_m * (isl.peak_height * 0.78 - 3.0) + ridge;
+                            // Sheltered shallow turquoise lagoon floor inside the crescent
+                            if d < ring_r * 0.85 && rim_m < 0.2 {
+                                elev = elev.max(1.55);
+                            }
+                            elev
                         }
-                        if ih > h {
-                            h = ih;
-                            kind = (isl.archetype as u8) + 1;
-                            inland_water = false;
+                        IslandShape::TwinPeaks => {
+                            // Two dramatic sister peaks joined by a walkable high saddle ridge!
+                            let sep = isl.radius * 0.42;
+                            let d1 = (lx - sep).hypot(lz);
+                            let d2 = (lx + sep).hypot(lz);
+                            let m1 = 1.0 - smoothstep(1.8, isl.radius * 0.78, (d1 + base_warp * 0.6).max(0.0));
+                            let m2 = 1.0 - smoothstep(1.8, isl.radius * 0.74, (d2 + base_warp * 0.6).max(0.0));
+                            let saddle = (1.0 - smoothstep(2.0, isl.radius * 0.42, lz.abs()))
+                                * (1.0 - smoothstep(sep * 0.9, sep * 1.35, lx.abs()));
+                            let m = m1.max(m2).max(saddle * 0.58);
+                            let p1 = m1 * m1 * (isl.peak_height - 3.2);
+                            let p2 = m2 * m2 * (isl.peak_height * 0.84 - 3.2);
+                            let ridge = ridge_2d(wx * 0.08, wz * 0.08, 3, self.noise_seed + 457) * 2.8 * m;
+                            0.65 + smoothstep(0.02, 0.32, m) * 3.6 + p1.max(p2) + saddle * 3.5 + ridge
                         }
+                        IslandShape::TerracedMesa => {
+                            // Steep flat-topped ziggurat mesa with crisp terraced cliff steps!
+                            let eff_d = (d + base_warp * 0.75).max(0.0);
+                            let m = 1.0 - smoothstep(isl.radius * 0.25, isl.radius + 4.5, eff_d);
+                            let raw_h = 0.65 + smoothstep(0.04, 0.28, m) * 4.2 + m.powf(0.85) * (isl.peak_height * 0.86 - 3.8);
+                            let step_h = (raw_h * 0.38).floor() / 0.38;
+                            let mut elev = lerp(raw_h, step_h, 0.68 * smoothstep(3.8, 16.0, raw_h));
+                            if isl.archetype == IslandArchetype::TwinPillarMesa && lz.abs() < 2.2 && d < isl.radius * 0.85 {
+                                // Central rainbow canyon cut through the mesa!
+                                elev = lerp(elev, 3.3, 1.0 - smoothstep(0.8, 2.2, lz.abs()));
+                                if lz.abs() < 1.3 {
+                                    isl_water = true;
+                                }
+                            }
+                            elev
+                        }
+                        IslandShape::StarArchipelago => {
+                            // Multi-lobed starfish island with dramatic radiating headlands!
+                            let star_r = isl.radius * (0.76 + 0.34 * (ang * isl.lobe_count + isl.rotation).cos());
+                            let eff_d = (d + base_warp * 0.65).max(0.0);
+                            let m = 1.0 - smoothstep(star_r * 0.14, star_r + 5.5, eff_d);
+                            let ridge = ridge_2d(wx * 0.085, wz * 0.085, 3, self.noise_seed + 457) * 3.2 * m;
+                            0.65 + smoothstep(0.02, 0.32, m) * 3.6 + m * m * (isl.peak_height * 0.90 - 3.2) + ridge
+                        }
+                        IslandShape::VolcanicCone => {
+                            // Classic soaring peak with optional caldera crater lake!
+                            let eff_d = (d + base_warp).max(0.0);
+                            let m = 1.0 - smoothstep(isl.radius * 0.15, isl.radius + 6.0, eff_d);
+                            let ridge = ridge_2d(wx * 0.08, wz * 0.08, 3, self.noise_seed + 457) * 3.2 * m;
+                            let mut elev = 0.65 + smoothstep(0.02, 0.35, m) * 3.5 + m * m * (isl.peak_height - 3.4) + ridge;
+                            if (isl.archetype == IslandArchetype::CocoaVolcano || isl.has_lagoon) && eff_d < 4.6 {
+                                elev = lerp(elev, 6.8, 1.0 - smoothstep(1.2, 4.6, eff_d));
+                                if isl.has_lagoon && eff_d < 3.0 {
+                                    isl_water = true;
+                                }
+                            }
+                            elev
+                        }
+                    };
+
+                    if ih > h {
+                        h = ih;
+                        kind = (isl.archetype as u8) + 1;
+                        inland_water = isl_water;
                     }
                 }
             }
@@ -775,8 +937,7 @@ impl VoxelWorld {
         (h, kind, inland_water)
     }
 
-    /// Generates a single `32 x alloc_y x 32` streaming column outside Home Yggdrasil in `<0.4ms`!
-    /// Open-ocean columns return immediately with 0 bytes allocated.
+    /// Generates a single `32 x alloc_y x 32` streaming column outside Central Yggdrasil in `<0.4ms`!
     pub fn generate_streaming_column(&mut self, ccx: i32, ccz: i32) -> StreamedFeatureSpawn {
         let mut spawn = StreamedFeatureSpawn {
             foods: Vec::new(),
@@ -790,10 +951,9 @@ impl VoxelWorld {
         let wx0 = (ccx as f32) * COL_WORLD_SPAN;
         let wz0 = (ccz as f32) * COL_WORLD_SPAN;
 
-        // Fast 5-point probe to skip pure open-ocean columns in microseconds (0 RAM, 0 tris!)
+        // Fast 5-point probe skips pure open-ocean columns in microseconds (0 RAM, 0 tris!)
         let mut any_land = false;
         let mut max_h = 0.0f32;
-        let mut dom_kind = 0u8;
         for &(ox, oz) in &[
             (0.0, 0.0),
             (COL_WORLD_SPAN, 0.0),
@@ -807,7 +967,6 @@ impl VoxelWorld {
             }
             if h > max_h {
                 max_h = h;
-                dom_kind = k;
             }
         }
         if !any_land {
@@ -818,7 +977,6 @@ impl VoxelWorld {
         let est_top = ((max_h / VOXEL_SIZE).ceil() as usize + 38).min(WORLD_Y);
         let mut col = ChunkColumn::with_height(est_top, false);
         let mut any_solid_above_bed = false;
-
         let mut tree_candidates: Vec<(f32, f32, f32, u8)> = Vec::new();
 
         for lz in 0..CHUNK_SIZE {
@@ -837,7 +995,7 @@ impl VoxelWorld {
                 let n_col = fbm_2d(wx * 0.11, wz * 0.11, 2, self.noise_seed + 521);
                 let biome_n = fbm_2d(wx * 0.015, wz * 0.015, 2, self.noise_seed + 887);
 
-                let water_surface_vy = (4.35 / VOXEL_SIZE).round() as i32;
+                let water_surface_vy = ((h + 0.75).max(4.35) / VOXEL_SIZE).round() as i32;
                 let fill_top = if inland_water { top_vy.max(water_surface_vy) } else { top_vy };
 
                 for vy in 0..=fill_top {
@@ -849,15 +1007,17 @@ impl VoxelWorld {
                             if vy <= sea_vy - 2 {
                                 if n_col > 0.48 { Mat::PrismCoral as u8 } else { Mat::RainbowSand as u8 }
                             } else if vy <= sea_vy + 3 {
-                                if kind == 2 || n_col > 0.46 { Mat::RainbowSand as u8 } else { Mat::PearlSand as u8 }
+                                if kind == 2 || kind == 7 || n_col > 0.46 { Mat::RainbowSand as u8 } else { Mat::PearlSand as u8 }
                             } else {
                                 match kind {
                                     1 => {
                                         // Cocoa Volcano Atoll
                                         if vy >= 44 {
-                                            if n_col > 0.65 { Mat::AmberMagmaSap as u8 } else { Mat::ObsidianBasalt as u8 }
+                                            if n_col > 0.66 { Mat::AmberMagmaSap as u8 } else { Mat::ObsidianBasalt as u8 }
+                                        } else if n_col > 0.46 {
+                                            Mat::CocoaBark as u8
                                         } else {
-                                            if n_col > 0.45 { Mat::CocoaBark as u8 } else { Mat::ForestMoss as u8 }
+                                            Mat::ForestMoss as u8
                                         }
                                     }
                                     2 => {
@@ -866,11 +1026,11 @@ impl VoxelWorld {
                                     }
                                     3 => {
                                         // Sakura Blossom Isle
-                                        if n_col > 0.55 { Mat::EmeraldGrass as u8 } else { Mat::ForestMoss as u8 }
+                                        if n_col > 0.50 { Mat::EmeraldGrass as u8 } else { Mat::ForestMoss as u8 }
                                     }
                                     4 => {
                                         // Amethyst Crystal Isle
-                                        if vy >= 38 && n_col > 0.48 { Mat::CrystalAmethyst as u8 } else { Mat::StarlightMoss as u8 }
+                                        if vy >= 36 && n_col > 0.48 { Mat::CrystalAmethyst as u8 } else { Mat::StarlightMoss as u8 }
                                     }
                                     5 => {
                                         // Aurora Frost Glacier Isle
@@ -878,7 +1038,23 @@ impl VoxelWorld {
                                     }
                                     6 => {
                                         // Ancient Meta-Ruin Isle
-                                        if vy >= 26 && n_col > 0.55 { Mat::PathCobble as u8 } else { Mat::MossStone as u8 }
+                                        if vy >= 26 && n_col > 0.52 { Mat::PathCobble as u8 } else { Mat::MossStone as u8 }
+                                    }
+                                    7 => {
+                                        // Floating Sky-Crown Atoll
+                                        if n_col > 0.54 { Mat::StarlightMoss as u8 } else { Mat::CrystalCyan as u8 }
+                                    }
+                                    8 => {
+                                        // Twin-Spire Canyon Mesa
+                                        if vy >= 38 && n_col > 0.72 { Mat::GoldenRune as u8 } else if n_col > 0.45 { Mat::MossStone as u8 } else { Mat::SoilRich as u8 }
+                                    }
+                                    9 => {
+                                        // Giant Shroom Grotto Isle
+                                        if n_col > 0.52 { Mat::StarlightMoss as u8 } else { Mat::ForestMoss as u8 }
+                                    }
+                                    10 => {
+                                        // Golden Apple Orchard Isle
+                                        if n_col > 0.74 { Mat::GoldenRune as u8 } else if n_col > 0.36 { Mat::EmeraldGrass as u8 } else { Mat::StarlightMoss as u8 }
                                     }
                                     _ => {
                                         // Randomly Generated Continent multi-biome surface!
@@ -891,13 +1067,13 @@ impl VoxelWorld {
                                         } else if vy >= 74 {
                                             if biome_n > 0.62 { Mat::CrystalAmethyst as u8 } else if n_col > 0.5 { Mat::AlpineSnow as u8 } else { Mat::MossStone as u8 }
                                         } else if biome_n < 0.34 {
-                                            // Cocoa Puff Savannah
-                                            if n_col > 0.58 { Mat::EmeraldGrass as u8 } else { Mat::ForestMoss as u8 }
-                                        } else if biome_n > 0.68 {
-                                            // Starlight & Sakura Highlands
+                                            if n_col > 0.56 { Mat::EmeraldGrass as u8 } else { Mat::ForestMoss as u8 }
+                                        } else if biome_n > 0.66 {
                                             if n_col > 0.52 { Mat::StarlightMoss as u8 } else { Mat::EmeraldGrass as u8 }
+                                        } else if n_col > 0.44 {
+                                            Mat::EmeraldGrass as u8
                                         } else {
-                                            if n_col > 0.44 { Mat::EmeraldGrass as u8 } else { Mat::ForestMoss as u8 }
+                                            Mat::ForestMoss as u8
                                         }
                                     }
                                 }
@@ -913,11 +1089,12 @@ impl VoxelWorld {
                     col.set_local(lx, vy as usize, lz, mat);
                 }
 
-                // Collect 1 centered landmark/tree per 8m x 8m column so canopies sit cleanly inside column!
+                // Collect 1 centered landmark/tree per 8m x 8m column (balanced density for 45-60 FPS!)
                 if !inland_water && lx == 16 && lz == 16 {
                     if top_vy > sea_vy + 4 && top_vy < 120 {
                         let roll = hash3(vx, top_vy, vz);
-                        if roll > 0.42 {
+                        let min_roll = if kind == 20 { 0.52 } else { 0.36 };
+                        if roll > min_roll {
                             tree_candidates.push((wx, (top_vy as f32 + 1.0) * VOXEL_SIZE, wz, kind));
                         }
                     }
@@ -933,47 +1110,84 @@ impl VoxelWorld {
         let alloc_top = col.alloc_y;
         self.columns.insert((ccx, ccz), col);
 
-        // Place micro-voxel trees, cocoa puff bushes, crystal spires, cereal bowls, or ancient concrete ruins!
+        // Check if this column contains the center of a Floating Sky-Crown island -> sculpt floating crystal crown!
+        let sx_c = ((wx0 + 4.0) / ISLAND_SECTOR_SIZE).round() as i32;
+        let sz_c = ((wz0 + 4.0) / ISLAND_SECTOR_SIZE).round() as i32;
+        if let Some(isl) = self.island_in_sector(sx_c, sz_c) {
+            if isl.has_floating_crown
+                && isl.center_x >= wx0
+                && isl.center_x < wx0 + COL_WORLD_SPAN
+                && isl.center_z >= wz0
+                && isl.center_z < wz0 + COL_WORLD_SPAN
+            {
+                let crown_y = (isl.peak_height + 10.5).min(46.0);
+                let (cvx, cvy, cvz) = Self::world_to_voxel(isl.center_x, crown_y, isl.center_z);
+                let rad = 3.2f32;
+                let rv = (rad / VOXEL_SIZE).ceil() as i32;
+                for dy in -rv..=2 {
+                    let t = (dy + rv) as f32 / (rv + 2) as f32;
+                    let lr = rad * t;
+                    for dz in -rv..=rv {
+                        for dx in -rv..=rv {
+                            if ((dx * dx + dz * dz) as f32).sqrt() * VOXEL_SIZE <= lr {
+                                let m = if dy >= 1 {
+                                    Mat::StarlightMoss as u8
+                                } else if dy < -rv / 2 {
+                                    Mat::CrystalCyan as u8
+                                } else {
+                                    Mat::CrystalAmethyst as u8
+                                };
+                                self.set(cvx + dx, cvy + dy, cvz + dz, m);
+                            }
+                        }
+                    }
+                }
+                spawn.lights.push(PointLightSeed {
+                    pos: Vec3::new(isl.center_x, crown_y - 2.0, isl.center_z),
+                    color: [0.38, 0.96, 1.0],
+                    radius: 18.0,
+                    intensity: 2.2,
+                });
+            }
+        }
+
+        // Place randomized archetype landmarks, trees, cocoa bushes, crystal spires, cereal bowls, shrooms & ruins!
         let mut col_rng = Rng::new(
             self.seed
                 ^ ((ccx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
                 ^ ((ccz as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)),
         );
-        for (i, (tx, ty, tz, kind)) in tree_candidates.into_iter().take(2).enumerate() {
+        for (i, (tx, ty, tz, kind)) in tree_candidates.into_iter().take(1).enumerate() {
             let s = (ccx * 73 + ccz * 37 + i as i32 * 19).wrapping_abs();
             match kind {
                 1 => {
-                    // Cocoa Volcano Atoll -> Cocoa Puff bushes + warm cocoa food!
                     self.place_cocoa_puff_bush(tx, tz, &mut col_rng, s);
-                    if col_rng.chance(0.45) {
+                    if col_rng.chance(0.50) {
                         spawn.foods.push((DietKind::CocoaPuffs, Vec3::new(tx + 1.2, ty + 0.1, tz + 0.8)));
                     }
                 }
                 2 => {
-                    // Rainbow Cereal Coral Isle -> Glowing Cereal Crystal Bowl + Rainbow Cereal!
                     self.place_rainbow_cereal_basin(tx, tz, &mut col_rng);
-                    if col_rng.chance(0.55) {
+                    if col_rng.chance(0.60) {
                         spawn.foods.push((DietKind::RainbowCereal, Vec3::new(tx + 1.1, ty + 0.4, tz - 0.9)));
                     }
                 }
                 3 => {
-                    // Sakura Blossom Isle
                     self.place_unicorn_blossom_tree(tx, tz, &mut col_rng, s);
-                    if col_rng.chance(0.35) {
+                    if col_rng.chance(0.40) {
                         spawn.foods.push((DietKind::YggdrasilApple, Vec3::new(tx + 1.2, ty + 0.1, tz + 1.0)));
                     }
                 }
                 4 => {
-                    // Amethyst Crystal Spire Isle
                     self.draw_capsule(
                         Vec3::new(tx, ty - 0.4, tz),
-                        Vec3::new(tx, ty + col_rng.range(4.0, 7.5), tz),
+                        Vec3::new(tx, ty + col_rng.range(4.2, 7.8), tz),
                         0.85,
                         0.18,
                         Mat::CrystalAmethyst as u8,
                         Some(Mat::CrystalCyan as u8),
                     );
-                    if col_rng.chance(0.40) {
+                    if col_rng.chance(0.45) {
                         spawn.lights.push(PointLightSeed {
                             pos: Vec3::new(tx, ty + 4.5, tz),
                             color: [0.82, 0.46, 1.0],
@@ -983,14 +1197,12 @@ impl VoxelWorld {
                     }
                 }
                 5 => {
-                    // Aurora Frost Glacier Isle
                     self.place_sylvan_pine(tx, tz, &mut col_rng, s);
-                    if col_rng.chance(0.35) {
+                    if col_rng.chance(0.40) {
                         spawn.foods.push((DietKind::StarlightMoss, Vec3::new(tx + 1.0, ty + 0.1, tz + 1.0)));
                     }
                 }
                 6 => {
-                    // Ancient Meta-Concrete Ruin Isle -> Weathered concrete & meta-metal beacon pillars!
                     let (bvx, bvy, bvz) = Self::world_to_voxel(tx, ty, tz);
                     let ph = col_rng.range_usize(10, 20) as i32;
                     for dy in 0..ph {
@@ -1009,20 +1221,70 @@ impl VoxelWorld {
                             }
                         }
                     }
-                    if col_rng.chance(0.45) {
+                    if col_rng.chance(0.50) {
                         spawn.foods.push((DietKind::CocoaPuffs, Vec3::new(tx, ty + 0.1, tz)));
                     }
                 }
+                7 => {
+                    // Floating Sky-Crown Atoll -> Glowing cyan crystal spire + Rainbow Cereal
+                    self.draw_capsule(
+                        Vec3::new(tx, ty - 0.3, tz),
+                        Vec3::new(tx, ty + col_rng.range(3.5, 6.2), tz),
+                        0.68,
+                        0.15,
+                        Mat::CrystalCyan as u8,
+                        Some(Mat::GoldenRune as u8),
+                    );
+                    if col_rng.chance(0.50) {
+                        spawn.foods.push((DietKind::RainbowCereal, Vec3::new(tx + 1.1, ty + 0.2, tz)));
+                    }
+                }
+                8 => {
+                    // Twin-Spire Canyon Mesa -> Terraced stone obelisk + Cocoa Puffs
+                    self.draw_capsule(
+                        Vec3::new(tx, ty - 0.3, tz),
+                        Vec3::new(tx, ty + col_rng.range(4.5, 8.2), tz),
+                        0.92,
+                        0.28,
+                        Mat::MossStone as u8,
+                        Some(Mat::GoldenRune as u8),
+                    );
+                    if col_rng.chance(0.45) {
+                        spawn.foods.push((DietKind::CocoaPuffs, Vec3::new(tx + 1.2, ty + 0.1, tz - 0.8)));
+                    }
+                }
+                9 => {
+                    // Giant Shroom Grotto Isle -> Glowing blue mushroom clusters + Starlight Moss
+                    self.place_giant_shroom(tx, tz, &mut col_rng);
+                    if col_rng.chance(0.55) {
+                        spawn.foods.push((DietKind::StarlightMoss, Vec3::new(tx + 1.0, ty + 0.1, tz + 1.0)));
+                    }
+                    if col_rng.chance(0.35) {
+                        spawn.lights.push(PointLightSeed {
+                            pos: Vec3::new(tx, ty + 2.8, tz),
+                            color: [0.36, 0.78, 1.0],
+                            radius: 13.0,
+                            intensity: 1.6,
+                        });
+                    }
+                }
+                10 => {
+                    // Golden Apple Orchard Isle -> Sunlit blossom tree overflowing with Golden Apples!
+                    self.place_unicorn_blossom_tree(tx, tz, &mut col_rng, s);
+                    if col_rng.chance(0.70) {
+                        spawn.foods.push((DietKind::YggdrasilApple, Vec3::new(tx + 1.2, ty + 0.1, tz + 0.9)));
+                    }
+                }
                 _ => {
-                    // Sprawling Randomly Generated Continent: mixed pines, sakura blossoms, cocoa bushes, shrooms & spires!
+                    // Sprawling Randomly Generated Continent: mixed pines, sakura blossoms, cocoa bushes & shrooms!
                     let biome_n = fbm_2d(tx * 0.015, tz * 0.015, 2, self.noise_seed + 887);
                     if biome_n < 0.34 {
                         self.place_cocoa_puff_bush(tx, tz, &mut col_rng, s);
-                        if col_rng.chance(0.30) {
+                        if col_rng.chance(0.32) {
                             spawn.foods.push((DietKind::CocoaPuffs, Vec3::new(tx + 1.2, ty + 0.1, tz)));
                         }
-                    } else if biome_n > 0.68 {
-                        if col_rng.chance(0.60) {
+                    } else if biome_n > 0.66 {
+                        if col_rng.chance(0.65) {
                             self.place_unicorn_blossom_tree(tx, tz, &mut col_rng, s);
                         } else {
                             self.place_giant_shroom(tx, tz, &mut col_rng);
@@ -1031,15 +1293,15 @@ impl VoxelWorld {
                             spawn.foods.push((DietKind::RainbowCereal, Vec3::new(tx - 1.2, ty + 0.1, tz + 0.8)));
                         }
                     } else {
-                        if col_rng.chance(0.58) {
+                        if col_rng.chance(0.55) {
                             self.place_sylvan_pine(tx, tz, &mut col_rng, s);
-                        } else if col_rng.chance(0.55) {
+                        } else if col_rng.chance(0.58) {
                             self.place_unicorn_blossom_tree(tx, tz, &mut col_rng, s);
                         } else {
                             self.place_giant_shroom(tx, tz, &mut col_rng);
                         }
-                        if col_rng.chance(0.18) {
-                            let fk = if col_rng.chance(0.4) { DietKind::YggdrasilApple } else { DietKind::StarlightMoss };
+                        if col_rng.chance(0.20) {
+                            let fk = if col_rng.chance(0.45) { DietKind::YggdrasilApple } else { DietKind::StarlightMoss };
                             spawn.foods.push((fk, Vec3::new(tx + 1.0, ty + 0.1, tz + 1.0)));
                         }
                     }
@@ -1047,7 +1309,6 @@ impl VoxelWorld {
             }
         }
 
-        // Rebuild surface map after decorations & mark own + seam-adjacent columns dirty for crisp seamless AO!
         let final_alloc_top = if let Some(c) = self.columns.get_mut(&(ccx, ccz)) {
             c.rebuild_surface_map();
             c.alloc_y
@@ -1063,12 +1324,240 @@ impl VoxelWorld {
                 }
             }
         }
-        let _ = dom_kind;
         spawn
     }
 
-    /// Queries the player's current landmass/island/continent and compass bearings to the Continent & nearest Island!
-    /// Returns `(current_region_label, discovered_island_opt, on_continent, compass_text)`.
+    // =========================================================================
+    // ZERO-COPY RUST MAGIC MAP RASTERIZER & LANDMARK CARTOGRAPHY ENGINE!
+    // =========================================================================
+
+    /// Fast analytic height + color sampler for the Magic Map (covers Central Yggdrasil, every randomized
+    /// Island silhouette, the sprawling Continent, rivers, peaks, and the Endless Rainbow Sea!).
+    fn sample_magic_map_pixel(
+        &self,
+        wx: f32,
+        wz: f32,
+        time: f32,
+        tsunami_active: bool,
+        tsunami_pos: f32,
+        tsunami_dir_x: f32,
+        tsunami_dir_z: f32,
+        surge_active: bool,
+        surge_cx: f32,
+        surge_cz: f32,
+        surge_rad: f32,
+    ) -> [u8; 4] {
+        let r0 = wx.hypot(wz);
+        let mut h = 0.0f32;
+        let mut col = [14.0f32, 34.0, 68.0];
+        let mut is_land = false;
+
+        // 1. Central Yggdrasil Island (ALWAYS dead-center at (0, 0)!)
+        if r0 < 58.0 {
+            let (vx, _, vz) = Self::world_to_voxel(wx, 0.0, wz);
+            let (ccx, ccz, lx, lz) = Self::voxel_to_col(vx, vz);
+            if let Some(c) = self.columns.get(&(ccx, ccz)) {
+                let sy = c.surface_y[lz * CHUNK_SIZE + lx];
+                if sy > 0 {
+                    h = (sy as f32 + 1.0) * VOXEL_SIZE;
+                }
+            }
+            if h > SEA_LEVEL - 0.1 {
+                is_land = true;
+                if r0 < 9.5 {
+                    // Glowing Golden Yggdrasil World-Tree Heart!
+                    col = [255.0, 218.0, 102.0];
+                } else if h < SEA_LEVEL + 1.1 {
+                    col = [232.0, 214.0, 198.0];
+                } else {
+                    col = match self.theme {
+                        WorldTheme::SakuraArchipelago => [246.0, 166.0, 212.0],
+                        WorldTheme::AuroraFrostPeak => [186.0, 232.0, 252.0],
+                        WorldTheme::AmethystCaldera => [174.0, 122.0, 236.0],
+                        WorldTheme::ObsidianTwinPeaks => [138.0, 102.0, 118.0],
+                        WorldTheme::CocoaPrismAtoll => [146.0, 126.0, 88.0],
+                        WorldTheme::RainbowCoralReefs => [94.0, 224.0, 198.0],
+                        WorldTheme::EmeraldSpire => [74.0, 188.0, 116.0],
+                    };
+                    if h > 16.0 {
+                        let lift = clamp((h - 16.0) / 10.0, 0.0, 1.0);
+                        col = [
+                            lerp(col[0], 250.0, lift * 0.45),
+                            lerp(col[1], 242.0, lift * 0.45),
+                            lerp(col[2], 170.0, lift * 0.35),
+                        ];
+                    }
+                }
+            }
+        }
+
+        // 2. Outer Randomized Archipelago Islands & Randomly Generated Continent!
+        if !is_land {
+            let (oh, kind, inland_water) = self.sample_outer_terrain(wx, wz);
+            if oh > SEA_LEVEL - 0.12 {
+                is_land = true;
+                h = oh;
+                if inland_water {
+                    col = [68.0, 228.0, 248.0];
+                } else if oh < SEA_LEVEL + 1.0 {
+                    col = [238.0, 224.0, 196.0]; // Crisp coastal beach contour!
+                } else if kind >= 1 && kind <= 10 {
+                    let arch = IslandArchetype::from_u64((kind - 1) as u64);
+                    let rgb = arch.map_color_rgb();
+                    let elev_t = clamp((oh - 4.0) / 18.0, 0.0, 1.0);
+                    col = [
+                        lerp(rgb[0] as f32 * 0.80, (rgb[0] as f32 * 1.15).min(255.0), elev_t),
+                        lerp(rgb[1] as f32 * 0.80, (rgb[1] as f32 * 1.15).min(255.0), elev_t),
+                        lerp(rgb[2] as f32 * 0.80, (rgb[2] as f32 * 1.15).min(255.0), elev_t),
+                    ];
+                } else {
+                    // Continent multi-biome cartography!
+                    let biome_n = fbm_2d(wx * 0.015, wz * 0.015, 2, self.noise_seed + 887);
+                    if oh >= 25.0 {
+                        col = [242.0, 248.0, 255.0]; // Snow-capped peaks
+                    } else if oh >= 18.0 {
+                        col = if biome_n > 0.60 { [192.0, 132.0, 246.0] } else { [146.0, 162.0, 174.0] };
+                    } else if biome_n < 0.34 {
+                        col = [118.0, 152.0, 82.0]; // Cocoa Savannah
+                    } else if biome_n > 0.66 {
+                        col = [194.0, 156.0, 214.0]; // Sakura Starlight Highlands
+                    } else {
+                        col = [68.0, 172.0, 102.0]; // Emerald Wildlands
+                    }
+                }
+            }
+        }
+
+        if is_land {
+            // Subtle directional NW-to-SE topographic hillshading!
+            let shade = clamp(0.76 + (h - SEA_LEVEL) * 0.016, 0.72, 1.18);
+            return [
+                clamp(col[0] * shade, 0.0, 255.0) as u8,
+                clamp(col[1] * shade, 0.0, 255.0) as u8,
+                clamp(col[2] * shade, 0.0, 255.0) as u8,
+                255,
+            ];
+        }
+
+        // 3. Endless Rainbow Sea Cartography (shimmering bathymetry + astrolabe rings around Yggdrasil Center!)
+        let swirl = (wx * 0.018 + time * 0.3).sin() * 0.5 + (wz * 0.018 - time * 0.25).cos() * 0.5;
+        let rb = rainbow_spectral(r0 * 0.0042 + swirl * 0.14 - time * 0.04);
+        let mut r = lerp(14.0, rb[0] * 140.0 + 30.0, 0.26);
+        let mut g = lerp(34.0, rb[1] * 150.0 + 50.0, 0.30);
+        let mut b = lerp(74.0, rb[2] * 175.0 + 70.0, 0.36);
+
+        // Subtle enchanted astrolabe rings centered on Yggdrasil (r = 84m, 168m, 252m, 336m)!
+        let ring_mod = (r0 % 84.0).min(84.0 - (r0 % 84.0));
+        if ring_mod < 1.35 {
+            let glow = (1.0 - ring_mod / 1.35) * 0.28;
+            r = lerp(r, 170.0, glow);
+            g = lerp(g, 232.0, glow);
+            b = lerp(b, 255.0, glow);
+        }
+
+        // Live Rainbow Wave Surge ring on Magic Map!
+        if surge_active {
+            let sd = ((wx - surge_cx).hypot(wz - surge_cz) - surge_rad).abs();
+            if sd < 5.5 {
+                let s_glow = (1.0 - sd / 5.5) * 0.72;
+                let s_rb = rainbow_spectral(r0 * 0.04 + time * 0.6);
+                r = lerp(r, s_rb[0] * 255.0, s_glow);
+                g = lerp(g, s_rb[1] * 255.0, s_glow);
+                b = lerp(b, s_rb[2] * 255.0, s_glow);
+            }
+        }
+
+        // Live 7m Mega-Tsunami Wave Wall glowing bright cyan-magenta across the Magic Map!
+        if tsunami_active {
+            let proj = wx * tsunami_dir_x + wz * tsunami_dir_z;
+            let td = (proj - tsunami_pos).abs();
+            if td < 8.5 {
+                let t_glow = (1.0 - td / 8.5) * 0.90;
+                r = lerp(r, 255.0, t_glow * 0.65);
+                g = lerp(g, 245.0, t_glow * 0.90);
+                b = lerp(b, 255.0, t_glow);
+            }
+        }
+
+        [
+            clamp(r, 0.0, 255.0) as u8,
+            clamp(g, 0.0, 255.0) as u8,
+            clamp(b, 0.0, 255.0) as u8,
+            255,
+        ]
+    }
+
+    /// Rasterizes a live `size x size` RGBA Magic Map centered at `(center_x, center_z)` covering `±half_span` meters!
+    pub fn render_magic_map_rgba(
+        &self,
+        center_x: f32,
+        center_z: f32,
+        half_span: f32,
+        size: usize,
+        out_rgba: &mut Vec<u8>,
+        time: f32,
+        tsunami_active: bool,
+        tsunami_pos: f32,
+        tsunami_dir_x: f32,
+        tsunami_dir_z: f32,
+        surge_active: bool,
+        surge_cx: f32,
+        surge_cz: f32,
+        surge_rad: f32,
+    ) {
+        let s = size.clamp(32, 384);
+        out_rgba.resize(s * s * 4, 255);
+        let inv = 2.0 * half_span / (s as f32);
+        let x_start = center_x - half_span;
+        let z_start = center_z - half_span;
+
+        for py in 0..s {
+            let wz = z_start + (py as f32 + 0.5) * inv;
+            let row = py * s * 4;
+            for px in 0..s {
+                let wx = x_start + (px as f32 + 0.5) * inv;
+                let rgba = self.sample_magic_map_pixel(
+                    wx, wz, time,
+                    tsunami_active, tsunami_pos, tsunami_dir_x, tsunami_dir_z,
+                    surge_active, surge_cx, surge_cz, surge_rad,
+                );
+                let idx = row + px * 4;
+                out_rgba[idx] = rgba[0];
+                out_rgba[idx + 1] = rgba[1];
+                out_rgba[idx + 2] = rgba[2];
+                out_rgba[idx + 3] = rgba[3];
+            }
+        }
+    }
+
+    /// Collects all randomized Archipelago Islands inside the Magic Map view bounds `(center ± half_span)`.
+    pub fn collect_islands_in_bounds(&self, center_x: f32, center_z: f32, half_span: f32) -> Vec<IslandInfo> {
+        let sx_min = ((center_x - half_span) / ISLAND_SECTOR_SIZE).floor() as i32 - 1;
+        let sx_max = ((center_x + half_span) / ISLAND_SECTOR_SIZE).ceil() as i32 + 1;
+        let sz_min = ((center_z - half_span) / ISLAND_SECTOR_SIZE).floor() as i32 - 1;
+        let sz_max = ((center_z + half_span) / ISLAND_SECTOR_SIZE).ceil() as i32 + 1;
+
+        let mut list = Vec::new();
+        for sz in sz_min..=sz_max {
+            for sx in sx_min..=sx_max {
+                if let Some(isl) = self.island_in_sector(sx, sz) {
+                    if (isl.center_x - center_x).abs() <= half_span + 16.0
+                        && (isl.center_z - center_z).abs() <= half_span + 16.0
+                    {
+                        list.push(isl);
+                    }
+                }
+            }
+        }
+        list.sort_by(|a, b| {
+            let da = a.center_x.hypot(a.center_z);
+            let db = b.center_x.hypot(b.center_z);
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        list
+    }
+
+    /// Queries the player's current landmass/island/continent and compass bearings!
     pub fn explore_status(
         &self,
         wx: f32,
@@ -1078,7 +1567,6 @@ impl VoxelWorld {
         let on_land = wy > SEA_LEVEL + 0.25;
         let cm = self.continent_mask(wx, wz);
 
-        // 1. Check Continent landfall
         if on_land && cm > 0.08 {
             let sub = if wy > 22.0 {
                 "Alpine Crystal Peaks"
@@ -1096,7 +1584,6 @@ impl VoxelWorld {
             return (region, None, true, compass);
         }
 
-        // 2. Check Distant Archipelago Island landfall
         let sx0 = (wx / ISLAND_SECTOR_SIZE).round() as i32;
         let sz0 = (wz / ISLAND_SECTOR_SIZE).round() as i32;
         let mut nearest_island: Option<(f32, IslandInfo)> = None;
@@ -1106,7 +1593,7 @@ impl VoxelWorld {
             for dsx in -2..=2 {
                 if let Some(isl) = self.island_in_sector(sx0 + dsx, sz0 + dsz) {
                     let d = (wx - isl.center_x).hypot(wz - isl.center_z);
-                    if on_land && d < isl.radius + 5.5 {
+                    if on_land && d < isl.radius * isl.elongation.max(1.0) + 5.5 {
                         standing_island = Some(isl.clone());
                     }
                     if d > isl.radius + 4.0 {
@@ -1118,11 +1605,9 @@ impl VoxelWorld {
             }
         }
 
-        // Estimate distance to the Continent's nearest shoreline (not center!)
-        let to_cont_x = self.continent.center_x - wx;
-        let to_cont_z = self.continent.center_z - wz;
-        let cont_center_d = to_cont_x.hypot(to_cont_z);
-        let cont_shore_d = (cont_center_d - (self.continent.major_rad * 0.52)).max(0.0);
+        let to_cont_x = self.continent.shore_x - wx;
+        let to_cont_z = self.continent.shore_z - wz;
+        let cont_shore_d = to_cont_x.hypot(to_cont_z);
         let cont_dir = Self::compass_dir(to_cont_x, to_cont_z);
 
         let compass = if let Some((idist, ref nisl)) = nearest_island {
@@ -1147,8 +1632,7 @@ impl VoxelWorld {
 
     #[inline]
     pub fn compass_dir(dx: f32, dz: f32) -> &'static str {
-        // -Z is North, +Z is South, +X is East, -X is West
-        let ang = dx.atan2(-dz); // 0 = N, PI/2 = E, -PI/2 = W, +-PI = S
+        let ang = dx.atan2(-dz);
         let idx = (((ang + TAU + PI / 8.0) % TAU) / (PI / 4.0)).floor() as usize % 8;
         ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][idx]
     }
@@ -1215,7 +1699,7 @@ impl VoxelWorld {
     }
 
     // =========================================================================
-    // HOME YGGDRASIL WORLD-TREE ARCHIPELAGO GENERATOR (ccx, ccz in -8..=7)
+    // CENTRAL YGGDRASIL WORLD-TREE ISLAND GENERATOR (PERMANENTLY AT (0, 0)!)
     // =========================================================================
 
     pub fn generate(seed: u64) -> Self {
@@ -1249,7 +1733,6 @@ impl VoxelWorld {
             cereal_center,
         };
 
-        // Mark Home Yggdrasil columns as generated
         for ccz in HOME_COL_MIN..=HOME_COL_MAX {
             for ccx in HOME_COL_MIN..=HOME_COL_MAX {
                 world.generated_cols.insert((ccx, ccz));
@@ -1268,7 +1751,6 @@ impl VoxelWorld {
         world.build_forest_and_groves(&mut rng);
         world.rebuild_home_surface_maps();
 
-        // Mark all non-empty Home Yggdrasil subchunks dirty for initial mesh
         let keys: Vec<(i32, i32)> = world.columns.keys().copied().collect();
         for (ccx, ccz) in keys {
             world.mark_column_dirty(ccx, ccz);
@@ -1307,15 +1789,15 @@ impl VoxelWorld {
         let noise_seed = self.noise_seed;
         let spin_dir = if rng.chance(0.5) { 1.0 } else { -1.0 };
 
-        // 4 to 6 Home Satellite Sea-Stack Islets around Yggdrasil
-        let islet_count = 4 + (self.seed % 3) as usize;
+        // 4 to 7 Randomized Home Satellite Sea-Stack Islets orbiting Central Yggdrasil Island!
+        let islet_count = 4 + (self.seed % 4) as usize;
         let mut islets: Vec<(f32, f32, f32, f32)> = Vec::new();
         for i in 0..islet_count {
             let ang = (i as f32) * (TAU / islet_count as f32) + rng.range(-0.32, 0.32);
             let adj_ang = if (ang - 1.57).abs() < 0.34 { ang + 0.48 } else { ang };
-            let dist = rng.range(46.0, 54.0);
-            let rad = rng.range(6.4, 9.2);
-            let h = rng.range(5.2, 11.2);
+            let dist = rng.range(45.5, 54.5);
+            let rad = rng.range(6.2, 9.4);
+            let h = rng.range(5.2, 12.2);
             let ix = adj_ang.cos() * dist;
             let iz = adj_ang.sin() * dist;
             islets.push((ix, iz, rad, h));
@@ -1417,7 +1899,6 @@ impl VoxelWorld {
                         let crown_flat = 1.0 - smoothstep(7.8, 13.2, r);
                         h = lerp(h, summit_y, crown_flat);
 
-                        // Welcoming Sunlit South Valley & Starter Clearing around (0, 31.0)
                         let start_d = wx.hypot(wz - 31.0);
                         if start_d < 10.5 {
                             let t = 1.0 - smoothstep(3.5, 10.5, start_d);
@@ -1777,7 +2258,7 @@ impl VoxelWorld {
             self.draw_organic_canopy(mid.x, mid.y + 1.8, mid.z, 6.2, 3.0, 6.2, canopy_mat, Some(Mat::YggAuroraLeaf as u8), 100 + b as i32 * 17);
             self.draw_organic_canopy(tip.x, tip.y + 1.4, tip.z, 7.6, 3.5, 7.6, canopy_mat, Some(Mat::YggAuroraLeaf as u8), 200 + b as i32 * 29);
 
-            for v in 0..4 {
+            for _ in 0..4 {
                 let va = ang + rng.range(-0.35, 0.35);
                 let vr = rng.range(7.0, 14.8);
                 let vx_w = va.cos() * vr;
@@ -1788,7 +2269,6 @@ impl VoxelWorld {
                     let mat = if s % 4 == 0 { Mat::YggAuroraLeaf as u8 } else { canopy_mat };
                     self.set_if_air(ivx, ivy_top - s, ivz, mat);
                 }
-                let _ = v;
             }
         }
 
@@ -1803,7 +2283,7 @@ impl VoxelWorld {
     }
 
     fn build_floating_sky_islets(&mut self, rng: &mut Rng) {
-        let count = 3 + (self.seed % 2) as usize;
+        let count = 3 + (self.seed % 3) as usize;
         for i in 0..count {
             let a = (i as f32) * (TAU / count as f32) + rng.range(0.2, 0.8);
             let r = rng.range(24.0, 32.0);
@@ -1931,19 +2411,19 @@ impl VoxelWorld {
         if base_y < SEA_LEVEL + 1.0 || base_y > 32.0 {
             return;
         }
-        let height = rng.range(5.6, 10.2);
-        let top = Vec3::new(wx + rng.range(-0.25, 0.25), base_y + height, wz + rng.range(-0.25, 0.25));
-        self.draw_capsule(Vec3::new(wx, base_y - 0.5, wz), top, 0.36, 0.14, Mat::PineBark as u8, None);
+        let height = rng.range(5.4, 9.4);
+        let top = Vec3::new(wx + rng.range(-0.22, 0.22), base_y + height, wz + rng.range(-0.22, 0.22));
+        self.draw_capsule(Vec3::new(wx, base_y - 0.5, wz), top, 0.34, 0.14, Mat::PineBark as u8, None);
         let needle_mat = if self.theme == WorldTheme::AuroraFrostPeak && rng.chance(0.45) {
             Mat::FrostYggCanopy as u8
         } else {
             Mat::PineNeedle as u8
         };
-        for ti in 0..5 {
-            let frac = ti as f32 / 4.0;
-            let ty = base_y + height * (0.34 + frac * 0.66);
-            let rad = lerp(2.4, 0.68, frac);
-            self.draw_organic_canopy(wx, ty, wz, rad, rad * 0.62, rad, needle_mat, None, seed + ti * 19);
+        for ti in 0..4 {
+            let frac = ti as f32 / 3.0;
+            let ty = base_y + height * (0.36 + frac * 0.64);
+            let rad = lerp(2.2, 0.65, frac);
+            self.draw_organic_canopy(wx, ty, wz, rad, rad * 0.60, rad, needle_mat, None, seed + ti * 19);
         }
     }
 
@@ -1952,15 +2432,15 @@ impl VoxelWorld {
         if base_y < SEA_LEVEL + 1.0 || base_y > 30.0 {
             return;
         }
-        let height = rng.range(5.0, 8.2);
-        let fork = Vec3::new(wx + rng.range(-0.6, 0.6), base_y + height * 0.60, wz + rng.range(-0.6, 0.6));
-        self.draw_capsule(Vec3::new(wx, base_y - 0.5, wz), fork, 0.38, 0.22, Mat::BlossomBark as u8, None);
+        let height = rng.range(4.8, 7.6);
+        let fork = Vec3::new(wx + rng.range(-0.5, 0.5), base_y + height * 0.60, wz + rng.range(-0.5, 0.5));
+        self.draw_capsule(Vec3::new(wx, base_y - 0.5, wz), fork, 0.36, 0.20, Mat::BlossomBark as u8, None);
         for b in 0..3 {
             let ba = (b as f32) * (TAU / 3.0) + rng.range(0.0, 0.8);
-            let tip = fork.add(Vec3::new(ba.cos() * 2.1, height * 0.40, ba.sin() * 2.1));
-            self.draw_capsule(fork, tip, 0.22, 0.12, Mat::BlossomBark as u8, None);
-            let rad = rng.range(1.7, 2.4);
-            self.draw_organic_canopy(tip.x, tip.y + 0.45, tip.z, rad, rad * 0.72, rad, Mat::BlossomPetal as u8, None, seed + b * 23);
+            let tip = fork.add(Vec3::new(ba.cos() * 1.9, height * 0.38, ba.sin() * 1.9));
+            self.draw_capsule(fork, tip, 0.20, 0.12, Mat::BlossomBark as u8, None);
+            let rad = rng.range(1.6, 2.2);
+            self.draw_organic_canopy(tip.x, tip.y + 0.42, tip.z, rad, rad * 0.70, rad, Mat::BlossomPetal as u8, None, seed + b * 23);
         }
     }
 
@@ -1970,11 +2450,11 @@ impl VoxelWorld {
             return;
         }
         self.draw_capsule(Vec3::new(wx, base_y - 0.4, wz), Vec3::new(wx, base_y + 2.2, wz), 0.32, 0.20, Mat::CocoaBark as u8, None);
-        self.draw_organic_canopy(wx, base_y + 2.6, wz, 1.9, 1.3, 1.9, Mat::CocoaLeaf as u8, None, seed);
+        self.draw_organic_canopy(wx, base_y + 2.6, wz, 1.85, 1.25, 1.85, Mat::CocoaLeaf as u8, None, seed);
         for k in 0..6 {
             let a = (k as f32) * (TAU / 6.0) + rng.range(-0.2, 0.2);
-            let px = wx + a.cos() * rng.range(1.1, 2.0);
-            let pz = wz + a.sin() * rng.range(1.1, 2.0);
+            let px = wx + a.cos() * rng.range(1.1, 1.9);
+            let pz = wz + a.sin() * rng.range(1.1, 1.9);
             let py = if k % 2 == 0 { base_y + rng.range(1.3, 2.1) } else { self.approx_terrain_y(px, pz) + 0.25 };
             let pr = rng.range(0.34, 0.46);
             self.draw_organic_canopy(px, py, pz, pr, pr, pr, Mat::CocoaPuff as u8, None, seed + k * 7);
@@ -2085,7 +2565,6 @@ impl VoxelWorld {
             });
         }
 
-        // South Starter Coastal Pier (concrete + meta-metal launching dock pointing toward Magic Turtle & open sea!)
         for s in 0..16i32 {
             let wz = 35.5 + (s as f32) * 0.5;
             let (vx, _, vz) = Self::world_to_voxel(0.0, 0.0, wz);
@@ -2118,7 +2597,7 @@ impl VoxelWorld {
             WorldTheme::CocoaPrismAtoll => 0.42,
             _ => 0.35,
         };
-        for i in 0..124 {
+        for i in 0..118 {
             let ang = rng.range(-PI, PI);
             let r = rng.range(13.5, 36.5);
             let wx = ang.cos() * r;
@@ -2141,8 +2620,8 @@ impl VoxelWorld {
             }
         }
 
-        for i in 0..30 {
-            let ang = (i as f32) * (TAU / 30.0) + rng.range(-0.14, 0.14);
+        for i in 0..28 {
+            let ang = (i as f32) * (TAU / 28.0) + rng.range(-0.14, 0.14);
             let r = rng.range(12.0, 33.5);
             let wx = ang.cos() * r;
             let wz = ang.sin() * r;

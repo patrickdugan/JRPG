@@ -23,7 +23,7 @@ use crate::voxel_models::{
     UnicornMeshes,
 };
 use crate::world::{
-    BiomeZone, VoxelWorld, WorldTheme, CHUNKS_Y, CHUNK_SIZE, STREAM_RADIUS_COLS,
+    BiomeZone, VoxelWorld, WorldTheme, CHUNKS_Y, CHUNK_SIZE, COL_WORLD_SPAN, STREAM_RADIUS_COLS,
     UNLOAD_RADIUS_COLS, VOXEL_SIZE,
 };
 use std::collections::{HashSet, VecDeque};
@@ -319,11 +319,17 @@ pub struct Engine {
     pub world_tris_total: usize,
     pub evict_timer: f32,
 
-    // Infinite Exploration & Landmass Discovery!
+    // Infinite Exploration, Landmass Discovery & Magic Map Waypoints!
     pub discovered_islands: HashSet<u64>,
     pub continent_discovered: bool,
     pub current_region: String,
     pub compass_hint: String,
+    pub waypoint_active: bool,
+    pub waypoint_x: f32,
+    pub waypoint_z: f32,
+    pub waypoint_label: String,
+    pub magic_map_rgba: Vec<u8>,
+    pub magic_map_json: String,
 
     pub food_meshes: FoodMeshBank,
     pub turtle_meshes: TurtleMeshes,
@@ -580,13 +586,13 @@ impl Engine {
         let (init_region, _, _, init_compass) = world.explore_status(start_pos.x, start_pos.y, start_pos.z);
         let banner = if world_gen_id == 1 {
             format!(
-                "{} (Seed #{}) — Infinite Ocean! Surf [8/J] to discover Islands & {} ({})",
-                theme_name, seed, world.continent.name, init_compass
+                "{} (Seed #{}) — Central Yggdrasil (0,0)! Press [M] Magic Map or [8/J] Surf to explore Islands & {}!",
+                theme_name, seed, world.continent.name
             )
         } else {
             format!(
-                "New Random World: {} (Seed #{}) — Discover {} ({})!",
-                theme_name, seed, world.continent.name, init_compass
+                "New Random World: {} (Seed #{}) — Yggdrasil Central! Press [M] Magic Map to view new Islands & {}!",
+                theme_name, seed, world.continent.name
             )
         };
 
@@ -602,6 +608,12 @@ impl Engine {
             continent_discovered: false,
             current_region: init_region,
             compass_hint: init_compass,
+            waypoint_active: false,
+            waypoint_x: 0.0,
+            waypoint_z: 0.0,
+            waypoint_label: String::new(),
+            magic_map_rgba: Vec::with_capacity(320 * 320 * 4),
+            magic_map_json: String::with_capacity(8192),
             food_meshes,
             turtle_meshes,
             unicorns,
@@ -715,6 +727,354 @@ impl Engine {
     pub fn set_banner(&mut self, msg: impl Into<String>) {
         self.status_banner = msg.into();
         self.status_banner_timer = 5.5;
+    }
+
+    // =========================================================================
+    // MAGIC MAP RASTERIZATION, SKY-BEACON WAYPOINTS & BIFROST HORN-WARP!
+    // =========================================================================
+
+    /// Renders a live `size x size` RGBA Magic Map + full JSON landmark directory into WASM linear memory!
+    pub fn render_magic_map(&mut self, center_x: f32, center_z: f32, half_span: f32, size: usize) -> usize {
+        let clamped_size = size.clamp(32, 384);
+        let span = half_span.clamp(45.0, 900.0);
+        self.world.render_magic_map_rgba(
+            center_x,
+            center_z,
+            span,
+            clamped_size,
+            &mut self.magic_map_rgba,
+            self.time,
+            self.tsunami_active,
+            self.tsunami_pos,
+            self.tsunami_dir_x,
+            self.tsunami_dir_z,
+            self.surge_active,
+            self.surge_center_x,
+            self.surge_center_z,
+            self.surge_radius,
+        );
+
+        let islands = self.world.collect_islands_in_bounds(center_x, center_z, span);
+        let mut islands_json = String::with_capacity(islands.len() * 192);
+        for (i, isl) in islands.iter().enumerate() {
+            if i > 0 {
+                islands_json.push(',');
+            }
+            let disc = self.discovered_islands.contains(&isl.id);
+            islands_json.push_str(&format!(
+                "{{\"id\":\"{}\",\"name\":\"{}\",\"archetype\":\"{}\",\"shape\":\"{}\",\
+\"x\":{:.1},\"z\":{:.1},\"radius\":{:.1},\"peak\":{:.1},\"colorHex\":\"{}\",\
+\"hasLagoon\":{},\"hasCrown\":{},\"discovered\":{}}}",
+                isl.id,
+                Self::escape_json(&isl.name),
+                Self::escape_json(isl.archetype.label()),
+                Self::escape_json(isl.shape.label()),
+                isl.center_x,
+                isl.center_z,
+                isl.radius,
+                isl.peak_height,
+                isl.archetype.map_hex(),
+                isl.has_lagoon,
+                isl.has_floating_crown,
+                disc,
+            ));
+        }
+
+        let mut turtles_json = String::with_capacity(192);
+        for (i, t) in self.turtles.iter().enumerate() {
+            if i > 0 {
+                turtles_json.push(',');
+            }
+            turtles_json.push_str(&format!(
+                "{{\"id\":{},\"x\":{:.1},\"z\":{:.1}}}",
+                t.id, t.pos.x, t.pos.z
+            ));
+        }
+
+        let mut herd_json = String::with_capacity(512);
+        for (i, h) in self.unicorns.iter().enumerate() {
+            if i > 0 {
+                herd_json.push(',');
+            }
+            herd_json.push_str(&format!(
+                "{{\"x\":{:.1},\"z\":{:.1},\"name\":\"{}\",\"coatHex\":\"{}\",\"active\":{}}}",
+                h.pos.x,
+                h.pos.z,
+                Self::escape_json(&h.name),
+                h.pheno.coat_hex,
+                i == self.active_idx,
+            ));
+        }
+
+        let mut built_json = String::with_capacity(512);
+        let mut built_count = 0usize;
+        for (&(ccx, ccz), col) in &self.world.columns {
+            if col.player_edited && built_count < 48 {
+                if built_count > 0 {
+                    built_json.push(',');
+                }
+                let bx = (ccx as f32) * COL_WORLD_SPAN + COL_WORLD_SPAN * 0.5;
+                let bz = (ccz as f32) * COL_WORLD_SPAN + COL_WORLD_SPAN * 0.5;
+                built_json.push_str(&format!("{{\"x\":{:.1},\"z\":{:.1}}}", bx, bz));
+                built_count += 1;
+            }
+        }
+
+        let u = &self.unicorns[self.active_idx];
+        let pyaw = self.riding_turtle.map(|ti| self.turtles[ti].yaw).unwrap_or(u.yaw);
+
+        self.magic_map_json.clear();
+        self.magic_map_json.push_str(&format!(
+            "{{\"centerX\":{:.1},\"centerZ\":{:.1},\"halfSpan\":{:.1},\"size\":{},\
+\"worldSeed\":{},\"yggTheme\":\"{}\",\
+\"yggdrasil\":{{\"x\":0,\"z\":0,\"name\":\"{}\"}},\
+\"continent\":{{\"name\":\"{}\",\"centerX\":{:.1},\"centerZ\":{:.1},\"shoreX\":{:.1},\"shoreZ\":{:.1},\"discovered\":{}}},\
+\"player\":{{\"x\":{:.1},\"z\":{:.1},\"yaw\":{:.3},\"ridingTurtle\":{}}},\
+\"waypoint\":{{\"active\":{},\"x\":{:.1},\"z\":{:.1},\"label\":\"{}\"}},\
+\"tsunami\":{{\"active\":{},\"pos\":{:.1},\"dirX\":{:.3},\"dirZ\":{:.3}}},\
+\"islands\":[{}],\"turtles\":[{}],\"herd\":[{}],\"built\":[{}]}}",
+            center_x,
+            center_z,
+            span,
+            clamped_size,
+            self.world_seed,
+            Self::escape_json(self.world.theme.label()),
+            Self::escape_json(self.world.theme.label()),
+            Self::escape_json(&self.world.continent.name),
+            self.world.continent.center_x,
+            self.world.continent.center_z,
+            self.world.continent.shore_x,
+            self.world.continent.shore_z,
+            self.continent_discovered,
+            u.pos.x,
+            u.pos.z,
+            pyaw,
+            self.riding_turtle.is_some(),
+            self.waypoint_active,
+            self.waypoint_x,
+            self.waypoint_z,
+            Self::escape_json(&self.waypoint_label),
+            self.tsunami_active,
+            self.tsunami_pos,
+            self.tsunami_dir_x,
+            self.tsunami_dir_z,
+            islands_json,
+            turtles_json,
+            herd_json,
+            built_json,
+        ));
+
+        self.magic_map_rgba.len()
+    }
+
+    fn resolve_map_label(&self, wx: f32, wz: f32) -> String {
+        if wx.hypot(wz) < 55.0 {
+            return format!("Yggdrasil Central ({})", self.world.theme.label());
+        }
+        let sx0 = (wx / crate::world::ISLAND_SECTOR_SIZE).round() as i32;
+        let sz0 = (wz / crate::world::ISLAND_SECTOR_SIZE).round() as i32;
+        let mut best: Option<(f32, String)> = None;
+        for dsz in -1..=1 {
+            for dsx in -1..=1 {
+                if let Some(isl) = self.world.island_in_sector(sx0 + dsx, sz0 + dsz) {
+                    let d = (wx - isl.center_x).hypot(wz - isl.center_z);
+                    if d < isl.radius * isl.elongation.max(1.0) + 14.0 {
+                        if best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                            best = Some((d, isl.name));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((_, name)) = best {
+            return name;
+        }
+        if self.world.continent_mask(wx, wz) > 0.05 {
+            return self.world.continent.name.clone();
+        }
+        format!("Rainbow Sea ({:.0}, {:.0})", wx, wz)
+    }
+
+    /// Drops a shimmering Rainbow Sky-Beacon Waypoint on the Magic Map and locks the HUD Compass onto it!
+    pub fn set_magic_waypoint(&mut self, wx: f32, wz: f32) {
+        self.waypoint_active = true;
+        self.waypoint_x = wx;
+        self.waypoint_z = wz;
+        self.waypoint_label = self.resolve_map_label(wx, wz);
+
+        let p = self.unicorns[self.active_idx].pos;
+        let dist = (wx - p.x).hypot(wz - p.z);
+        let dir = VoxelWorld::compass_dir(wx - p.x, wz - p.z);
+        self.compass_hint = format!("★ {} {} {:.0}m", self.waypoint_label, dir, dist);
+        self.audio_events.push(SFX_HORN_MAGIC);
+        self.set_banner(format!(
+            "★ Magic Waypoint set: {} ({} {:.0}m) — Follow the Rainbow Sky-Beacon!",
+            self.waypoint_label, dir, dist
+        ));
+        self.rebuild_hud_json();
+    }
+
+    pub fn clear_magic_waypoint(&mut self) {
+        self.waypoint_active = false;
+        self.waypoint_label.clear();
+        let p = self.unicorns[self.active_idx].pos;
+        let (_, _, _, compass) = self.world.explore_status(p.x, p.y, p.z);
+        self.compass_hint = compass;
+        self.set_banner("Magic Waypoint cleared — Compass returned to Realm Explorer mode.");
+        self.rebuild_hud_json();
+    }
+
+    /// Bifrost Horn-Warp! Teleports cleanly to Central Yggdrasil, any randomized Island, the Continent,
+    /// or open Rainbow Ocean (summoning your Magic Sea Turtle automatically if landing over deep sea!).
+    pub fn bifrost_warp(&mut self, target_x: f32, target_z: f32) {
+        if let Some(ti) = self.riding_turtle {
+            let tp = self.turtles[ti].pos;
+            self.turtles[ti].parked_anchor = Some((tp.x, tp.z));
+            self.riding_turtle = None;
+        }
+
+        let label = self.resolve_map_label(target_x, target_z);
+        let is_ygg_center = target_x.hypot(target_z) < 28.0;
+
+        let (mut lx, mut lz, mut found_dry) = if is_ygg_center {
+            (0.0f32, 31.0f32, true)
+        } else {
+            let h0 = self.world.query_ground_height(target_x, target_z, 46.0);
+            if h0 > SEA_LEVEL + 0.55 {
+                (target_x, target_z, true)
+            } else {
+                // Spiral outward for Crescent Atoll rims or coastal beaches so we land cleanly on dry terrain!
+                let mut best = (target_x, target_z, h0, false);
+                'spiral: for rad in [4.5f32, 8.5, 12.5, 17.0, 22.0] {
+                    for k in 0..12 {
+                        let ang = (k as f32) * (TAU / 12.0);
+                        let px = target_x + ang.cos() * rad;
+                        let pz = target_z + ang.sin() * rad;
+                        let ph = self.world.query_ground_height(px, pz, 46.0);
+                        if ph > SEA_LEVEL + 0.55 {
+                            best = (px, pz, ph, true);
+                            break 'spiral;
+                        }
+                        if ph > best.2 {
+                            best = (px, pz, ph, false);
+                        }
+                    }
+                }
+                (best.0, best.1, best.3)
+            }
+        };
+
+        // Pre-stream a 5x5 column patch around the warp landing so the player immediately stands on meshed micro-voxels!
+        let (pccx, pccz) = VoxelWorld::world_to_col(lx, lz);
+        for dz in -2..=2 {
+            for dx in -2..=2 {
+                let ccx = pccx + dx;
+                let ccz = pccz + dz;
+                if !self.world.generated_cols.contains(&(ccx, ccz)) {
+                    let feat = self.world.generate_streaming_column(ccx, ccz);
+                    for (fk, fpos) in feat.foods {
+                        if self.foods.len() < 340 {
+                            self.spawn_dropped_food(fk, fpos);
+                        }
+                    }
+                    for l in feat.lights {
+                        if self.world.lights.len() < 160 {
+                            self.world.lights.push(l);
+                        }
+                    }
+                } else {
+                    self.world.mark_column_dirty(ccx, ccz);
+                }
+            }
+        }
+        let _ = self.mesh_pool.remesh_dirty(&mut self.world, pccx, pccz, 64);
+        self.world_verts_total = self.mesh_pool.verts_total;
+        self.world_tris_total = self.mesh_pool.tris_total;
+
+        let exact_y = self.world.query_ground_height(lx, lz, 48.0);
+        if exact_y <= SEA_LEVEL + 0.35 {
+            found_dry = false;
+        }
+
+        let face_yaw = if is_ygg_center {
+            PI // Face majestic Central Yggdrasil World-Tree!
+        } else if (target_x - lx).hypot(target_z - lz) > 1.5 {
+            (target_x - lx).atan2(target_z - lz)
+        } else {
+            (-lx).atan2(-lz) // Face toward Central Yggdrasil on the horizon!
+        };
+
+        if found_dry {
+            let u = &mut self.unicorns[self.active_idx];
+            u.pos = Vec3::new(lx, exact_y + 0.20, lz);
+            u.vel = Vec3::default();
+            u.yaw = face_yaw;
+            u.pitch = 0.0;
+            u.grounded = true;
+            u.magic_timer = 1.4;
+        } else {
+            // Warped onto open Rainbow Sea -> automatically summon & mount Magic Sea Turtle #0!
+            lx = target_x;
+            lz = target_z;
+            let op = self.ocean_params();
+            let wy = sample_ocean_height(lx, lz, &op);
+            self.turtles[0].pos = Vec3::new(lx, wy, lz);
+            self.turtles[0].vel = Vec3::default();
+            self.turtles[0].yaw = face_yaw;
+            self.turtles[0].parked_anchor = Some((lx, lz));
+            self.riding_turtle = Some(0);
+            let u = &mut self.unicorns[self.active_idx];
+            u.pos = Vec3::new(lx, wy + 0.42, lz);
+            u.vel = Vec3::default();
+            u.yaw = face_yaw;
+            u.grounded = true;
+            u.magic_timer = 1.4;
+        }
+
+        // Snap camera cleanly behind the unicorn so there's zero disorienting cross-map fly-through!
+        let upos = self.unicorns[self.active_idx].pos;
+        let uscale = self.unicorns[self.active_idx].scale();
+        self.camera_mode = CameraMode::CinematicFollow;
+        self.cam_yaw = (face_yaw + PI).rem_euclid(TAU);
+        self.cam_pitch = 0.22;
+        self.user_zoom_dist = 9.2;
+        self.cam_dist = 9.2;
+        let cp = self.cam_pitch.cos();
+        let target_c = upos.add(Vec3::new(0.0, 1.18 * uscale, 0.0));
+        self.cam_target = target_c;
+        self.cam_pos = Vec3::new(
+            target_c.x + self.cam_yaw.sin() * cp * 9.2,
+            target_c.y + self.cam_pitch.sin() * 9.2,
+            target_c.z + self.cam_yaw.cos() * cp * 9.2,
+        );
+
+        // Spectacular Bifrost rainbow warp vortex particles!
+        for k in 0..64 {
+            let t = k as f32 / 64.0;
+            let a = t * TAU * 4.0;
+            let r = 1.2 + t * 2.2;
+            self.push_particle(Particle {
+                pos: upos.add(Vec3::new(a.cos() * r, t * 4.5, a.sin() * r)),
+                vel: Vec3::new(a.cos() * 2.4, 2.2 + t * 1.5, a.sin() * 2.4),
+                color: rainbow_spectral(t),
+                emissive: 2.6,
+                size: 0.13,
+                life: 1.8,
+                max_life: 1.8,
+                gravity: -1.1,
+            });
+        }
+
+        self.audio_events.push(SFX_NEW_WORLD);
+        self.audio_events.push(SFX_HORN_MAGIC);
+        self.stream_world_around_player(0.016);
+        self.set_banner(format!(
+            "🌈 Bifrost Horn-Warp → {}!{}",
+            label,
+            if found_dry { "" } else { " (Surfing Magic Sea Turtle!)" }
+        ));
+        self.pack_render_frame();
+        self.rebuild_hud_json();
     }
 
     pub fn add_ripple(&mut self, x: f32, z: f32, strength: f32) {
@@ -1965,10 +2325,28 @@ impl Engine {
             }
         }
 
-        // Update live Exploration Compass & Discovery Events!
+        // Update live Exploration Compass, Magic Map Waypoint Guidance & Discovery Events!
         let (region, island_hit, on_continent, compass) = self.world.explore_status(p.x, p.y, p.z);
         self.current_region = region;
-        self.compass_hint = compass;
+        if self.waypoint_active {
+            let wd = (self.waypoint_x - p.x).hypot(self.waypoint_z - p.z);
+            if wd < 11.0 {
+                let arrived = self.waypoint_label.clone();
+                self.waypoint_active = false;
+                self.waypoint_label.clear();
+                self.compass_hint = compass;
+                self.audio_events.push(SFX_HORN_MAGIC);
+                for k in 0..32 {
+                    self.spawn_burst_particle(p.add(Vec3::new(0.0, 1.2, 0.0)), rainbow_spectral(k as f32 / 32.0), 2.4, 0.12, 5.2);
+                }
+                self.set_banner(format!("★ Reached Magic Waypoint: {}!", arrived));
+            } else {
+                let wdir = VoxelWorld::compass_dir(self.waypoint_x - p.x, self.waypoint_z - p.z);
+                self.compass_hint = format!("★ {} {} {:.0}m", self.waypoint_label, wdir, wd);
+            }
+        } else {
+            self.compass_hint = compass;
+        }
 
         if on_continent && !self.continent_discovered {
             self.continent_discovered = true;
@@ -2974,6 +3352,34 @@ impl Engine {
             self.push_particle(p);
         }
 
+        if self.waypoint_active {
+            let p_pos = self.unicorns[self.active_idx].pos;
+            let wd = (self.waypoint_x - p_pos.x).hypot(self.waypoint_z - p_pos.z);
+            if wd < 260.0 {
+                let base_y = self.world.query_ground_height(self.waypoint_x, self.waypoint_z, 40.0).max(SEA_LEVEL);
+                for k in 0..3 {
+                    let h_off = self.rng.range(0.5, 34.0);
+                    let ang = self.time * 3.5 + h_off * 0.45 + (k as f32) * 2.1;
+                    let r = 0.65 + (h_off * 0.02);
+                    let p = Particle {
+                        pos: Vec3::new(
+                            self.waypoint_x + ang.cos() * r,
+                            base_y + h_off,
+                            self.waypoint_z + ang.sin() * r,
+                        ),
+                        vel: Vec3::new(0.0, 5.8, 0.0),
+                        color: rainbow_spectral(h_off * 0.055 - self.time * 0.45),
+                        emissive: 2.8,
+                        size: 0.20,
+                        life: 1.3,
+                        max_life: 1.3,
+                        gravity: 0.0,
+                    };
+                    self.push_particle(p);
+                }
+            }
+        }
+
         for _ in 0..4 {
             if self.particles.len() < 340 {
                 self.spawn_ambient_particle();
@@ -3344,7 +3750,9 @@ impl Engine {
         self.hud_json.clear();
         self.hud_json.push_str(&format!(
             "{{\"activeIdx\":{},\"herdCount\":{},\"totalBred\":{},\"biome\":\"{}\",\"altitude\":{:.1},\
-\"posX\":{:.0},\"posZ\":{:.0},\"region\":\"{}\",\"compass\":\"{}\",\"islandsFound\":{},\"continentFound\":{},\"continentName\":\"{}\",\
+\"posX\":{:.0},\"posZ\":{:.0},\"region\":\"{}\",\"compass\":\"{}\",\
+\"waypointActive\":{},\"waypointLabel\":\"{}\",\"waypointX\":{:.0},\"waypointZ\":{:.0},\
+\"islandsFound\":{},\"continentFound\":{},\"continentName\":\"{}\",\
 \"worldSeed\":{},\"worldTheme\":\"{}\",\"dugVoxels\":{},\"transforms\":{},\"blocksBuilt\":{},\"zoomDist\":{:.1},\
 \"buildMat\":\"{}\",\"stockConcrete\":{},\"stockMetal\":{},\"stockRainbow\":{},\
 \"ridingTurtle\":{},\"surfSpeed\":{:.1},\
@@ -3359,6 +3767,7 @@ impl Engine {
 \"herd\":[{}]}}",
             self.active_idx, self.unicorns.len(), self.total_bred, biome.label(), u.pos.y,
             u.pos.x, u.pos.z, Self::escape_json(&self.current_region), Self::escape_json(&self.compass_hint),
+            self.waypoint_active, Self::escape_json(&self.waypoint_label), self.waypoint_x, self.waypoint_z,
             self.discovered_islands.len(), self.continent_discovered, Self::escape_json(&self.world.continent.name),
             self.world_seed, Self::escape_json(self.world.theme.label()),
             self.total_dug_voxels, self.total_transforms, self.total_blocks_built, self.cam_dist,

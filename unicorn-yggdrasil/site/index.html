@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation</title>
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23102042' stroke='%23ffd859' stroke-width='2'/><text x='16' y='22' text-anchor='middle' font-size='18'>🦄</text></svg>" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <canvas id="gl-canvas" tabindex="0" aria-label="Yggdrasil Unicorn Forest 3D Micro-Voxel Viewport"></canvas>
@@ -15,13 +16,13 @@
       <div class="loading-crest">✦ YGGDRASIL UNICORN FOREST ✦</div>
       <div class="loading-sub">Rust → WebAssembly Micro-Voxel Photorealistic Engine</div>
       <div class="loading-bar"><div id="loading-fill"></div></div>
-      <div id="loading-status">Compiling 58.7M micro-voxels, Yggdrasil archipelago, Magic Turtles &amp; Storm Ocean…</div>
+      <div id="loading-status">Compiling micro-voxels, Central Yggdrasil, Randomized Islands &amp; Magic Map…</div>
     </div>
   </div>
 
   <!-- Minimal Translucent HUD (Hideable anytime with H) -->
   <div id="hud" class="hud-layer">
-    <!-- Top Left: Active Unicorn + Biome + Lighting + Performance -->
+    <!-- Top Left: Active Unicorn + Diet Composition -->
     <div class="panel top-left">
       <div class="unicorn-header">
         <span id="hud-coat-dot" class="coat-dot"></span>
@@ -60,19 +61,37 @@
       </div>
     </div>
 
-    <!-- Top Right: Yggdrasil Archipelago Seed, Randomizer, Transforms & Wave Status -->
+    <!-- Live Arcane Mini-Map (Below Top-Left, Click or Press M to open Full Magic World Atlas!) -->
+    <div id="minimap-wrap" class="minimap-wrap" title="Click or press [M] to open the Magic World Atlas">
+      <div class="minimap-ring">
+        <canvas id="minimap-canvas" width="152" height="152"></canvas>
+        <span class="mm-dir mm-n">N</span>
+        <span class="mm-dir mm-s">S</span>
+        <span class="mm-dir mm-e">E</span>
+        <span class="mm-dir mm-w">W</span>
+      </div>
+      <div class="minimap-footer">
+        <span class="rainbow-text">🗺️ Magic Map</span>
+        <kbd>M</kbd>
+      </div>
+    </div>
+
+    <!-- Top Right: Yggdrasil Central Seed, Magic Map Button, Compass, Transforms & Wave Status -->
     <div class="panel top-right">
       <div class="world-row world-theme-row">
         <b id="hud-theme" class="rainbow-text">Emerald Yggdrasil Spire</b>
-        <button id="btn-randomize" tabindex="-1" class="mini-btn" title="Generate a brand-new randomized Yggdrasil world [N]">🎲 Seed #<span id="hud-seed">2026</span></button>
+        <div class="top-right-btns">
+          <button id="btn-magic-map" tabindex="-1" class="mini-btn map-btn" title="Open Interactive Magic World Atlas [M]">🗺️ Map</button>
+          <button id="btn-randomize" tabindex="-1" class="mini-btn" title="Generate a brand-new randomized world (Yggdrasil stays central!) [N]">🎲 #<span id="hud-seed">2026</span></button>
+        </div>
       </div>
       <div class="world-row"><span class="k">Zone</span><b id="hud-biome">Whispering Unicorn Forest</b></div>
       <div class="world-row"><span class="k">🧭 Compass</span><b id="hud-compass" class="rainbow-text">Continent NE 140m</b></div>
       <div class="world-row"><span class="k">Explorer</span><b id="hud-explore">X:0 Z:31 • 0 Isles</b></div>
       <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 9m zoom</b></div>
-      <div class="world-row"><span class="k">Build [5/6/7]</span><b id="hud-build">Cocoa Concrete • C:18 M:12 R:12</b></div>
+      <div class="world-row"><span class="k">Build [5/6/7]</span><b id="hud-build">Cocoa Concrete • C:14 M:12 R:12</b></div>
       <div class="world-row"><span class="k">Magic Turtle</span><b id="hud-surf">Ready [8/J]</b></div>
-      <div class="world-row"><span class="k">Weather [L]</span><b id="hud-weather">Sunlit Breeze</b></div>
+      <div class="world-row"><span class="k">Weather [L]</span><b id="hud-weather">Clear Sunbeams</b></div>
       <div class="world-row"><span class="k">Ocean [V/9]</span><b id="hud-wave" class="rainbow-text">Surge Incoming!</b></div>
       <div class="world-row"><span class="k">Lighting / Cam</span><b><span id="hud-light">Golden Sunbeams</span> • <span id="hud-cam">Follow</span></b></div>
       <div class="world-row"><span class="k">Build / Dig</span><b id="hud-sculpt">0 built • 0 dug</b></div>
@@ -83,13 +102,14 @@
     <!-- Center-Top Event Toast Banner -->
     <div id="banner" class="banner"></div>
 
-    <!-- Bottom Center: Contextual Nearby Food/Partner Prompt + Keyboard & Scroll Control Strip -->
+    <!-- Bottom Center: Contextual Prompt + Keyboard & Scroll Control Strip -->
     <div class="bottom-wrap">
       <div id="context-prompt" class="context-prompt"></div>
       <div class="key-strip">
         <span><kbd>WASD</kbd> Run/Surf</span>
         <span><kbd>Shift</kbd> Gallop</span>
         <span><kbd>Space</kbd> Jump/Launch</span>
+        <span><kbd>M</kbd> Magic Map</span>
         <span><kbd>5</kbd>/<kbd>K</kbd> Poop Build</span>
         <span><kbd>6</kbd> Material</span>
         <span><kbd>7</kbd> Blueprint</span>
@@ -112,6 +132,60 @@
         <span><kbd>P</kbd> Center</span>
         <span><kbd>Scroll</kbd> Zoom</span>
         <span><kbd>H</kbd> HUD</span>
+        <span><kbd>0</kbd> Mute</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Magic World Atlas Modal (Toggle with M or Click Mini-Map!) -->
+  <div id="magic-map-modal" class="modal hidden" role="dialog" aria-label="Yggdrasil Magic World Atlas">
+    <div class="modal-card map-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>✦ YGGDRASIL MAGIC WORLD ATLAS ✦</h2>
+          <p class="muted">Central Yggdrasil anchored at (0,0) • <kbd>↑</kbd>/<kbd>↓</kbd> Select • <kbd>Enter</kbd> Sky-Beacon • <kbd>Space</kbd> Bifrost Warp • <kbd>Scroll</kbd>/<kbd>+/-</kbd> Zoom • <kbd>Home</kbd> Center Yggdrasil • <kbd>N</kbd> Randomize • <kbd>M</kbd>/<kbd>Esc</kbd> Close</p>
+        </div>
+        <div class="map-header-right">
+          <span id="map-seed-badge" class="pill">Seed #2026</span>
+          <span id="map-scale-badge" class="pill pill-cyan">±320m</span>
+          <button id="btn-map-reroll" tabindex="-1" class="mini-btn" title="Generate a brand-new random archipelago seed while keeping Yggdrasil central [N]">🎲 New Seed</button>
+          <button id="btn-map-close" tabindex="-1" class="mini-btn" title="Close Magic Map [M / Esc]">✕</button>
+        </div>
+      </div>
+
+      <div class="map-modal-body">
+        <!-- Left: Live Zero-Copy Rust Cartography + Crisp Vector Overlay Canvas -->
+        <div class="map-stage">
+          <div class="map-canvas-shell">
+            <canvas id="magic-map-canvas" width="432" height="432"></canvas>
+            <div id="map-hover-tip" class="map-hover-tip hidden"></div>
+          </div>
+          <div class="map-toolbar">
+            <button id="btn-map-ygg" tabindex="-1" class="map-tool-btn" title="Center Atlas on Central Yggdrasil (0,0) [Home]">🌟 Yggdrasil (0,0)</button>
+            <button id="btn-map-player" tabindex="-1" class="map-tool-btn" title="Center Atlas on Your Unicorn [C]">▲ Player</button>
+            <button id="btn-map-zin" tabindex="-1" class="map-tool-btn" title="Zoom In [+]">＋</button>
+            <button id="btn-map-zout" tabindex="-1" class="map-tool-btn" title="Zoom Out [-]">－</button>
+            <button id="btn-map-clear-wp" tabindex="-1" class="map-tool-btn" title="Clear Active Sky-Beacon Waypoint [Del]">✕ Pin</button>
+          </div>
+          <div class="map-legend">
+            <span><i class="leg-dot leg-ygg"></i>Yggdrasil (0,0)</span>
+            <span><i class="leg-dot leg-isl"></i>Randomized Isles</span>
+            <span><i class="leg-dot leg-cont"></i>Continent</span>
+            <span><i class="leg-dot leg-turtle"></i>Magic Turtles</span>
+            <span><i class="leg-dot leg-built"></i>Built</span>
+            <span><i class="leg-dot leg-wp"></i>Sky-Beacon</span>
+          </div>
+        </div>
+
+        <!-- Right: Selected Landmark Action Card + Scrollable Realm Directory -->
+        <div class="map-sidebar">
+          <div id="map-selected-card" class="map-selected-card"></div>
+          <div class="map-list-heading">
+            <span>Charted Realms &amp; Randomized Islands</span>
+            <span id="map-island-count" class="muted">0 Isles in view</span>
+          </div>
+          <div id="map-realm-list" class="map-realm-list"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -133,6 +207,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=11"></script>
 </body>
 </html>
