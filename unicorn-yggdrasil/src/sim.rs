@@ -48,6 +48,7 @@ pub const ACT_FLORA_BLOOM: u32 = 14;       // O: Diet-infused magic flora / coco
 pub const ACT_RANDOMIZE_WORLD: u32 = 15;   // N: Generate brand-new randomized Yggdrasil archipelago!
 pub const ACT_ZOOM_IN: u32 = 16;           // = / ]
 pub const ACT_ZOOM_OUT: u32 = 17;          // - / [
+pub const ACT_RECENTER_CAM: u32 = 18;      // P / Home: Re-center camera right behind active player unicorn!
 pub const ACT_SELECT_UNICORN_BASE: u32 = 100;
 
 // Audio event IDs drained by JS Web Audio synthesizer
@@ -102,28 +103,25 @@ impl LightingPreset {
 pub enum CameraMode {
     CinematicFollow = 0,
     ClosePortrait = 1,
-    YggdrasilVista = 2,
-    FreeExplore = 3,
-    OrbitalShowcase = 4,
+    HighExplore = 2,
+    YggdrasilVista = 3,
 }
 
 impl CameraMode {
     pub fn next(self) -> Self {
         match self {
             Self::CinematicFollow => Self::ClosePortrait,
-            Self::ClosePortrait => Self::YggdrasilVista,
-            Self::YggdrasilVista => Self::FreeExplore,
-            Self::FreeExplore => Self::OrbitalShowcase,
-            Self::OrbitalShowcase => Self::CinematicFollow,
+            Self::ClosePortrait => Self::HighExplore,
+            Self::HighExplore => Self::YggdrasilVista,
+            Self::YggdrasilVista => Self::CinematicFollow,
         }
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::CinematicFollow => "Cinematic Follow (Scroll Zoom)",
-            Self::ClosePortrait => "Photorealistic Close-Up",
+            Self::CinematicFollow => "Centered Follow (Scroll Zoom)",
+            Self::ClosePortrait => "Centered Close-Up",
+            Self::HighExplore => "Centered High Explore",
             Self::YggdrasilVista => "Yggdrasil Archipelago Vista",
-            Self::FreeExplore => "Free Explore (WASD + Scroll)",
-            Self::OrbitalShowcase => "Orbital Showcase",
         }
     }
 }
@@ -232,7 +230,6 @@ pub struct Engine {
     pub cam_pitch: f32,
     pub cam_dist: f32,
     pub user_zoom_dist: f32,
-    pub free_cam_focus: Vec3,
     pub cam_pos: Vec3,
     pub cam_target: Vec3,
     pub viewport_w: f32,
@@ -398,13 +395,12 @@ impl Engine {
             day_time: 0.27,
             lighting_preset: LightingPreset::GoldenSunbeams,
             camera_mode: CameraMode::CinematicFollow,
-            cam_yaw: 0.14,
-            cam_pitch: 0.04,
-            cam_dist: 7.4,
-            user_zoom_dist: 7.4,
-            free_cam_focus: start_pos.add(Vec3::new(0.0, 6.0, -8.0)),
-            cam_pos: Vec3::new(start_pos.x + 1.05, start_pos.y + 2.55, start_pos.z + 7.2),
-            cam_target: start_pos.add(Vec3::new(-0.18, 2.35, -1.6)),
+            cam_yaw: 0.0,
+            cam_pitch: 0.24,
+            cam_dist: 8.6,
+            user_zoom_dist: 8.6,
+            cam_pos: Vec3::new(start_pos.x, start_pos.y + 3.25, start_pos.z + 8.35),
+            cam_target: start_pos.add(Vec3::new(0.0, 1.20, 0.0)),
             viewport_w: 1280.0,
             viewport_h: 720.0,
             keys: 0,
@@ -547,18 +543,34 @@ impl Engine {
             }
             ACT_CYCLE_CAMERA => {
                 self.camera_mode = self.camera_mode.next();
-                if self.camera_mode == CameraMode::FreeExplore {
-                    let u = &self.unicorns[self.active_idx];
-                    self.free_cam_focus = u.pos.add(Vec3::new(0.0, 5.5, 0.0));
-                    self.user_zoom_dist = self.user_zoom_dist.max(14.0);
-                } else if self.camera_mode == CameraMode::ClosePortrait {
-                    self.user_zoom_dist = 3.85;
-                } else if self.camera_mode == CameraMode::CinematicFollow {
-                    self.user_zoom_dist = 7.6;
-                } else if self.camera_mode == CameraMode::YggdrasilVista {
-                    self.user_zoom_dist = 52.0;
+                match self.camera_mode {
+                    CameraMode::CinematicFollow => {
+                        self.user_zoom_dist = 8.6;
+                        self.cam_pitch = 0.24;
+                    }
+                    CameraMode::ClosePortrait => {
+                        self.user_zoom_dist = 4.2;
+                        self.cam_pitch = 0.16;
+                    }
+                    CameraMode::HighExplore => {
+                        self.user_zoom_dist = 24.0;
+                        self.cam_pitch = 0.52;
+                    }
+                    CameraMode::YggdrasilVista => {
+                        self.user_zoom_dist = 52.0;
+                        self.cam_pitch = 0.36;
+                    }
                 }
                 self.set_banner(format!("Camera: {}", self.camera_mode.label()));
+            }
+            ACT_RECENTER_CAM => {
+                // Instantly re-center camera smoothly behind the active player unicorn!
+                let u_yaw = self.unicorns[self.active_idx].yaw;
+                self.camera_mode = CameraMode::CinematicFollow;
+                self.cam_yaw = (u_yaw + PI).rem_euclid(TAU);
+                self.cam_pitch = 0.24;
+                self.user_zoom_dist = 8.6;
+                self.set_banner(format!("Camera centered on {}", self.unicorns[self.active_idx].name));
             }
             ACT_HOOF_DIG => self.action_hoof_dig(),
             ACT_WATER_SPRING => self.action_water_spring(),
@@ -1346,20 +1358,14 @@ impl Engine {
         }
 
         // Keyboard camera orbit
-        let cam_turn_spd = 1.85;
+        let cam_turn_spd = 1.95;
         if self.keys & KEY_CAM_LEFT != 0 { self.cam_yaw += cam_turn_spd * dt; }
         if self.keys & KEY_CAM_RIGHT != 0 { self.cam_yaw -= cam_turn_spd * dt; }
-        if self.keys & KEY_CAM_UP != 0 { self.cam_pitch = clamp(self.cam_pitch + 1.1 * dt, -0.10, 1.20); }
-        if self.keys & KEY_CAM_DOWN != 0 { self.cam_pitch = clamp(self.cam_pitch - 1.1 * dt, -0.10, 1.20); }
-        if self.camera_mode == CameraMode::OrbitalShowcase {
-            self.cam_yaw += 0.24 * dt;
-        }
+        if self.keys & KEY_CAM_UP != 0 { self.cam_pitch = clamp(self.cam_pitch + 1.15 * dt, 0.02, 1.25); }
+        if self.keys & KEY_CAM_DOWN != 0 { self.cam_pitch = clamp(self.cam_pitch - 1.15 * dt, 0.02, 1.25); }
 
-        if self.camera_mode == CameraMode::FreeExplore {
-            self.tick_free_explore_camera(dt);
-        } else {
-            self.tick_player_unicorn(dt);
-        }
+        // Player ALWAYS retains 100% free movement across EVERY camera mode!
+        self.tick_player_unicorn(dt);
         self.tick_ai_unicorns(dt);
         self.tick_camera(dt);
         self.tick_particles(dt);
@@ -1374,26 +1380,6 @@ impl Engine {
 
         self.pack_render_frame();
         self.rebuild_hud_json();
-    }
-
-    fn tick_free_explore_camera(&mut self, dt: f32) {
-        let fwd_in = (if self.keys & KEY_FORWARD != 0 { 1.0 } else { 0.0 })
-            - (if self.keys & KEY_BACK != 0 { 1.0 } else { 0.0 });
-        let right_in = (if self.keys & KEY_RIGHT != 0 { 1.0 } else { 0.0 })
-            - (if self.keys & KEY_LEFT != 0 { 1.0 } else { 0.0 });
-        let up_in = (if self.keys & KEY_JUMP != 0 { 1.0 } else { 0.0 })
-            - (if self.keys & KEY_SPRINT != 0 { 1.0 } else { 0.0 });
-
-        let spd = 22.0 * dt;
-        let fwd = Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos());
-        let right = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin());
-        self.free_cam_focus = self.free_cam_focus
-            .add(fwd.scale(fwd_in * spd))
-            .add(right.scale(right_in * spd))
-            .add(Vec3::new(0.0, up_in * spd * 0.75, 0.0));
-        self.free_cam_focus.x = clamp(self.free_cam_focus.x, -46.0, 46.0);
-        self.free_cam_focus.z = clamp(self.free_cam_focus.z, -46.0, 46.0);
-        self.free_cam_focus.y = clamp(self.free_cam_focus.y, 3.0, 44.0);
     }
 
     fn tick_rainbow_waves(&mut self, dt: f32) {
@@ -1430,12 +1416,18 @@ impl Engine {
 
     fn tick_player_unicorn(&mut self, dt: f32) {
         let idx = self.active_idx;
-        let forward_in = (if self.keys & KEY_FORWARD != 0 { 1.0 } else { 0.0 })
+        let forward_in: f32 = (if self.keys & KEY_FORWARD != 0 { 1.0 } else { 0.0 })
             - (if self.keys & KEY_BACK != 0 { 1.0 } else { 0.0 });
-        let right_in = (if self.keys & KEY_RIGHT != 0 { 1.0 } else { 0.0 })
+        let right_in: f32 = (if self.keys & KEY_RIGHT != 0 { 1.0 } else { 0.0 })
             - (if self.keys & KEY_LEFT != 0 { 1.0 } else { 0.0 });
         let sprinting = self.keys & KEY_SPRINT != 0;
         let jumping = self.keys & KEY_JUMP != 0;
+
+        // Subtle one-handed steering follow: when turning with A/D while running forward, gently arc camera behind player!
+        let manual_orbit = (self.keys & (KEY_CAM_LEFT | KEY_CAM_RIGHT)) != 0;
+        if !manual_orbit && forward_in > 0.1 && right_in.abs() > 0.1 && self.camera_mode != CameraMode::YggdrasilVista {
+            self.cam_yaw -= right_in * 0.68 * dt;
+        }
 
         let cam_fwd = Vec3::new(-self.cam_yaw.sin(), 0.0, -self.cam_yaw.cos()).norm();
         let cam_right = Vec3::new(self.cam_yaw.cos(), 0.0, -self.cam_yaw.sin()).norm();
@@ -1526,17 +1518,25 @@ impl Engine {
             }
 
             u.vel.y -= gravity * dt;
-            let next_x = clamp(u.pos.x + u.vel.x * dt, -47.0, 47.0);
-            let next_z = clamp(u.pos.z + u.vel.z * dt, -47.0, 47.0);
-            let ground_y = self.world.query_smooth_ground(next_x, next_z, u.pos.y);
+            // Independent axis sliding collision + generous 2.25m mountain-goat step climb
+            // so the player unicorn moves 100% freely over slopes, crater rims, roots & islets without ever snagging!
+            let try_x = clamp(u.pos.x + u.vel.x * dt, -47.5, 47.5);
+            let try_z = clamp(u.pos.z + u.vel.z * dt, -47.5, 47.5);
+            let max_step = if u.grounded { 2.25 } else { 1.4 };
 
-            if ground_y - u.pos.y > 1.55 && u.grounded {
-                u.vel.x *= -0.2;
-                u.vel.z *= -0.2;
+            let gx = self.world.query_smooth_ground(try_x, u.pos.z, u.pos.y);
+            if gx - u.pos.y <= max_step {
+                u.pos.x = try_x;
             } else {
-                u.pos.x = next_x;
-                u.pos.z = next_z;
+                u.vel.x = 0.0;
             }
+            let gz = self.world.query_smooth_ground(u.pos.x, try_z, u.pos.y);
+            if gz - u.pos.y <= max_step {
+                u.pos.z = try_z;
+            } else {
+                u.vel.z = 0.0;
+            }
+            let ground_y = self.world.query_smooth_ground(u.pos.x, u.pos.z, u.pos.y);
 
             let was_airborne = !u.grounded && u.vel.y < -3.0;
             u.pos.y += u.vel.y * dt;
@@ -1546,7 +1546,12 @@ impl Engine {
             );
             let floor_y = ground_y.max(wave_y - 0.68);
             if u.pos.y <= floor_y {
-                u.pos.y = floor_y;
+                // Smooth step-up interpolation so climbing micro-voxel terraces feels silky instead of jerky
+                u.pos.y = if floor_y - u.pos.y > 0.35 {
+                    lerp(u.pos.y, floor_y, clamp(dt * 18.0, 0.0, 1.0))
+                } else {
+                    floor_y
+                };
                 u.vel.y = 0.0;
                 u.grounded = true;
                 if was_airborne && (u.pos.y < SEA_LEVEL + 0.5 || in_spring) {
@@ -1632,7 +1637,7 @@ impl Engine {
         let mut ai_ripples: Vec<(f32, f32)> = Vec::new();
 
         for i in 0..n {
-            if i == self.active_idx && self.camera_mode != CameraMode::FreeExplore {
+            if i == self.active_idx {
                 continue;
             }
             let (fav, sec, cur_pos, is_foal) = {
@@ -1775,15 +1780,19 @@ impl Engine {
 
     fn tick_camera(&mut self, dt: f32) {
         let u = &self.unicorns[self.active_idx];
-        self.cam_dist = lerp(self.cam_dist, self.user_zoom_dist, clamp(dt * 8.0, 0.0, 1.0));
+        self.cam_dist = lerp(self.cam_dist, self.user_zoom_dist, clamp(dt * 9.0, 0.0, 1.0));
+
+        // Player unicorn's exact visual center (shoulder/heart height = ~1.18m * scale)
+        // Guarantees the player character stays DEAD-CENTER in the viewport at every zoom level!
+        let player_center = u.pos.add(Vec3::new(0.0, 1.18 * u.scale(), 0.0));
 
         let (desired_pos, look_at) = match self.camera_mode {
             CameraMode::YggdrasilVista => {
                 let orbit = self.cam_yaw + 0.35;
                 let dist = clamp(self.cam_dist, 22.0, 68.0);
-                let pitch = clamp(self.cam_pitch + 0.36, 0.14, 1.05);
+                let pitch = clamp(self.cam_pitch, 0.14, 1.05);
                 let cp = pitch.cos();
-                let target = Vec3::new(0.0, 15.0, 0.0);
+                let target = Vec3::new(0.0, 14.5, 0.0);
                 let eye = Vec3::new(
                     orbit.sin() * cp * dist,
                     target.y + pitch.sin() * dist * 0.72,
@@ -1791,85 +1800,64 @@ impl Engine {
                 );
                 (eye, target)
             }
-            CameraMode::FreeExplore => {
-                let dist = clamp(self.cam_dist, 4.0, 66.0);
-                let pitch = clamp(self.cam_pitch + 0.25, -0.10, 1.15);
-                let cp = pitch.cos();
-                let target = self.free_cam_focus;
-                let eye = Vec3::new(
-                    target.x + self.cam_yaw.sin() * cp * dist,
-                    target.y + pitch.sin() * dist,
-                    target.z + self.cam_yaw.cos() * cp * dist,
-                );
-                (eye, target)
-            }
-            CameraMode::OrbitalShowcase => {
-                let look = u.pos.add(Vec3::new(0.0, 1.8, 0.0));
-                let dist = clamp(self.cam_dist, 4.5, 42.0);
-                let pitch = clamp(self.cam_pitch + 0.24, 0.05, 0.95);
-                let cp = pitch.cos();
-                let raw_eye = Vec3::new(
-                    look.x + self.cam_yaw.sin() * cp * dist,
-                    look.y + pitch.sin() * dist + 0.8,
-                    look.z + self.cam_yaw.cos() * cp * dist,
-                );
-                let hit = self.world.raycast_camera_hit(look, raw_eye);
-                (look.add(raw_eye.sub(look).scale(hit)), look)
-            }
             CameraMode::ClosePortrait => {
-                let look = u.pos.add(Vec3::new(0.0, 1.25, 0.0));
-                let dist = clamp(self.cam_dist, 2.4, 14.0);
-                let pitch = clamp(self.cam_pitch + 0.12, -0.05, 0.75);
+                let dist = clamp(self.cam_dist, 2.8, 12.0);
+                let pitch = clamp(self.cam_pitch, 0.02, 0.85);
                 let cp = pitch.cos();
                 let raw_eye = Vec3::new(
-                    look.x + self.cam_yaw.sin() * cp * dist,
-                    look.y + pitch.sin() * dist + 0.35,
-                    look.z + self.cam_yaw.cos() * cp * dist,
+                    player_center.x + self.cam_yaw.sin() * cp * dist,
+                    player_center.y + pitch.sin() * dist,
+                    player_center.z + self.cam_yaw.cos() * cp * dist,
                 );
-                let hit = self.world.raycast_camera_hit(look, raw_eye);
-                (look.add(raw_eye.sub(look).scale(hit)), look)
+                let hit = self.world.raycast_camera_hit(player_center, raw_eye);
+                (player_center.add(raw_eye.sub(player_center).scale(hit)), player_center)
+            }
+            CameraMode::HighExplore => {
+                let dist = clamp(self.cam_dist, 8.0, 66.0);
+                let pitch = clamp(self.cam_pitch.max(0.32), 0.25, 1.25);
+                let cp = pitch.cos();
+                let eye = Vec3::new(
+                    player_center.x + self.cam_yaw.sin() * cp * dist,
+                    player_center.y + pitch.sin() * dist,
+                    player_center.z + self.cam_yaw.cos() * cp * dist,
+                );
+                (eye, player_center)
             }
             CameraMode::CinematicFollow => {
-                // Scroll wheel seamlessly zooms from 2.4m macro close-up all the way to 66m archipelago exploration!
-                let dist = clamp(self.cam_dist, 2.4, 66.0);
-                let zoom_t = clamp((dist - 7.5) / 40.0, 0.0, 1.0);
-                let look = u.pos.add(Vec3::new(
-                    -self.cam_yaw.sin() * lerp(1.6, 0.0, zoom_t),
-                    lerp(2.25, 6.0, zoom_t),
-                    -self.cam_yaw.cos() * lerp(1.6, 0.0, zoom_t),
-                ));
-                let pitch = clamp(self.cam_pitch + zoom_t * 0.35, -0.06, 1.15);
+                // Dead-center on player_center from 2.8m close-up all the way to 66m aerial exploration!
+                let dist = clamp(self.cam_dist, 2.8, 66.0);
+                let zoom_t = clamp((dist - 10.0) / 38.0, 0.0, 1.0);
+                let pitch = clamp(self.cam_pitch + zoom_t * 0.34, 0.04, 1.22);
                 let cp = pitch.cos();
                 let raw_eye = Vec3::new(
-                    look.x + self.cam_yaw.sin() * cp * dist,
-                    look.y + pitch.sin() * dist + lerp(0.18, 4.0, zoom_t),
-                    look.z + self.cam_yaw.cos() * cp * dist,
+                    player_center.x + self.cam_yaw.sin() * cp * dist,
+                    player_center.y + pitch.sin() * dist,
+                    player_center.z + self.cam_yaw.cos() * cp * dist,
                 );
-                // Only spring-arm clamp at close/medium distances; high zoomed-out aerial views stay unobstructed!
-                let eye = if dist < 24.0 {
-                    let hit = self.world.raycast_camera_hit(look, raw_eye);
-                    look.add(raw_eye.sub(look).scale(hit))
+                let eye = if dist < 20.0 {
+                    let hit = self.world.raycast_camera_hit(player_center, raw_eye);
+                    player_center.add(raw_eye.sub(player_center).scale(hit))
                 } else {
                     raw_eye
                 };
-                (eye, look)
+                (eye, player_center)
             }
         };
 
-        let cam_ground = self.world.query_ground_height(desired_pos.x, desired_pos.z, desired_pos.y + 3.0);
-        let safe_y = desired_pos.y.max(cam_ground + 0.85).max(SEA_LEVEL + 1.1);
+        let cam_ground = self.world.query_ground_height(desired_pos.x, desired_pos.z, desired_pos.y + 2.5);
+        let safe_y = desired_pos.y.max(cam_ground + 0.75).max(SEA_LEVEL + 1.0);
         let safe_pos = Vec3::new(desired_pos.x, safe_y, desired_pos.z);
 
-        let smooth = if self.camera_mode == CameraMode::YggdrasilVista { 5.5 } else { 9.5 };
+        let smooth = if self.camera_mode == CameraMode::YggdrasilVista { 6.0 } else { 13.0 };
         self.cam_pos = Vec3::new(
             lerp(self.cam_pos.x, safe_pos.x, clamp(dt * smooth, 0.0, 1.0)),
             lerp(self.cam_pos.y, safe_pos.y, clamp(dt * smooth, 0.0, 1.0)),
             lerp(self.cam_pos.z, safe_pos.z, clamp(dt * smooth, 0.0, 1.0)),
         );
         self.cam_target = Vec3::new(
-            lerp(self.cam_target.x, look_at.x, clamp(dt * 11.0, 0.0, 1.0)),
-            lerp(self.cam_target.y, look_at.y, clamp(dt * 11.0, 0.0, 1.0)),
-            lerp(self.cam_target.z, look_at.z, clamp(dt * 11.0, 0.0, 1.0)),
+            lerp(self.cam_target.x, look_at.x, clamp(dt * 16.0, 0.0, 1.0)),
+            lerp(self.cam_target.y, look_at.y, clamp(dt * 16.0, 0.0, 1.0)),
+            lerp(self.cam_target.z, look_at.z, clamp(dt * 16.0, 0.0, 1.0)),
         );
     }
 
@@ -1962,6 +1950,24 @@ impl Engine {
             p.pos.z += p.vel.z * dt;
             i += 1;
         }
+        // Subtle pulsing luminous halo particles rising gently around the active player unicorn when zoomed out,
+        // so you can ALWAYS spot your player character instantaneously even from 60m aerial overview!
+        if self.cam_dist > 16.0 && self.rng.chance(0.45) {
+            let u = &self.unicorns[self.active_idx];
+            let a = self.time * 4.0 + self.rng.range(0.0, TAU);
+            let p = Particle {
+                pos: u.pos.add(Vec3::new(a.cos() * 1.15, 0.35 + self.rng.range(0.0, 2.2), a.sin() * 1.15)),
+                vel: Vec3::new(0.0, 1.8, 0.0),
+                color: u.pheno.horn_color,
+                emissive: 2.8,
+                size: 0.14,
+                life: 0.85,
+                max_life: 0.85,
+                gravity: 0.0,
+            };
+            self.push_particle(p);
+        }
+
         for _ in 0..4 {
             if self.particles.len() < 340 {
                 self.spawn_ambient_particle();
@@ -2187,11 +2193,7 @@ impl Engine {
 
         // Top 16 closest Dynamic Point Lights
         let mut cand: Vec<(f32, [f32; 8])> = Vec::with_capacity(64);
-        let focus = if self.camera_mode == CameraMode::FreeExplore {
-            self.free_cam_focus
-        } else {
-            self.unicorns[self.active_idx].pos
-        };
+        let focus = self.unicorns[self.active_idx].pos;
 
         for (i, u) in self.unicorns.iter().enumerate() {
             let horn_pos = u.pos.add(Vec3::new(u.yaw.sin() * 0.9, 1.95 * u.scale(), u.yaw.cos() * 0.9));

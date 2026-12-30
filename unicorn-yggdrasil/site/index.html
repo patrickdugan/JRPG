@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Yggdrasil Unicorn Forest — Rust WASM Micro-Voxel Simulation</title>
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <canvas id="gl-canvas" tabindex="0" aria-label="Yggdrasil Unicorn Forest 3D Micro-Voxel Viewport"></canvas>
@@ -64,7 +64,7 @@
     <div class="panel top-right">
       <div class="world-row world-theme-row">
         <b id="hud-theme" class="rainbow-text">Emerald Yggdrasil Spire</b>
-        <button id="btn-randomize" class="mini-btn" title="Generate a brand-new randomized Yggdrasil world [N]">🎲 Seed #<span id="hud-seed">2026</span></button>
+        <button id="btn-randomize" tabindex="-1" class="mini-btn" title="Generate a brand-new randomized Yggdrasil world [N]">🎲 Seed #<span id="hud-seed">2026</span></button>
       </div>
       <div class="world-row"><span class="k">Zone</span><b id="hud-biome">Whispering Unicorn Forest</b></div>
       <div class="world-row"><span class="k">Elevation / Zoom</span><b id="hud-alt">5.0m • 7.4m</b></div>
@@ -104,6 +104,7 @@
         <span><kbd>G</kbd> Genetics</span>
         <span><kbd>T</kbd> Light</span>
         <span><kbd>C</kbd> Cam</span>
+        <span><kbd>P</kbd> Center</span>
         <span><kbd>H</kbd> HUD</span>
       </div>
     </div>
@@ -126,6 +127,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>

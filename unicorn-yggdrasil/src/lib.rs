@@ -347,6 +347,14 @@ mod tests {
         let init_hit = eng.world.raycast_camera_hit(eng.cam_target, eng.cam_pos);
         assert!(init_hit > 0.90, "Starting camera should have an unobstructed view, hit={}", init_hit);
 
+        // Verify the player unicorn projects DEAD-CENTER on camera (screen x,y ~ 0.50, 0.50)!
+        let u0 = &eng.unicorns[0];
+        let p_center = u0.pos.add(crate::math::Vec3::new(0.0, 1.18 * u0.scale(), 0.0));
+        let vp: [f32; 16] = eng.globals_buf[0..16].try_into().unwrap();
+        let (sx, sy, vis) = crate::math::project_point(p_center, &vp);
+        assert!(vis && (sx - 0.5).abs() < 0.04 && (sy - 0.5).abs() < 0.04,
+            "Player unicorn must be dead-center on camera! got ({:.3}, {:.3}, vis={})", sx, sy, vis);
+
         println!(
             "Expanded Chunked World ({} seed #{}): {} verts, {} tris across {} chunks ({} satellite islets)",
             eng.world.theme.label(),

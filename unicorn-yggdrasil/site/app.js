@@ -2,8 +2,8 @@
 // binds 100% keyboard controls + Scroll-to-Zoom + Drag-Orbit + Live Hoof Digging,
 // Water Spring Flow, Crystal Spire Raising, Diet Flora Blooms, and Randomized World Explorer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=4';
-import { Soundscape } from './audio.js?v=4';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=5';
+import { Soundscape } from './audio.js?v=5';
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -36,6 +36,7 @@ const ACTION_KEYS = {
   KeyN: 15,                  // Randomize Brand-New Yggdrasil Archipelago Seed!
   Equal: 16, BracketRight: 16, // Keyboard Zoom In
   Minus: 17, BracketLeft: 17,  // Keyboard Zoom Out
+  KeyP: 18, Home: 18,          // Re-Center Camera Directly Behind Player Unicorn!
 };
 
 const decoder = new TextDecoder('utf-8');
@@ -52,7 +53,7 @@ async function boot() {
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=4', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=5', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
@@ -128,6 +129,7 @@ async function boot() {
       wasm.trigger_action(15);
       latestHud = readHudJson(wasm);
       updateHudDom(latestHud, fpsDisplay);
+      btnRandomize.blur();
       canvas.focus();
     });
   }

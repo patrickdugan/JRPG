@@ -242,31 +242,22 @@ impl VoxelWorld {
         )
     }
 
-    /// 3D raycast for camera spring-arm collision against ALL solid terrain, roots, trunks & leaves.
+    /// 3D raycast for camera spring-arm collision against solid rock/terrain/trunks (ignores foliage & water
+    /// so cameras never get pushed inside the player unicorn when trotting under magic forest canopies!).
     pub fn raycast_camera_hit(&self, origin: Vec3, target: Vec3) -> f32 {
         let delta = target.sub(origin);
         let dist = delta.len();
-        if dist < 0.25 {
+        if dist < 2.2 {
             return 1.0;
         }
-        let steps = (dist / 0.18).ceil() as i32;
-        for s in 2..=steps {
+        let steps = (dist / 0.22).ceil() as i32;
+        for s in 3..=steps {
             let t = s as f32 / steps as f32;
             let p = origin.add(delta.scale(t));
             let (vx, vy, vz) = Self::world_to_voxel(p.x, p.y, p.z);
-            let hit_solid = |dx: i32, dy: i32, dz: i32| -> bool {
-                let m = self.get(vx + dx, vy + dy, vz + dz);
-                m != 0 && !is_water_voxel(m)
-            };
-            if hit_solid(0, 0, 0)
-                || hit_solid(1, 0, 0)
-                || hit_solid(-1, 0, 0)
-                || hit_solid(0, 1, 0)
-                || hit_solid(0, -1, 0)
-                || hit_solid(0, 0, 1)
-                || hit_solid(0, 0, -1)
-            {
-                return ((s as f32 - 2.2) / steps as f32).max(0.18);
+            let m = self.get(vx, vy, vz);
+            if is_walkable_surface(m) {
+                return ((s as f32 - 2.0) / steps as f32).max(2.6 / dist);
             }
         }
         1.0
