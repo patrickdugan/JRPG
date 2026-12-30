@@ -1,6 +1,6 @@
-// Authentic Treyarch Spider-Man 2 (PS2) movement, smooth conveyor web-swinging,
-// charge-jump, wall-crawl/wall-run + wall-jumping chains, dive-bomb slingshot,
-// web-zip, air tricks, combat, and heroic one-arm Car/Jeepney Catch & Crash physics!
+// Realistic Treyarch Spider-Man 2 (PS2) Viscoelastic Web-Slinging Physics,
+// Dual-Web Elastic Slingshot, Unscripted Angle-Based Wall Faceplants,
+// Vertical Wall-Climb / Wall-Run + Wall-Jumping, Car Catch & Crash, and 4-Hit Fist-Fight Combat!
 // Pure JS (zero DOM dependencies) so it can be unit-tested headlessly in Node.js.
 
 import {
@@ -12,7 +12,12 @@ import {
 
 export const PLAYER_RADIUS = 0.42;
 export const PLAYER_HEIGHT = 1.34;
-const GRAVITY = -31.0;
+const GRAVITY = -29.5;
+const AIR_DRAG_QUAD = 0.0038; // Realistic quadratic air resistance
+
+// Viscoelastic spider-silk constants (Hooke's law + damping!)
+const SILK_K = 42.0; // Spring stiffness (N / (kg*m))
+const SILK_C = 6.8;  // Viscous radial damping (1/s)
 
 export const TRICK_NAMES = {
   1: 'KALYE BACKFLIP!',
@@ -25,49 +30,68 @@ export function createPlayerState() {
   return {
     pos: { x: 0, y: 0.06, z: 6 },
     vel: { x: 0, y: 0, z: 0 },
-    yaw: Math.PI, // Facing north (-Z) toward Barangay hoops & Kalye Spire!
+    yaw: Math.PI,
     turnRate: 0,
-    mode: 'ground', // 'ground' | 'air' | 'swing' | 'wall' | 'zip' | 'car_catch'
+    mode: 'ground', // 'ground' | 'air' | 'swing' | 'wall' | 'zip' | 'car_catch' | 'faceplant'
     perched: false,
     groundY: 0,
 
-    // Charge Jump (works on BOTH ground & skyscraper walls!)
+    // Charge Jump (ground & wall)
     chargeJump: 0,
     chargeHolding: false,
 
-    // Smooth Conveyor Pendulum Web-Swinging (strictly attached to real buildings!)
-    anchor: null,
+    // Realistic Viscoelastic Pendulum + Dual-Web Elastic Slingshot!
+    anchor: null,       // Primary web { x, y, z, nx, ny, nz, buildingId, side }
+    secondAnchor: null, // Secondary elastic web (dual-web slingshot OR lingering transition whip!)
+    secondRopeLen: 20,
+    secondWebTimer: 0,  // Remaining overlap duration during fast two-web transitions
     previewAnchor: null,
     ropeLen: 22,
     targetRopeLen: 22,
-    swingHand: 1, // -1 left, +1 right (alternates down avenues)
+    webStretch: 0,      // Current elastic stretch delta (meters > 0 when pulling taut!)
+    webTension: 0,      // Normalized 0..1 tension for audio/HUD
+    swingHand: 1,       // -1 left, +1 right
     swingTime: 0,
-    webShootProgress: 1, // 0..1 fast whip-out from Toto's wrist onto building facade!
-    swingTensionBlend: 1, // Smooth conveyor catch ramp (zero velocity jerk)
-    conveyorGlideTimer: 0, // Brief silky apex glide before auto-firing next building web!
-    conveyorChain: 0, // Consecutive smooth building swings chained
+    webShootProgress: 1,
+    conveyorGlideTimer: 0,
+    conveyorChain: 0,
     lastAnchorBuildingId: 0,
+    lastReleaseTime: 10, // Seconds since last web release (for rapid two-web transition detection)
+    lastReleasedAnchor: null,
+    lastReleasedRopeLen: 20,
     swingBoostCooldown: 0,
     swingReleaseGrace: 0,
+
+    // Unscripted Angle-Based Wall Faceplant!
+    faceplantTimer: 0,
+    faceplantDuration: 0.85,
+    faceplantNormal: { x: 0, y: 0, z: 1 },
+    faceplantBuilding: null,
+    faceplantImpactSpeed: 0,
+    faceplantAngleDeg: 0,
+    faceplantCount: 0,
 
     // Web-Zip
     previewZip: null,
     zipTarget: null,
     zipTimer: 0,
 
-    // Wall-Crawl, Wall-Run & Wall-Jumping Chains
+    // Vertical Wall-Climb, Wall-Run & Wall-Jumping
     wallNormal: { x: 0, y: 0, z: 1 },
     wallBuilding: null,
+    wallClimbInputX: 0,
+    wallClimbInputY: 0,
+    wallRunning: false,
     wallCooldown: 0,
     wallJumpFlipTimer: 0,
     wallJumpChain: 0,
     lastWallBuildingId: 0,
 
-    // Heroic Car / Jeepney Catch Stance & Crash!
+    // Heroic Car / Jeepney Catch Stance & Crash
     caughtVehicle: null,
     carCatchTimer: 0,
     carCatchDuration: 1.32,
-    carCatchPhase: 'none', // 'none' | 'impact' | 'skid' | 'crash'
+    carCatchPhase: 'none',
     carCatchInitialSpeed: 16,
     carCrashedTriggered: false,
     carCatchCooldown: 0,
@@ -82,7 +106,7 @@ export function createPlayerState() {
     pendingStyle: 0,
     styleCombo: 0,
 
-    // Hero Progression, Health & Gagamba-Sense Reflex Slow-Mo
+    // Hero Stats & Reflex Slow-Mo
     hp: 100,
     maxHp: 100,
     reflex: 100,
@@ -91,10 +115,13 @@ export function createPlayerState() {
     heroPoints: 0,
     tokensCollected: 0,
 
-    // Combat & Spider-Sense Tingle
+    // 4-Hit Fist-Fight Brawler Combat & Spider-Sense Tingle
     comboStep: 0,
+    comboResetTimer: 0,
     attackTimer: 0,
     attackCooldown: 0,
+    heavyAttacking: false,
+    hitstopTimer: 0,
     webShotTimer: 0,
     webShotCooldown: 0,
     dodgeTimer: 0,
@@ -102,7 +129,7 @@ export function createPlayerState() {
     tingleTimer: 0,
     hurtCooldown: 0,
 
-    // Telemetry & Events pushed each frame for audio/HUD/particles
+    // Telemetry & Events
     speedKph: 0,
     maxSpeedKph: 0,
     altitude: 0,
@@ -114,7 +141,19 @@ function pushEvent(p, type, data = {}) {
   p.events.push({ type, ...data });
 }
 
-function attachWebSwing(p, anchor, isConveyorChain = false) {
+function attachWebSwing(p, anchor, isChain = false) {
+  // If Toto fires a new web very quickly after releasing the previous web (< 0.42s),
+  // keep a brief lingering elastic overlap from the previous web so rapid two-web transitions
+  // produce real elastic slingshot OR bad-angle lateral whip!
+  if (p.lastReleasedAnchor && p.lastReleaseTime < 0.42 && p.lastReleasedAnchor.buildingId !== anchor.buildingId) {
+    p.secondAnchor = { ...p.lastReleasedAnchor };
+    p.secondRopeLen = Math.max(8, p.lastReleasedRopeLen * 0.96);
+    p.secondWebTimer = 0.28;
+  } else {
+    p.secondAnchor = null;
+    p.secondWebTimer = 0;
+  }
+
   p.mode = 'swing';
   p.perched = false;
   p.diving = false;
@@ -125,15 +164,16 @@ function attachWebSwing(p, anchor, isConveyorChain = false) {
   p.lastAnchorBuildingId = anchor.buildingId || 0;
   p.swingHand = anchor.side < 0 ? -1 : 1;
   p.swingTime = 0;
-  p.webShootProgress = 0.08; // Visibly shoots out from Toto's wrist to the building wall!
-  p.swingTensionBlend = isConveyorChain ? 0.25 : 0.18;
+  p.webShootProgress = 0.08;
+  p.webStretch = 0;
+  p.webTension = 0;
   p.conveyorGlideTimer = 0;
-  p.conveyorChain = isConveyorChain ? Math.min(p.conveyorChain + 1, 12) : 1;
+  p.conveyorChain = isChain ? Math.min(p.conveyorChain + 1, 12) : 1;
 
   const dist = v3Dist(p.pos, p.anchor);
-  // Start exact at current distance (zero stretch/jerk!), then smoothly conveyor-reel to ideal athletic arc length!
-  p.ropeLen = clamp(dist, 9, 76);
-  p.targetRopeLen = clamp(dist * 0.86, 13, 33);
+  // Real natural rest length starts slightly below current distance so silk pulls taut organically
+  p.ropeLen = clamp(dist * 0.985, 8.5, 76);
+  p.targetRopeLen = clamp(dist * 0.88, 12.5, 34);
 
   if (p.pendingStyle > 0) {
     const banked = Math.round(p.pendingStyle * (1 + Math.min(p.styleCombo, 6) * 0.25));
@@ -142,13 +182,57 @@ function attachWebSwing(p, anchor, isConveyorChain = false) {
     pushEvent(p, 'style_bank', { points: banked, combo: p.styleCombo });
     p.pendingStyle = 0;
   }
-  pushEvent(p, 'web_attach', { anchor: { ...p.anchor }, hand: p.swingHand, conveyorChain: p.conveyorChain });
+  pushEvent(p, 'web_attach', {
+    anchor: { ...p.anchor },
+    hand: p.swingHand,
+    conveyorChain: p.conveyorChain,
+    dualOverlap: !!p.secondAnchor,
+  });
+}
+
+// Apply Hooke's law viscoelastic spider-silk force for one anchored tether
+function applyElasticTether(p, anchor, restLen, dt, weight = 1.0) {
+  const rx = p.pos.x - anchor.x;
+  const ry = p.pos.y - anchor.y;
+  const rz = p.pos.z - anchor.z;
+  const dist = Math.hypot(rx, ry, rz) || 1e-4;
+  if (dist <= restLen) return 0;
+
+  const nx = rx / dist;
+  const ny = ry / dist;
+  const nz = rz / dist;
+  const stretch = dist - restLen;
+  const vRadial = p.vel.x * nx + p.vel.y * ny + p.vel.z * nz;
+
+  // Elastic tension pulls inward along -n; viscous damping arrests outward stretch cleanly
+  const springAccel = SILK_K * stretch * weight;
+  const dampAccel = vRadial > 0 ? SILK_C * vRadial * weight : SILK_C * 0.22 * vRadial * weight;
+  const totalPull = Math.max(0, springAccel + dampAccel);
+
+  p.vel.x -= nx * totalPull * dt;
+  p.vel.y -= ny * totalPull * dt;
+  p.vel.z -= nz * totalPull * dt;
+
+  // Maximum physical silk elongation limit (prevents extreme dive clipping through floor)
+  const maxAllowed = restLen + Math.min(2.6, restLen * 0.14);
+  if (dist > maxAllowed) {
+    p.pos.x = anchor.x + nx * maxAllowed;
+    p.pos.y = anchor.y + ny * maxAllowed;
+    p.pos.z = anchor.z + nz * maxAllowed;
+    const outNow = p.vel.x * nx + p.vel.y * ny + p.vel.z * nz;
+    if (outNow > 0) {
+      p.vel.x -= nx * outNow;
+      p.vel.y -= ny * outNow;
+      p.vel.z -= nz * outNow;
+    }
+  }
+
+  return stretch;
 }
 
 function executeWallJump(p, nx, nz, contactX, contactY, contactZ, camFwd, charge = 0, buildingId = 0) {
   const awaySpd = 17.5 + charge * 13.0;
   const upSpd = 20.0 + charge * 13.5;
-  // Strip any component of camFwd pointing BACK into the wall so wall-jumps NEVER pull you back into the same building!
   let steerX = camFwd.x;
   let steerZ = camFwd.z;
   const intoWall = steerX * nx + steerZ * nz;
@@ -163,7 +247,7 @@ function executeWallJump(p, nx, nz, contactX, contactY, contactZ, camFwd, charge
 
   p.mode = 'air';
   p.wallBuilding = null;
-  p.wallCooldown = 0.20;
+  p.wallCooldown = 0.22;
   p.wallJumpFlipTimer = 0.44;
   p.chargeJump = 0;
   p.chargeHolding = false;
@@ -189,7 +273,7 @@ function executeWallJump(p, nx, nz, contactX, contactY, contactZ, camFwd, charge
 }
 
 function checkVehicleBumpAndCatch(p, city) {
-  if (p.carCatchCooldown > 0 || p.pos.y > 2.65 || p.mode === 'swing' || p.mode === 'zip' || p.mode === 'wall' || p.mode === 'car_catch') {
+  if (p.carCatchCooldown > 0 || p.pos.y > 2.65 || p.mode === 'swing' || p.mode === 'zip' || p.mode === 'wall' || p.mode === 'car_catch' || p.mode === 'faceplant') {
     return false;
   }
   for (const v of city.jeepneys) {
@@ -204,7 +288,6 @@ function checkVehicleBumpAndCatch(p, city) {
     const along = dx * fx + dz * fz;
     const lateral = dx * rx + dz * rz;
 
-    // Generous front bumper + body collision envelope so bumping into any moving car/jeepney always triggers the catch!
     if (Math.abs(lateral) <= v.halfW + 0.92 && along >= -v.halfL * 0.75 && along <= v.halfL + 1.55) {
       p.mode = 'car_catch';
       p.perched = false;
@@ -212,6 +295,7 @@ function checkVehicleBumpAndCatch(p, city) {
       p.chargeJump = 0;
       p.chargeHolding = false;
       p.anchor = null;
+      p.secondAnchor = null;
       p.caughtVehicle = v;
       p.carCatchTimer = 0;
       p.carCatchDuration = 1.32;
@@ -220,7 +304,6 @@ function checkVehicleBumpAndCatch(p, city) {
       p.carCrashedTriggered = false;
 
       v.caughtByPlayer = true;
-      // Snap Toto cleanly right in front of the oncoming bumper facing directly INTO the car!
       p.pos.x = v.x + fx * (v.halfL + 0.66);
       p.pos.z = v.z + fz * (v.halfL + 0.66);
       p.pos.y = 0;
@@ -243,10 +326,21 @@ function checkVehicleBumpAndCatch(p, city) {
 export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies = []) {
   p.events.length = 0;
 
+  // Brief punch impact hitstop freeze (crunchy PS2 fist-fight feedback!)
+  if (p.hitstopTimer > 0) {
+    p.hitstopTimer = Math.max(0, p.hitstopTimer - dt);
+    return;
+  }
+
   // Timers
+  p.lastReleaseTime = Math.min(10, p.lastReleaseTime + dt);
   if (p.swingBoostCooldown > 0) p.swingBoostCooldown = Math.max(0, p.swingBoostCooldown - dt);
   if (p.swingReleaseGrace > 0) p.swingReleaseGrace = Math.max(0, p.swingReleaseGrace - dt);
   if (p.conveyorGlideTimer > 0) p.conveyorGlideTimer = Math.max(0, p.conveyorGlideTimer - dt);
+  if (p.secondWebTimer > 0) {
+    p.secondWebTimer = Math.max(0, p.secondWebTimer - dt);
+    if (p.secondWebTimer <= 0) p.secondAnchor = null;
+  }
   if (p.wallCooldown > 0) p.wallCooldown = Math.max(0, p.wallCooldown - dt);
   if (p.wallJumpFlipTimer > 0) p.wallJumpFlipTimer = Math.max(0, p.wallJumpFlipTimer - dt);
   if (p.carCatchCooldown > 0) p.carCatchCooldown = Math.max(0, p.carCatchCooldown - dt);
@@ -254,6 +348,10 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   if (p.trickCooldown > 0) p.trickCooldown = Math.max(0, p.trickCooldown - dt);
   if (p.attackTimer > 0) p.attackTimer = Math.max(0, p.attackTimer - dt);
   if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+  if (p.comboResetTimer > 0) {
+    p.comboResetTimer = Math.max(0, p.comboResetTimer - dt);
+    if (p.comboResetTimer <= 0) p.comboStep = 0;
+  }
   if (p.webShotTimer > 0) p.webShotTimer = Math.max(0, p.webShotTimer - dt);
   if (p.webShotCooldown > 0) p.webShotCooldown = Math.max(0, p.webShotCooldown - dt);
   if (p.dodgeTimer > 0) p.dodgeTimer = Math.max(0, p.dodgeTimer - dt);
@@ -300,11 +398,48 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
 
   // Live anchor & zip previews (strictly real unobstructed building surfaces!)
   const travelDir = Math.hypot(p.vel.x, p.vel.z) > 4.5
-    ? { x: p.vel.x * 0.6 + camFwd.x * 0.4, y: 0, z: p.vel.z * 0.6 + camFwd.z * 0.4 }
+    ? { x: p.vel.x * 0.55 + camFwd.x * 0.45, y: 0, z: p.vel.z * 0.55 + camFwd.z * 0.45 }
     : (hasMove ? { x: moveX, y: 0, z: moveZ } : camFwd);
 
   p.previewAnchor = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.conveyorGlideTimer > 0 ? p.lastAnchorBuildingId : 0);
   p.previewZip = findBestZipTarget(city, p.pos, lookDir3D);
+
+  // === UNSCRIPTED ANGLE-BASED WALL FACEPLANT RECOVERY ===
+  if (p.mode === 'faceplant') {
+    p.faceplantTimer -= dt;
+    const elapsed = p.faceplantDuration - p.faceplantTimer;
+    // Brief 0.25s cartoon splat stick, then slowly slide limply down the skyscraper facade!
+    if (elapsed > 0.25) {
+      p.vel.y = lerp(p.vel.y, -4.8, clamp(dt * 4, 0, 1));
+      p.pos.y = Math.max(0, p.pos.y + p.vel.y * dt);
+    } else {
+      p.vel.x = p.vel.y = p.vel.z = 0;
+    }
+
+    // Recovery backflip off wall if player taps Jump after initial splat!
+    if (input.jumpPressed && elapsed > 0.26) {
+      p.mode = 'air';
+      p.vel.x = p.faceplantNormal.x * 11;
+      p.vel.y = 13.5;
+      p.vel.z = p.faceplantNormal.z * 11;
+      p.wallCooldown = 0.35;
+      p.wallJumpFlipTimer = 0.4;
+      pushEvent(p, 'dodge');
+    } else if (p.faceplantTimer <= 0 || p.pos.y <= 0.05) {
+      // Peel & tumble backward off the wall!
+      p.mode = p.pos.y <= 0.05 ? 'ground' : 'air';
+      p.vel.x = p.faceplantNormal.x * 5.2;
+      p.vel.y = p.pos.y <= 0.05 ? 0 : 3.0;
+      p.vel.z = p.faceplantNormal.z * 5.2;
+      p.wallCooldown = 0.45;
+      p.faceplantBuilding = null;
+    }
+
+    p.groundY = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.5).y;
+    p.altitude = Math.max(0, p.pos.y);
+    p.speedKph = v3Len(p.vel) * 3.6;
+    return;
+  }
 
   // === 3-BEAT CINEMATIC HEROIC CAR / JEEPNEY CATCH STANCE & CRASH ===
   if (p.mode === 'car_catch') {
@@ -319,7 +454,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       const t = clamp(p.carCatchTimer / p.carCatchDuration, 0, 1);
 
       if (t < 0.11) {
-        // BEAT 1: Impact catch hitstop! Palm slams flat onto the oncoming grille!
         p.carCatchPhase = 'impact';
         v.crumple = 0.16;
         v.pitch = -0.05;
@@ -328,7 +462,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.pos.y = 0;
         p.yaw = Math.atan2(-fx, -fz);
       } else if (t < 0.64) {
-        // BEAT 2: Braced skid-stop resistance — sneakers/tsinelas carve smoking sparks into the asphalt!
         p.carCatchPhase = 'skid';
         const skidT = (t - 0.11) / 0.53;
         const curSpd = p.carCatchInitialSpeed * Math.pow(1 - skidT, 1.35);
@@ -342,7 +475,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           else { v.x = v.pos; v.z = v.roadCoord + v.laneOffset; }
         }
         v.crumple = 0.16 + skidT * 0.44;
-        v.pitch = -0.04 + skidT * 0.18; // Rear end begins lifting under fierce braking torque!
+        v.pitch = -0.04 + skidT * 0.18;
 
         p.pos.x = v.x + fx * (v.halfL + 0.66);
         p.pos.z = v.z + fz * (v.halfL + 0.66);
@@ -353,7 +486,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.vel.z = fz * curSpd;
         pushEvent(p, 'car_skid', { x: p.pos.x, y: 0.14, z: p.pos.z, fx, fz });
       } else {
-        // BEAT 3: ARM-THRUST TOTAL CRASH SLAM! Rear wheels fly up & car slams down crumpled & smoking!
         p.carCatchPhase = 'crash';
         if (!p.carCrashedTriggered) {
           p.carCrashedTriggered = true;
@@ -361,7 +493,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           v.crashed = true;
           v.crumple = 1.0;
           v.crashTimer = 12.0;
-          v.pitch = 0.56; // Dramatic rear-end flip up off Toto's palm!
+          v.pitch = 0.56;
           v.roll = (v.id % 2 === 0 ? 1 : -1) * 0.18;
           v.crashBounceVel = 6.2;
           p.vel.x = 0; p.vel.y = 0; p.vel.z = 0;
@@ -378,7 +510,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
             points: 250,
           });
         } else {
-          // Animate dramatic crash bounce & pitch settle while Toto holds heroic victory stance!
           v.y += v.crashBounceVel * dt;
           v.crashBounceVel -= 22 * dt;
           if (v.y < 0) {
@@ -389,7 +520,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         }
       }
 
-      // Allow stylish backflip jump right off the crashed car hood after crash, or auto-release after hero stance!
       if (input.jumpPressed && t >= 0.62) {
         v.caughtByPlayer = false;
         p.caughtVehicle = null;
@@ -417,7 +547,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     return;
   }
 
-  // Check if an oncoming car/jeepney bumps into Toto right now!
+  // Check if an oncoming car/jeepney bumps into Toto
   if (checkVehicleBumpAndCatch(p, city)) {
     p.groundY = 0;
     p.altitude = Math.max(0, p.pos.y);
@@ -425,15 +555,15 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     return;
   }
 
-  // === DODGE ===
+  // === DODGE (works on ground or air, triggers Perfect Dodge Slow-Mo Counter if Gagamba-Sense tingled!) ===
   if (input.dodgePressed && p.dodgeCooldown <= 0 && p.mode !== 'swing') {
     p.dodgeTimer = 0.38;
-    p.dodgeCooldown = 0.55;
+    p.dodgeCooldown = 0.52;
     const dodgeDirX = hasMove ? moveX : -Math.sin(p.yaw);
     const dodgeDirZ = hasMove ? moveZ : -Math.cos(p.yaw);
-    p.vel.x = dodgeDirX * 16;
-    p.vel.z = dodgeDirZ * 16;
-    p.vel.y = Math.max(p.vel.y, 7.5);
+    p.vel.x = dodgeDirX * 16.5;
+    p.vel.z = dodgeDirZ * 16.5;
+    p.vel.y = Math.max(p.vel.y, 7.8);
     p.mode = 'air';
     p.perched = false;
     const perfect = p.tingleTimer > 0;
@@ -446,14 +576,17 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   }
 
-  // === COMBAT: MELEE STRIKE ===
-  if (input.attackPressed && p.attackCooldown <= 0 && p.mode !== 'swing' && p.mode !== 'zip') {
-    p.attackTimer = 0.24;
-    p.attackCooldown = 0.28;
-    p.comboStep = (p.comboStep % 3) + 1;
+  // === FIST-FIGHT BRAWLER COMBAT: 4-HIT COMBO + HEAVY HAYMAKER ===
+  if ((input.attackPressed || input.heavyAttackPressed) && p.attackCooldown <= 0 && p.mode !== 'swing' && p.mode !== 'zip') {
+    const isHeavy = !!input.heavyAttackPressed;
+    p.heavyAttacking = isHeavy;
+    p.attackTimer = isHeavy ? 0.34 : 0.24;
+    p.attackCooldown = isHeavy ? 0.42 : 0.25;
+    p.comboStep = isHeavy ? 4 : ((p.comboStep % 4) + 1);
+    p.comboResetTimer = 1.15;
 
     let target = null;
-    let bestD = 8.2;
+    let bestD = 9.0;
     for (const e of enemies) {
       if (e.defeated) continue;
       const d = v3Dist(p.pos, e.pos);
@@ -464,38 +597,61 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       const dz = target.pos.z - p.pos.z;
       p.yaw = Math.atan2(dx, dz);
       const dist = Math.hypot(dx, dz) || 1;
-      if (dist > 1.7) {
-        p.vel.x = (dx / dist) * 16;
-        p.vel.z = (dz / dist) * 16;
+      if (dist > 1.85) {
+        p.vel.x = (dx / dist) * 18;
+        p.vel.z = (dz / dist) * 18;
       }
-      pushEvent(p, 'melee_hit', { enemyId: target.id, comboStep: p.comboStep, x: target.pos.x, y: target.pos.y + 1, z: target.pos.z });
+      // Crunchy 45ms impact hitstop on finishers & boss punches!
+      if (p.comboStep >= 3 || isHeavy) {
+        p.hitstopTimer = 0.042;
+      }
+      pushEvent(p, 'melee_hit', {
+        enemyId: target.id,
+        comboStep: p.comboStep,
+        heavy: isHeavy,
+        x: target.pos.x,
+        y: target.pos.y + (target.isBoss ? 1.5 : 1.0),
+        z: target.pos.z,
+      });
     } else {
-      pushEvent(p, 'melee_whiff', { comboStep: p.comboStep });
+      pushEvent(p, 'melee_whiff', { comboStep: p.comboStep, heavy: isHeavy });
     }
   }
 
-  // === COMBAT: WEB-SHOT / WEB-WRAP ===
+  // === DUAL-WEB ELASTIC SLINGSHOT (Press K/Web while swinging -> fire SECOND elastic web!) OR COMBAT WEB-SHOT ===
   if (input.webShotPressed && p.webShotCooldown <= 0) {
-    p.webShotTimer = 0.22;
-    p.webShotCooldown = 0.36;
-    let target = null;
-    let bestD = 26;
-    for (const e of enemies) {
-      if (e.defeated) continue;
-      const d = v3Dist(p.pos, e.pos);
-      if (d < bestD) { bestD = d; target = e; }
-    }
-    if (target) {
-      p.yaw = Math.atan2(target.pos.x - p.pos.x, target.pos.z - p.pos.z);
-      pushEvent(p, 'web_shot_hit', { enemyId: target.id, targetPos: { ...target.pos } });
+    if (p.mode === 'swing' && p.anchor) {
+      // Fire a REAL SECOND elastic web-line strictly to a DIFFERENT skyscraper for dual-web elastic slingshot!
+      const second = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.anchor.buildingId, true);
+      if (second) {
+        p.secondAnchor = { ...second };
+        p.secondRopeLen = clamp(v3Dist(p.pos, second) * 0.86, 9, 44);
+        p.secondWebTimer = 0.65;
+        p.webShotCooldown = 0.45;
+        pushEvent(p, 'dual_web_fire', { anchor: { ...second } });
+      }
     } else {
-      pushEvent(p, 'web_shot', {
-        targetPos: {
-          x: p.pos.x + Math.sin(p.yaw) * 18,
-          y: p.pos.y + 1.2,
-          z: p.pos.z + Math.cos(p.yaw) * 18,
-        },
-      });
+      p.webShotTimer = 0.22;
+      p.webShotCooldown = 0.34;
+      let target = null;
+      let bestD = 28;
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        const d = v3Dist(p.pos, e.pos);
+        if (d < bestD) { bestD = d; target = e; }
+      }
+      if (target) {
+        p.yaw = Math.atan2(target.pos.x - p.pos.x, target.pos.z - p.pos.z);
+        pushEvent(p, 'web_shot_hit', { enemyId: target.id, targetPos: { ...target.pos } });
+      } else {
+        pushEvent(p, 'web_shot', {
+          targetPos: {
+            x: p.pos.x + Math.sin(p.yaw) * 18,
+            y: p.pos.y + 1.2,
+            z: p.pos.z + Math.cos(p.yaw) * 18,
+          },
+        });
+      }
     }
   }
 
@@ -503,6 +659,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   if (input.zipPressed && p.previewZip && p.mode !== 'zip') {
     p.mode = 'zip';
     p.anchor = null;
+    p.secondAnchor = null;
     p.diving = false;
     p.chargeJump = 0;
     p.chargeHolding = false;
@@ -519,7 +676,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     pushEvent(p, 'web_zip', { target: { ...p.zipTarget } });
   }
 
-  // === INITIATE OR CONVEYOR-CHAIN PENDULUM WEB-SWING OFF REAL BUILDINGS ===
+  // === INITIATE OR CHAIN VISCOELASTIC WEB-SWING OFF REAL BUILDINGS ===
   const wantsSwing = input.swingHeld && p.mode !== 'zip' && p.mode !== 'wall';
   if (wantsSwing && p.mode !== 'swing' && p.previewAnchor && p.conveyorGlideTimer <= 0) {
     const nearFrontWall = hasMove && city.buildings.some((b) => {
@@ -531,10 +688,10 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     const canStartSwing = !nearFrontWall && (p.mode === 'air' || (p.mode === 'ground' && input.swingJustPressed));
     if (canStartSwing) {
       if (p.mode === 'ground') {
-        p.pos.y += 0.7;
-        p.vel.y = Math.max(p.vel.y, 9.0);
-        p.vel.x += travelDir.x * 6.5;
-        p.vel.z += travelDir.z * 6.5;
+        p.pos.y += 0.75;
+        p.vel.y = Math.max(p.vel.y, 9.2);
+        p.vel.x += travelDir.x * 6.0;
+        p.vel.z += travelDir.z * 6.0;
       }
       attachWebSwing(p, p.previewAnchor, p.conveyorChain > 0 && p.mode === 'air');
     }
@@ -569,28 +726,34 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   } else if (p.mode === 'swing') {
     p.swingTime += dt;
-    p.webShootProgress = Math.min(1, p.webShootProgress + dt * 12.5);
-    p.swingTensionBlend = Math.min(1, p.swingTensionBlend + dt * 7.5);
+    p.webShootProgress = Math.min(1, p.webShootProgress + dt * 13.0);
 
-    // Manual release swing -> Treyarch Spider-Man 2 upward momentum launch!
+    // Manual release swing -> preserves real elastic & pendulum launch momentum!
     if (!input.swingHeld || !p.anchor) {
+      p.lastReleasedAnchor = p.anchor ? { ...p.anchor } : null;
+      p.lastReleasedRopeLen = p.ropeLen;
+      p.lastReleaseTime = 0;
       p.mode = 'air';
       p.swingReleaseGrace = 0.25;
       const spd = v3Len(p.vel);
       if (p.vel.y > -2.5 && spd > 10) {
-        const boost = clamp(spd * 0.26, 3.5, 11.5);
-        p.vel.y += boost * 0.92;
+        const elasticBonus = clamp(p.webStretch * 3.2, 0, 5.5);
+        const boost = clamp(spd * 0.22 + elasticBonus, 3.0, 12.0);
+        p.vel.y += boost * 0.88;
         const hSpd = Math.hypot(p.vel.x, p.vel.z) || 1;
-        p.vel.x += (p.vel.x / hSpd) * (boost * 0.45);
-        p.vel.z += (p.vel.z / hSpd) * (boost * 0.45);
+        p.vel.x += (p.vel.x / hSpd) * (boost * 0.42);
+        p.vel.z += (p.vel.z / hSpd) * (boost * 0.42);
         p.styleCombo = Math.min(p.styleCombo + 1, 8);
         pushEvent(p, 'swing_launch', { speed: spd });
       } else {
         pushEvent(p, 'web_release');
       }
       p.anchor = null;
+      p.secondAnchor = null;
+      p.webStretch = 0;
+      p.webTension = 0;
     } else {
-      // Mid-swing Web-Boost (Space tap!)
+      // Mid-swing Web-Boost (Space tap -> reels silk forcefully!)
       if (input.jumpPressed && p.swingBoostCooldown <= 0) {
         p.swingBoostCooldown = 0.85;
         const toA = {
@@ -605,130 +768,106 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         const dotR = tx * radial.x + ty * radial.y + tz * radial.z;
         tx -= radial.x * dotR; ty -= radial.y * dotR; tz -= radial.z * dotR;
         const tl = Math.hypot(tx, ty, tz) || 1;
-        p.vel.x += (tx / tl) * 14.0;
-        p.vel.y += (ty / tl) * 14.0 + 3.0;
-        p.vel.z += (tz / tl) * 14.0;
-        p.ropeLen = Math.max(8, p.ropeLen - 2.2);
+        p.vel.x += (tx / tl) * 13.5;
+        p.vel.y += (ty / tl) * 13.5 + 2.8;
+        p.vel.z += (tz / tl) * 13.5;
+        p.ropeLen = Math.max(8, p.ropeLen - 2.4);
+        p.targetRopeLen = Math.max(9, p.targetRopeLen - 2.4);
         pushEvent(p, 'swing_boost');
       }
 
-      // Gravity + smooth muscular downswing acceleration
-      p.vel.y += (GRAVITY - (p.vel.y < 0 ? 7.2 : 0)) * dt;
+      // 2 substeps for numerically rock-solid Hooke's-law viscoelastic pendulum integration!
+      const subSteps = 2;
+      const sdt = dt / subSteps;
+      let peakStretch = 0;
 
-      // Smooth critically-damped conveyor winch & ground-clearance reel-in (zero jerk!)
-      const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 1.5);
-      const minSwingY = surf.y + 2.8;
-      const groundSafeRope = Math.max(9, p.anchor.y - minSwingY);
-      const desiredRope = Math.min(p.targetRopeLen, groundSafeRope);
-      if (p.ropeLen > desiredRope) {
-        p.ropeLen = damp(p.ropeLen, desiredRope, 4.8, dt);
-      }
+      for (let s = 0; s < subSteps; s++) {
+        // Real gravity + subtle athletic knee-pump at bottom of pendulum arc!
+        p.vel.y += GRAVITY * sdt;
 
-      // TRUE SMOOTH CONVEYOR TANGENTIAL FLOW along the real building pendulum arc!
-      const steerDirX = hasMove ? moveX : camFwd.x;
-      const steerDirZ = hasMove ? moveZ : camFwd.z;
-      const curRx = p.pos.x - p.anchor.x;
-      const curRy = p.pos.y - p.anchor.y;
-      const curRz = p.pos.z - p.anchor.z;
-      const curD = Math.hypot(curRx, curRy, curRz) || 1;
-      const rnx = curRx / curD, rny = curRy / curD, rnz = curRz / curD;
-
-      // Project desired travel direction strictly perpendicular to rope (pure pendulum conveyor tangent!)
-      const dotSteerR = steerDirX * rnx + steerDirZ * rnz;
-      let tangX = steerDirX - rnx * dotSteerR;
-      let tangY = -rny * dotSteerR;
-      let tangZ = steerDirZ - rnz * dotSteerR;
-      const tangLen = Math.hypot(tangX, tangY, tangZ) || 1;
-      tangX /= tangLen; tangY /= tangLen; tangZ /= tangLen;
-
-      // Smooth conveyor speed floor & continuous tangential glide (feels silky & effortless, never stalls!)
-      const targetCruise = 25.0 + Math.min(p.conveyorChain, 6) * 2.2;
-      const currentAlongT = p.vel.x * tangX + p.vel.y * tangY + p.vel.z * tangZ;
-      const conveyorDrive = currentAlongT < targetCruise ? clamp((targetCruise - currentAlongT) * 2.6, 8.0, 26.0) : 7.5;
-      p.vel.x += tangX * conveyorDrive * dt;
-      p.vel.y += tangY * conveyorDrive * dt;
-      p.vel.z += tangZ * conveyorDrive * dt;
-
-      // Gentle wall-clearance cushion along the anchored building's outward normal so swings flow cleanly down avenues!
-      const anx = p.anchor.nx || 0;
-      const anz = p.anchor.nz || 0;
-      if (anx !== 0 || anz !== 0) {
-        const distFromFace = (p.pos.x - p.anchor.x) * anx + (p.pos.z - p.anchor.z) * anz;
-        if (distFromFace < 7.2) {
-          const push = (7.2 - distFromFace) * 4.2 * dt;
-          p.vel.x += anx * push;
-          p.vel.z += anz * push;
-        }
-      }
-
-      // Integrate candidate position
-      p.pos.x += p.vel.x * dt;
-      p.pos.y += p.vel.y * dt;
-      p.pos.z += p.vel.z * dt;
-
-      // Smooth pendulum radial constraint (zero abrupt snap on catch!)
-      const rx = p.pos.x - p.anchor.x;
-      const ry = p.pos.y - p.anchor.y;
-      const rz = p.pos.z - p.anchor.z;
-      const dist = Math.hypot(rx, ry, rz) || 1e-4;
-      const nx = rx / dist, ny = ry / dist, nz = rz / dist;
-
-      if (dist >= p.ropeLen) {
-        p.pos.x = p.anchor.x + nx * p.ropeLen;
-        p.pos.y = p.anchor.y + ny * p.ropeLen;
-        p.pos.z = p.anchor.z + nz * p.ropeLen;
-
-        const outward = p.vel.x * nx + p.vel.y * ny + p.vel.z * nz;
-        if (outward > 0) {
-          // Smooth conveyor velocity redirection: converts dive/fall energy smoothly into forward swing speed!
-          const redirectFactor = lerp(0.85, 1.0, p.swingTensionBlend);
-          p.vel.x -= nx * outward * redirectFactor;
-          p.vel.y -= ny * outward * redirectFactor;
-          p.vel.z -= nz * outward * redirectFactor;
+        // Smooth ground-clearance reel so low dive swings skim traffic instead of dragging pavement
+        const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 1.5);
+        const minSwingY = surf.y + 2.4;
+        const groundSafeRope = Math.max(8.5, p.anchor.y - minSwingY);
+        const desiredRope = Math.min(p.targetRopeLen, groundSafeRope);
+        if (p.ropeLen > desiredRope) {
+          p.ropeLen = damp(p.ropeLen, desiredRope, 4.2, sdt);
         }
 
-        // Smooth conveyor bottom-arc glide acceleration (~80..115 KPH natural rhythm!)
-        if (ny < -0.4) {
-          const spd = v3Len(p.vel);
-          if (spd > 2 && spd < 32) {
-            const pump = (5.2 + Math.min(p.conveyorChain, 5) * 0.45) * dt;
-            p.vel.x += (p.vel.x / spd) * pump;
-            p.vel.y += (p.vel.y / spd) * pump;
-            p.vel.z += (p.vel.z / spd) * pump;
-          }
+        // Compute true pendulum tangent for player's athletic swing-pump steering
+        const rx = p.pos.x - p.anchor.x;
+        const ry = p.pos.y - p.anchor.y;
+        const rz = p.pos.z - p.anchor.z;
+        const d = Math.hypot(rx, ry, rz) || 1;
+        const rnx = rx / d, rny = ry / d, rnz = rz / d;
+
+        const steerDirX = hasMove ? moveX : camFwd.x;
+        const steerDirZ = hasMove ? moveZ : camFwd.z;
+        const dotR = steerDirX * rnx + steerDirZ * rnz;
+        let tx = steerDirX - rnx * dotR;
+        let ty = -rny * dotR;
+        let tz = steerDirZ - rnz * dotR;
+        const tl = Math.hypot(tx, ty, tz) || 1;
+        tx /= tl; ty /= tl; tz /= tl;
+
+        // Realistic pendulum pumping: strongest near the bottom of the arc (-rny close to 1)
+        const nadirFactor = clamp(-rny * 1.15, 0.25, 1.0);
+        const pumpAccel = (hasMove ? 18.5 : 6.0) * nadirFactor;
+        p.vel.x += tx * pumpAccel * sdt;
+        p.vel.y += ty * pumpAccel * sdt;
+        p.vel.z += tz * pumpAccel * sdt;
+
+        // Quadratic aerodynamic drag
+        const sp = v3Len(p.vel);
+        if (sp > 1) {
+          const drag = AIR_DRAG_QUAD * sp;
+          p.vel.x -= p.vel.x * drag * sdt;
+          p.vel.y -= p.vel.y * drag * sdt;
+          p.vel.z -= p.vel.z * drag * sdt;
         }
+
+        // Integrate position
+        p.pos.x += p.vel.x * sdt;
+        p.pos.y += p.vel.y * sdt;
+        p.pos.z += p.vel.z * sdt;
+
+        // Apply Hooke's law viscoelastic silk tension on primary web + optional overlapping second web!
+        const st1 = applyElasticTether(p, p.anchor, p.ropeLen, sdt, 1.0);
+        let st2 = 0;
+        if (p.secondAnchor && p.secondWebTimer > 0) {
+          const w2 = clamp(p.secondWebTimer / 0.28, 0.25, 0.95);
+          st2 = applyElasticTether(p, p.secondAnchor, p.secondRopeLen, sdt, w2);
+        }
+        peakStretch = Math.max(peakStretch, st1, st2);
       }
 
-      // Smooth aerodynamic drag above cruise speed (~115 KPH); boosts & dives surge up to 165 KPH!
-      const sp = v3Len(p.vel);
-      if (sp > 32) {
-        const excess = sp - 32;
-        const damped = 32 + excess * Math.exp(-1.4 * dt);
-        const k = Math.min(damped, 46) / sp;
-        p.vel.x *= k; p.vel.y *= k; p.vel.z *= k;
-      }
+      p.webStretch = peakStretch;
+      p.webTension = clamp(peakStretch / 2.0, 0, 1);
 
-      // Orient Toto smoothly along swing direction
       const prevYaw = p.yaw;
       if (Math.hypot(p.vel.x, p.vel.z) > 1.5) {
-        const targetYaw = Math.atan2(p.vel.x, p.vel.z);
-        p.yaw = dampAngle(p.yaw, targetYaw, 10, dt);
+        p.yaw = dampAngle(p.yaw, Math.atan2(p.vel.x, p.vel.z), 10, dt);
       }
       p.turnRate = clamp((p.yaw - prevYaw) / Math.max(dt, 0.001), -6, 6);
 
-      // SMOOTH CONVEYOR AUTO-CHAIN:
-      // Once Toto sweeps past the building's front upswing sweet-spot while still holding Swing,
-      // smoothly release into a silky 0.13s apex glide and auto-shoot onto the NEXT skyscraper ahead!
-      const hDirLen = Math.hypot(p.vel.x, p.vel.z) || 1;
-      const pastBuildingHoriz = (rx * (p.vel.x / hDirLen) + rz * (p.vel.z / hDirLen)) / dist;
-      const pastApex = (p.swingTime > 0.52 && pastBuildingHoriz > 0.48 && p.vel.y > 4.2) || (p.pos.y > p.anchor.y + 1.5);
+      // Smooth conveyor auto-chain at upswing apex when holding Swing continuously down avenues
+      const rx = p.pos.x - p.anchor.x;
+      const rz = p.pos.z - p.anchor.z;
+      const dist = v3Dist(p.pos, p.anchor) || 1;
+      const hLen = Math.hypot(p.vel.x, p.vel.z) || 1;
+      const pastHoriz = (rx * (p.vel.x / hLen) + rz * (p.vel.z / hLen)) / dist;
+      const pastApex = (p.swingTime > 0.55 && pastHoriz > 0.48 && p.vel.y > 4.2) || (p.pos.y > p.anchor.y + 1.8);
       if (pastApex) {
         const nextAnchor = findBestSwingAnchor(city, p.pos, travelDir, -p.swingHand, p.lastAnchorBuildingId);
         if (nextAnchor || p.pos.y > p.anchor.y + 3.5) {
+          p.lastReleasedAnchor = { ...p.anchor };
+          p.lastReleasedRopeLen = p.ropeLen;
+          p.lastReleaseTime = 0;
           p.mode = 'air';
           p.anchor = null;
-          p.conveyorGlideTimer = 0.13; // Brief airy float before next building THWIP!
-          p.vel.y = Math.max(p.vel.y + 3.2, 8.5);
+          p.secondAnchor = null;
+          p.conveyorGlideTimer = 0.13;
+          p.vel.y = Math.max(p.vel.y + 2.8, 8.5);
           p.styleCombo = Math.min(p.styleCombo + 1, 8);
           p.heroPoints += 25 * Math.min(p.conveyorChain, 5);
           pushEvent(p, 'conveyor_release', { chain: p.conveyorChain, speed: v3Len(p.vel) });
@@ -740,7 +879,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     if (!b) {
       p.mode = 'air';
     } else {
-      // Charge Wall-Jump! Hold Space on wall -> crouch-coil -> release to rocket across avenues!
       if (input.jumpHeld) {
         p.chargeHolding = true;
         p.chargeJump = clamp(p.chargeJump + dt * 1.4, 0, 1);
@@ -759,11 +897,16 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       }
 
       if (p.mode === 'wall') {
-        const wallRight = { x: p.wallNormal.z, y: 0, z: -p.wallNormal.x };
+        // Right tangent looking AT the wall from behind Toto (wall face inward = -wallNormal)
+        const wallRight = { x: -p.wallNormal.z, y: 0, z: p.wallNormal.x };
         const crouchSlow = p.chargeHolding ? 0.25 : 1.0;
-        const climbSpeed = (input.swingHeld ? 16.5 : 9.4) * crouchSlow;
+        const isWallRun = !!input.swingHeld && input.moveZ > 0.2;
+        p.wallRunning = isWallRun;
+        const climbSpeed = (isWallRun ? 16.5 : 8.6) * crouchSlow;
         const upInput = input.moveZ;
         const sideInput = input.moveX;
+        p.wallClimbInputX = sideInput;
+        p.wallClimbInputY = upInput;
 
         p.vel.x = wallRight.x * sideInput * climbSpeed;
         p.vel.y = upInput * climbSpeed;
@@ -773,7 +916,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.pos.y += p.vel.y * dt;
         p.pos.z += p.vel.z * dt;
 
-        // Stick neatly to wall surface
         if (Math.abs(p.wallNormal.x) > 0.5) {
           p.pos.x = p.wallNormal.x > 0 ? b.maxX + PLAYER_RADIUS : b.minX - PLAYER_RADIUS;
           if (p.pos.z < b.minZ - 0.1 || p.pos.z > b.maxZ + 0.1) p.mode = 'air';
@@ -782,7 +924,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           if (p.pos.x < b.minX - 0.1 || p.pos.x > b.maxX + 0.1) p.mode = 'air';
         }
 
-        // Crest rooftop edge smoothly!
         if (p.pos.y >= b.maxY - 0.2) {
           p.pos.y = b.maxY + 0.05;
           p.pos.x -= p.wallNormal.x * 1.1;
@@ -794,7 +935,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
           p.wallBuilding = null;
           p.wallCooldown = 0.28;
           pushEvent(p, 'roof_vault');
-        } else if (p.pos.y <= 0.05) {
+        } else if (p.pos.y <= 0.05 && upInput < -0.1) {
           p.pos.y = 0;
           p.mode = 'ground';
           p.wallBuilding = null;
@@ -806,6 +947,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     p.conveyorChain = 0;
     p.wallJumpChain = 0;
     p.lastWallBuildingId = 0;
+    p.webStretch = 0;
+    p.webTension = 0;
 
     if (p.pendingStyle > 0) {
       const banked = Math.round(p.pendingStyle * (1 + Math.min(p.styleCombo, 6) * 0.25));
@@ -815,7 +958,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
     p.styleCombo = 0;
 
-    // Charge Jump (Hold Space -> release for epic Spider-Man 2 leap!)
     if (input.jumpHeld) {
       p.chargeHolding = true;
       p.chargeJump = clamp(p.chargeJump + dt * 1.25, 0, 1);
@@ -866,7 +1008,6 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     }
   } else {
     // === AIR / FREEFALL / DIVE-BOMB / PROXIMITY WALL-KICK / AIR TRICKS ===
-    // Snappy Proximity Wall-Jump: tap Space within 2.15m of ANY skyscraper wall to kick off & chain alleys!
     if (input.jumpPressed && p.wallCooldown <= 0) {
       const nearbyWall = findNearbyWall(city, p.pos, 2.15);
       if (nearbyWall) {
@@ -883,29 +1024,29 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
 
     p.diving = !!input.diveHeld && p.vel.y < 14;
     if (p.diving) {
-      p.vel.y += (GRAVITY - 34.0) * dt;
-      if (p.vel.y < -48) p.vel.y = -48;
+      p.vel.y += (GRAVITY - 30.0) * dt;
       if (hasMove) {
         p.vel.x += moveX * 14 * dt;
         p.vel.z += moveZ * 14 * dt;
       }
     } else {
-      // Gentle lower gravity during silky 0.13s conveyor apex glide!
-      const effGrav = p.conveyorGlideTimer > 0 ? GRAVITY * 0.55 : GRAVITY;
+      const effGrav = p.conveyorGlideTimer > 0 ? GRAVITY * 0.58 : GRAVITY;
       p.vel.y += effGrav * dt;
-      if (p.vel.y < -38) p.vel.y = -38;
       if (hasMove) {
-        p.vel.x += moveX * 15 * dt;
-        p.vel.z += moveZ * 15 * dt;
-        const hSpd = Math.hypot(p.vel.x, p.vel.z);
-        if (hSpd > 42) {
-          p.vel.x = (p.vel.x / hSpd) * 42;
-          p.vel.z = (p.vel.z / hSpd) * 42;
-        }
+        p.vel.x += moveX * 13.5 * dt;
+        p.vel.z += moveZ * 13.5 * dt;
       }
     }
 
-    // Air Tricks (keys 1, 2, 3, 4)!
+    // Realistic quadratic air drag
+    const spAir = v3Len(p.vel);
+    if (spAir > 1) {
+      const drag = AIR_DRAG_QUAD * spAir;
+      p.vel.x -= p.vel.x * drag * dt;
+      p.vel.y -= p.vel.y * drag * dt;
+      p.vel.z -= p.vel.z * drag * dt;
+    }
+
     if (input.trickPressed > 0 && p.trickCooldown <= 0 && !p.diving && p.pos.y - p.groundY > 3.5) {
       p.trickType = input.trickPressed;
       p.trickDuration = 0.56;
@@ -927,8 +1068,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     p.pos.z += p.vel.z * dt;
   }
 
-  // === BUILDING COLLISIONS, ROOFTOP LANDING & AUTOMATIC WALL-RUN TRANSITION ===
-  if (p.mode !== 'wall' && p.mode !== 'zip') {
+  // === BUILDING COLLISIONS: UNSCRIPTED ANGLE-BASED FACEPLANT vs CLEAN WALL-CLIMB ===
+  if (p.mode !== 'wall' && p.mode !== 'zip' && p.mode !== 'faceplant') {
     resolveCityCollisions(p, city, input, moveX, moveZ, hasMove);
   }
 
@@ -947,6 +1088,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
     if (p.mode !== 'ground') {
       p.mode = 'ground';
       p.anchor = null;
+      p.secondAnchor = null;
       p.diving = false;
       pushEvent(p, 'land', { impactSpeed });
     }
@@ -977,13 +1119,14 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
       if (p.mode === 'air' || p.mode === 'swing') {
         p.mode = 'ground';
         p.anchor = null;
+        p.secondAnchor = null;
         p.diving = false;
         pushEvent(p, 'land', { impactSpeed, building: b.id });
       }
       continue;
     }
 
-    // Side wall hit
+    // Side wall hit!
     if (p.pos.y < b.maxY - 0.3) {
       let nx = 0, nz = 0, pen = 0;
       if (distSq > 1e-6) {
@@ -1003,20 +1146,70 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
         else { nz = 1; pen = dMaxZ + PLAYER_RADIUS; }
       }
 
+      // Cardinal facade normal for clean physical angle calculation
+      const wallN = Math.abs(nx) >= Math.abs(nz)
+        ? { x: Math.sign(nx) || 1, y: 0, z: 0 }
+        : { x: 0, y: 0, z: Math.sign(nz) || 1 };
+
+      // Measure EXACT physical impact speed & incident angle against the skyscraper wall!
+      const speedTotal = v3Len(p.vel);
+      const vPerp = -(p.vel.x * wallN.x + p.vel.z * wallN.z); // Normal impact speed into wall
+      const cosAngle = speedTotal > 0.5 ? clamp(vPerp / speedTotal, 0, 1) : 0; // 1.0 = dead head-on (0 deg), 0.0 = parallel graze (90 deg)
+      const angleDeg = Math.round(Math.acos(cosAngle) * (180 / Math.PI));
+
       p.pos.x += nx * pen;
       p.pos.z += nz * pen;
 
-      const pushingIntoWall = hasMove && (moveX * nx + moveZ * nz < -0.28);
+      // === UNSCRIPTED ANGLE-BASED WALL FACEPLANT! ===
+      // Purely emergent from bad swing/elastic angle: smashing into a wall head-on (cosAngle >= 0.58)
+      // at high normal impact speed (or getting whipped during elastic dual-web transition!) SPLATTERS Toto!
+      const elasticWhip = p.webStretch > 0.32 || !!p.secondAnchor || p.lastReleaseTime < 0.45;
+      const minFaceplantSpeed = elasticWhip ? 10.5 : 13.5;
+      const minHeadOnCos = elasticWhip ? 0.52 : 0.62;
+      if ((p.mode === 'swing' || p.mode === 'air') && p.pos.y > 1.2 && vPerp >= minFaceplantSpeed && cosAngle >= minHeadOnCos) {
+        p.mode = 'faceplant';
+        p.anchor = null;
+        p.secondAnchor = null;
+        p.diving = false;
+        p.webStretch = 0;
+        p.webTension = 0;
+        p.pendingStyle = 0;
+        p.styleCombo = 0;
+        p.conveyorChain = 0;
+        p.faceplantNormal = { ...wallN };
+        p.faceplantBuilding = b;
+        p.faceplantImpactSpeed = vPerp;
+        p.faceplantAngleDeg = angleDeg;
+        p.faceplantDuration = clamp(0.62 + vPerp * 0.016, 0.68, 1.15);
+        p.faceplantTimer = p.faceplantDuration;
+        p.faceplantCount += 1;
+        p.vel.x = 0; p.vel.y = 0; p.vel.z = 0;
+
+        pushEvent(p, 'wall_faceplant', {
+          x: nearX + wallN.x * 0.12,
+          y: p.pos.y + 0.85,
+          z: nearZ + wallN.z * 0.12,
+          nx: wallN.x,
+          nz: wallN.z,
+          impactKph: Math.round(vPerp * 3.6),
+          angleDeg,
+          elasticWhip,
+        });
+        return;
+      }
+
+      // Grazing / controlled contact -> clean Wall-Climb / Wall-Run transition!
+      const pushingIntoWall = hasMove && (moveX * wallN.x + moveZ * wallN.z < -0.28);
       const wantsWallStick = p.wallCooldown <= 0 && b.maxY > 4 && (pushingIntoWall || (p.mode === 'air' && (input.swingHeld || p.vel.y > -8)));
       if (wantsWallStick && (p.mode !== 'swing' || (pushingIntoWall && p.swingTime > 0.25))) {
-        const wallN = Math.abs(nx) >= Math.abs(nz)
-          ? { x: Math.sign(nx) || 1, y: 0, z: 0 }
-          : { x: 0, y: 0, z: Math.sign(nz) || 1 };
         p.mode = 'wall';
         p.anchor = null;
+        p.secondAnchor = null;
         p.diving = false;
         p.wallNormal = wallN;
         p.wallBuilding = b;
+        p.wallClimbInputX = 0;
+        p.wallClimbInputY = 0;
         p.vel.x = 0; p.vel.z = 0;
         p.vel.y = Math.max(p.vel.y, 4);
         pushEvent(p, 'wall_stick', { building: b.id });

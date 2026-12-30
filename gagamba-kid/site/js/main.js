@@ -1,19 +1,27 @@
 // Main orchestrator for Gagamba Kid: Kalye Skyline (PS2 Spider-Man 2 Homage).
 // Ties together WebGL2 rendering, New Manila city, Toto articulated character,
-// Treyarch pendulum swing physics, dynamic camera, Jeepneys, pedestrians, missions, VFX, and Web Audio.
+// El Berdugo Symbiote Boss, realistic viscoelastic dual-web physics, unscripted wall faceplants,
+// unified Desktop/Mobile-Touch/Gamepad controls, Jeepneys/Cars, missions, VFX, and Web Audio.
 
 import {
   clamp, damp, dampAngle, DEG2RAD, lerp, m4Create, m4FromSegment, m4RotateX,
-  m4RotateY, m4RotateZ, m4Scale, m4Translate, v3Dist, v3Norm,
+  m4RotateY, m4RotateZ, m4Scale, m4Translate,
 } from './math.js';
 import { MeshBuilder, Renderer } from './renderer.js';
 import { TEX } from './textures.js';
 import { buildCityBatches, generateCity, launchOncomingCarAtPlayer, raycastCity, updateCityActors } from './city.js';
 import { TotoCharacter } from './character.js';
+import { renderElBerdugoBoss } from './boss.js';
 import { createPlayerState, stepPlayerPhysics } from './physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from './missions.js';
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
+import { UnifiedInput } from './input.js';
+
+// Register offline PWA Service Worker for iPhone & Android installed mobile app support
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 const canvas = document.getElementById('gl-canvas');
 const renderer = new Renderer(canvas);
@@ -29,21 +37,34 @@ let started = false;
 let timeSec = 0;
 
 // Dynamic Treyarch Spider-Man 2 Camera State
-let camYaw = Math.PI; // Looking North (-Z) from behind Toto toward Plaza & Kalye Spire!
+let camYaw = Math.PI;
 let camPitch = -0.18;
 let camFov = 60;
 let camPos = { x: 0, y: 3.4, z: 12.2 };
 let camTarget = { x: 0, y: 1.5, z: 6 };
 let camShake = 0;
-let isDraggingMouse = false;
-let pointerLocked = false;
 
-// Ephemeral VFX (web-shot tracers, sparks, flying car crash debris, asphalt skid marks, shockwave rings)
-const webBolts = []; // { from, to, life }
-const particles = []; // { x, y, z, vx, vy, vz, life, maxLife, size, color }
-const debris = []; // { x, y, z, vx, vy, vz, rx, ry, rz, vrx, vry, sx, sy, sz, color, life }
-const skidMarks = []; // { x, z, yaw, life }
-const shockwaves = []; // { x, y, z, nx, nz, r, maxR, life, maxLife, color }
+// Ephemeral VFX
+const webBolts = [];
+const particles = [];
+const debris = [];
+const skidMarks = [];
+const shockwaves = [];
+
+function spawnParticles(x, y, z, count, color, speed = 6, size = 0.16, life = 0.45) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const e = (Math.random() - 0.25) * Math.PI;
+    const sp = speed * (0.4 + Math.random() * 0.8);
+    particles.push({
+      x, y, z,
+      vx: Math.cos(a) * Math.cos(e) * sp,
+      vy: Math.sin(e) * sp + 1.5,
+      vz: Math.sin(a) * Math.cos(e) * sp,
+      life, maxLife: life, size, color,
+    });
+  }
+}
 
 function spawnDebris(x, y, z, fx, fz, baseColor, count = 14) {
   for (let i = 0; i < count; i++) {
@@ -57,11 +78,8 @@ function spawnDebris(x, y, z, fx, fz, baseColor, count = 14) {
       vx: -fx * (4 + Math.random() * 8) + fz * spread,
       vy: 5.5 + Math.random() * 8.5,
       vz: -fz * (4 + Math.random() * 8) - fx * spread,
-      rx: Math.random() * 6,
-      ry: Math.random() * 6,
-      rz: Math.random() * 6,
-      vrx: (Math.random() - 0.5) * 14,
-      vry: (Math.random() - 0.5) * 14,
+      rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
+      vrx: (Math.random() - 0.5) * 14, vry: (Math.random() - 0.5) * 14,
       sx: isTire ? 0.55 : (isGlass ? 0.24 : 0.35 + Math.random() * 0.32),
       sy: isTire ? 0.22 : 0.08 + Math.random() * 0.14,
       sz: isTire ? 0.55 : 0.28 + Math.random() * 0.28,
@@ -75,33 +93,6 @@ function spawnShockwave(x, y, z, nx, nz, maxR, color, life = 0.35) {
   shockwaves.push({ x, y, z, nx, nz, r: 0.3, maxR, life, maxLife: life, color });
 }
 
-function spawnParticles(x, y, z, count, color, speed = 6, size = 0.16, life = 0.45) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const e = (Math.random() - 0.25) * Math.PI;
-    const sp = speed * (0.4 + Math.random() * 0.8);
-    particles.push({
-      x, y, z,
-      vx: Math.cos(a) * Math.cos(e) * sp,
-      vy: Math.sin(e) * sp + 1.5,
-      vz: Math.sin(a) * Math.cos(e) * sp,
-      life,
-      maxLife: life,
-      size,
-      color,
-    });
-  }
-}
-
-// Input Tracking (Keyboard + Mouse + Gamepad)
-const keys = new Set();
-const justPressed = new Set();
-let mouseLmbDown = false;
-let mouseRmbDown = false;
-let mouseLmbJust = false;
-let mouseRmbJust = false;
-let prevSwingHeld = false;
-
 function startGame() {
   if (!started) {
     started = true;
@@ -113,7 +104,6 @@ function startGame() {
 function triggerIncomingCarCatch() {
   startGame();
   audio.unlock();
-  // Drop Toto safely to street level if airborne so the oncoming car barrels straight into his braced stance!
   if (player.pos.y > 0.5) {
     player.pos.y = 0;
     player.vel.x = player.vel.y = player.vel.z = 0;
@@ -126,55 +116,11 @@ function triggerIncomingCarCatch() {
   missions.chatterTimer = 3.2;
 }
 
-const hud = new HUD(city, {
-  onStartGame: () => startGame(),
-  onStartMission: (type) => {
-    startGame();
-    startMission(missions, type, player);
-  },
-  onTriggerCarCatch: () => triggerIncomingCarCatch(),
-  onToggleRetro: () => {
-    renderer.setRetroMode(!renderer.retroMode);
-    hud.setRetro(renderer.retroMode);
-  },
-  onToggleMute: () => {
-    audio.unlock();
-    hud.setMuted(audio.toggleMute());
-  },
-});
-
-hud.setOutfitLabel(toto.getOutfit().name);
-hud.setTimeLabel(renderer.getTimePreset().name);
-
-// Keyboard listeners
-window.addEventListener('keydown', (e) => {
-  const code = e.code;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5'].includes(code)) {
-    e.preventDefault();
-  }
-  audio.unlock();
+function handleInstantHotkeys(code) {
   if (!started && (code === 'Space' || code === 'Enter')) {
     startGame();
     return;
   }
-  if (!keys.has(code)) {
-    justPressed.add(code);
-    handleInstantHotkeys(code);
-  }
-  keys.add(code);
-});
-
-window.addEventListener('keyup', (e) => {
-  keys.delete(e.code);
-});
-
-window.addEventListener('blur', () => {
-  keys.clear();
-  mouseLmbDown = false;
-  mouseRmbDown = false;
-});
-
-function handleInstantHotkeys(code) {
   if (!started) return;
   if (code === 'KeyO') {
     const o = toto.cycleOutfit();
@@ -204,155 +150,72 @@ function handleInstantHotkeys(code) {
     startMission(missions, MISSION_TYPES.CRIME, player);
   } else if (code === 'F5') {
     triggerIncomingCarCatch();
+  } else if (code === 'F6') {
+    startMission(missions, MISSION_TYPES.BOSS, player);
+    audio.playBossRoar();
   } else if (code === 'KeyM') {
-    // Cycle to next signature PS2 mission!
-    const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME];
+    const order = [MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS, MISSION_TYPES.CRIME, MISSION_TYPES.BOSS];
     const curIdx = missions.active ? order.indexOf(missions.active.type) : -1;
     startMission(missions, order[(curIdx + 1) % order.length], player);
   }
 }
 
-// Mouse look & swing/strike bindings
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-canvas.addEventListener('mousedown', (e) => {
-  audio.unlock();
-  if (!started) { startGame(); return; }
-  if (e.button === 0) {
-    mouseLmbDown = true;
-    mouseLmbJust = true;
-    isDraggingMouse = true;
-  } else if (e.button === 2) {
-    mouseRmbDown = true;
-    mouseRmbJust = true;
-  }
+const hud = new HUD(city, {
+  onStartGame: () => startGame(),
+  onStartMission: (type) => {
+    startGame();
+    startMission(missions, type, player);
+    if (type === MISSION_TYPES.BOSS) audio.playBossRoar();
+  },
+  onTriggerCarCatch: () => triggerIncomingCarCatch(),
+  onToggleTouch: () => {
+    startGame();
+    inputController.setTouchOverlayVisible(!inputController.touchOverlayVisible);
+  },
+  onToggleRetro: () => {
+    renderer.setRetroMode(!renderer.retroMode);
+    hud.setRetro(renderer.retroMode);
+  },
+  onToggleMute: () => {
+    audio.unlock();
+    hud.setMuted(audio.toggleMute());
+  },
 });
 
-window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) { mouseLmbDown = false; isDraggingMouse = false; }
-  if (e.button === 2) mouseRmbDown = false;
+const inputController = new UnifiedInput(canvas, {
+  isStarted: () => started,
+  onAnyInteraction: () => audio.unlock(),
+  onHotkey: handleInstantHotkeys,
 });
 
-canvas.addEventListener('dblclick', () => {
-  if (started && canvas.requestPointerLock) {
-    canvas.requestPointerLock();
-  }
-});
+hud.setOutfitLabel(toto.getOutfit().name);
+hud.setTimeLabel(renderer.getTimePreset().name);
 
-document.addEventListener('pointerlockchange', () => {
-  pointerLocked = document.pointerLockElement === canvas;
-});
-
-window.addEventListener('mousemove', (e) => {
-  if (!started) return;
-  if (pointerLocked || isDraggingMouse || mouseRmbDown) {
-    camYaw -= e.movementX * 0.0042;
-    camPitch = clamp(camPitch - e.movementY * 0.0036, -0.78, 0.72);
-  }
-});
-
-// Poll Gamepad + Keyboard/Mouse into unified physics input object
-let prevGpJump = false;
-let prevGpZip = false;
-let prevGpAtk = false;
-let prevGpWeb = false;
-let prevGpDodge = false;
-let prevGpReflex = false;
-
-function sampleInput(dt) {
-  let moveX = 0, moveZ = 0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ -= 1;
-  if (keys.has('KeyD')) moveX += 1;
-  if (keys.has('KeyA')) moveX -= 1;
-
-  // Keyboard camera orbit (for comfortable 100% keyboard play!)
-  if (keys.has('KeyQ') || keys.has('ArrowLeft')) camYaw += 2.2 * dt;
-  if (keys.has('KeyZ') || keys.has('ArrowRight')) camYaw -= 2.2 * dt;
-
-  let swingHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || mouseRmbDown;
-  let jumpHeld = keys.has('Space');
-  let jumpPressed = justPressed.has('Space');
-  let zipPressed = justPressed.has('KeyE') || justPressed.has('KeyF');
-  let diveHeld = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight');
-  let attackPressed = justPressed.has('KeyJ') || (mouseLmbJust && !isDraggingMouse);
-  let webShotPressed = justPressed.has('KeyK') || justPressed.has('KeyR');
-  let dodgePressed = justPressed.has('KeyL') || justPressed.has('AltLeft') || justPressed.has('AltRight');
-  let reflexTogglePressed = justPressed.has('KeyV') || justPressed.has('Tab');
-
-  // Allow Left-Click tap for Strike when pointer-locked or quick click
-  if (mouseLmbJust && (pointerLocked || missions.enemies.some((e) => !e.defeated))) {
-    attackPressed = true;
-  }
-
-  let trickPressed = 0;
-  if (justPressed.has('Digit1')) trickPressed = 1;
-  else if (justPressed.has('Digit2')) trickPressed = 2;
-  else if (justPressed.has('Digit3')) trickPressed = 3;
-  else if (justPressed.has('Digit4')) trickPressed = 4;
-
-  // Standard Gamepad (DualShock / Xbox) support!
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  const gp = pads && pads[0];
-  if (gp && gp.connected) {
-    if (Math.abs(gp.axes[0]) > 0.16) moveX = gp.axes[0];
-    if (Math.abs(gp.axes[1]) > 0.16) moveZ = -gp.axes[1];
-    if (Math.abs(gp.axes[2]) > 0.16) camYaw -= gp.axes[2] * 2.6 * dt;
-    if (Math.abs(gp.axes[3]) > 0.16) camPitch = clamp(camPitch - gp.axes[3] * 1.9 * dt, -0.78, 0.72);
-
-    const r2 = (gp.buttons[7]?.value || 0) > 0.35;
-    const l2 = (gp.buttons[6]?.value || 0) > 0.35;
-    const btnA = !!gp.buttons[0]?.pressed;
-    const btnB = !!gp.buttons[1]?.pressed;
-    const btnX = !!gp.buttons[2]?.pressed;
-    const btnY = !!gp.buttons[3]?.pressed;
-    const btnL1 = !!gp.buttons[4]?.pressed;
-    const btnR1 = !!gp.buttons[5]?.pressed;
-
-    if (r2) swingHeld = true;
-    if (l2) diveHeld = true;
-    if (btnA) jumpHeld = true;
-    if (btnA && !prevGpJump) jumpPressed = true;
-    if (btnL1 && !prevGpZip) zipPressed = true;
-    if (btnX && !prevGpAtk) attackPressed = true;
-    if (btnY && !prevGpWeb) webShotPressed = true;
-    if (btnB && !prevGpDodge) dodgePressed = true;
-    if (btnR1 && !prevGpReflex) reflexTogglePressed = true;
-
-    prevGpJump = btnA;
-    prevGpZip = btnL1;
-    prevGpAtk = btnX;
-    prevGpWeb = btnY;
-    prevGpDodge = btnB;
-    prevGpReflex = btnR1;
-  }
-
-  const swingJustPressed = swingHeld && !prevSwingHeld;
-  prevSwingHeld = swingHeld;
-  justPressed.clear();
-  mouseLmbJust = false;
-  mouseRmbJust = false;
-
-  return {
-    moveX, moveZ,
-    swingHeld, swingJustPressed,
-    jumpHeld, jumpPressed,
-    zipPressed, diveHeld,
-    attackPressed, webShotPressed,
-    dodgePressed, reflexTogglePressed,
-    trickPressed,
-  };
-}
-
-// Handle simulation events -> audio + comic particles + HUD flashes
+// Process simulation events -> audio + comic particles + HUD banners
 function processGameEvents() {
   for (const ev of player.events) {
     if (ev.type === 'web_attach') {
       audio.playThwip();
       spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 8, [1, 1, 1, 0.95], 5, 0.14, 0.35);
-      if (ev.conveyorChain > 1) {
-        hud.flashTrick(`CONVEYOR SWING!`, ev.conveyorChain);
+      if (ev.dualOverlap) {
+        hud.flashTrick('DUAL-WEB ELASTIC!', Math.max(2, ev.conveyorChain));
+      } else if (ev.conveyorChain > 1) {
+        hud.flashTrick('ELASTIC CHAIN!', ev.conveyorChain);
       }
+    } else if (ev.type === 'dual_web_fire') {
+      audio.playThwip();
+      hud.flashTrick('DUAL-WEB SLINGSHOT!', 2);
+      spawnParticles(ev.anchor.x, ev.anchor.y, ev.anchor.z, 10, [0.7, 0.95, 1, 0.95], 6, 0.15, 0.38);
+    } else if (ev.type === 'wall_faceplant') {
+      audio.playFaceplant();
+      camShake = 0.72;
+      spawnParticles(ev.x, ev.y, ev.z, 18, [1.0, 0.92, 0.35, 1], 7.5, 0.18, 0.55);
+      spawnShockwave(ev.x, ev.y, ev.z, ev.nx, ev.nz, 2.8, [1.0, 0.32, 0.28, 0.92], 0.38);
+      missions.bannerText = 'WALL FACEPLANT!! SPLAT!';
+      missions.bannerSub = `Bad swing angle (${ev.angleDeg}° @ ${ev.impactKph} KPH) — Tap [SPACE] to recover!`;
+      missions.bannerTimer = 2.2;
+      missions.chatterText = 'Toto: "ARAY!! Bad angle between web shots — my nose hit the window!!"';
+      missions.chatterTimer = 3.5;
     } else if (ev.type === 'conveyor_release') {
       audio.playSwingBoost();
       spawnParticles(player.pos.x, player.pos.y + 0.8, player.pos.z, 8, [0.6, 0.92, 1, 0.9], 6, 0.14, 0.35);
@@ -403,7 +266,10 @@ function processGameEvents() {
       spawnParticles(player.pos.x, player.pos.y + 0.7, player.pos.z, 8, [1, 0.82, 0.2, 0.9], 5, 0.13, 0.4);
     } else if (ev.type === 'melee_hit') {
       audio.playPunch(ev.comboStep);
-      spawnParticles(ev.x, ev.y, ev.z, 10, [1, 0.62, 0.16, 1], 7, 0.18, 0.35);
+      if (ev.comboStep >= 3 || ev.heavy) camShake = 0.28;
+      const lbl = ev.heavy ? 'HEAVY HAYMAKER!' : (ev.comboStep === 4 ? 'UPPERCUT LAUNCHER!' : (ev.comboStep === 3 ? 'ROUNDHOUSE KICK!' : 'FIST COMBO!'));
+      hud.flashTrick(lbl, ev.comboStep);
+      spawnParticles(ev.x, ev.y, ev.z, 14, [1, 0.62, 0.16, 1], 8.5, 0.2, 0.38);
     } else if (ev.type === 'melee_whiff') {
       audio.playPunch(0);
     } else if (ev.type === 'web_shot_hit' || ev.type === 'web_shot') {
@@ -431,36 +297,95 @@ function processGameEvents() {
     } else if (ev.type === 'enemy_webbed' || ev.type === 'enemy_ko') {
       audio.playWebWrap();
       spawnParticles(ev.x, ev.y, ev.z, 14, [1, 1, 1, 0.95], 6, 0.2, 0.5);
+    } else if (ev.type === 'boss_slam') {
+      audio.playBossSlam();
+      camShake = 0.72;
+      spawnParticles(ev.x, ev.y, ev.z, 24, [1.0, 0.2, 0.22, 1], 10, 0.26, 0.65);
+    } else if (ev.type === 'boss_phase2') {
+      audio.playBossRoar();
+      camShake = 0.6;
+      spawnParticles(ev.x, ev.y, ev.z, 30, [0.95, 0.14, 0.2, 1], 11, 0.28, 0.75);
+    } else if (ev.type === 'boss_defeated') {
+      audio.playVictory();
+      camShake = 0.8;
+      spawnParticles(ev.x, ev.y, ev.z, 36, [0.1, 0.1, 0.15, 0.95], 11, 0.3, 0.9);
+      spawnParticles(ev.x, ev.y, ev.z, 28, [1.0, 0.95, 0.85, 1], 9, 0.22, 0.75);
     } else if (ev.type === 'tingle') {
       audio.playTingle();
     }
   }
 }
 
-// Render dynamic world actors: Jeepneys, Pedestrians, Tokens, Enemies, Balloon, Sky Rings, Webs, VFX!
+function drawWebStrand(prim, hand, anchor, prog = 1.0, tint = [1, 1, 1, 0.98]) {
+  const tip = {
+    x: lerp(hand.x, anchor.x, prog),
+    y: lerp(hand.y, anchor.y, prog),
+    z: lerp(hand.z, anchor.z, prog),
+  };
+  renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.082), tint, { depthWrite: true });
+  renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.145), [0.85, 0.96, 1.0, 0.34], { additive: true });
+
+  if (prog > 0.88) {
+    const ax = anchor.x + (anchor.nx || 0) * 0.10;
+    const ay = anchor.y + (anchor.ny || 0) * 0.10;
+    const az = anchor.z + (anchor.nz || 0) * 0.10;
+    const splatM = m4Create();
+    m4Translate(splatM, ax, ay, az);
+    m4Scale(splatM, 0.95, 0.95, 0.95);
+    renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.95], { additive: true });
+
+    const faceRotY = Math.abs(anchor.nx || 0) > 0.5 ? Math.PI * 0.5 : 0;
+    const ringM = m4Create();
+    m4Translate(ringM, ax, ay, az);
+    if (faceRotY) m4RotateY(ringM, faceRotY);
+    m4Scale(ringM, 1.35, 1.35, 0.2);
+    renderer.drawUnlit(prim.ring, ringM, [0.96, 0.99, 1, 0.9], { additive: true, cull: false });
+
+    for (let s = 0; s < 3; s++) {
+      const spM = m4Create();
+      m4Translate(spM, ax, ay, az);
+      if (faceRotY) m4RotateY(spM, faceRotY);
+      m4RotateZ(spM, (s * Math.PI) / 3);
+      m4Scale(spM, 2.7, 0.12, 0.12);
+      renderer.drawUnlit(prim.box, spM, [1, 1, 1, 0.85], { additive: true });
+    }
+  }
+}
+
+// Render dynamic world actors & VFX
 function renderDynamicWorld(dt) {
   const prim = renderer.primitives;
 
-  // 1. Soft ground blob shadow directly under Toto (crucial PS2 platforming depth cue!)
+  // 1. Soft ground blob shadow directly under Toto (elevated slightly to avoid any ground z-fight)
   const heightAboveGround = Math.max(0, player.pos.y - player.groundY);
   const shadowScale = clamp(1.35 - heightAboveGround * 0.02, 0.45, 1.35);
   const shadowAlpha = clamp(0.55 - heightAboveGround * 0.01, 0.14, 0.55);
   const blobM = m4Create();
-  m4Translate(blobM, player.pos.x, player.groundY + 0.08, player.pos.z);
+  m4Translate(blobM, player.pos.x, player.groundY + 0.11, player.pos.z);
   m4Scale(blobM, shadowScale, 1, shadowScale);
   renderer.drawUnlit(prim.flatQuad, blobM, [0.02, 0.03, 0.06, shadowAlpha], { softRadial: true, cull: false });
 
-  // Charge-Jump pulsing golden ring under Toto's feet!
   if (player.chargeJump > 0.04) {
     const r = 0.7 + player.chargeJump * 1.4;
     const cm = m4Create();
-    m4Translate(cm, player.pos.x, player.pos.y + 0.14, player.pos.z);
+    m4Translate(cm, player.pos.x, player.pos.y + 0.16, player.pos.z);
     m4RotateX(cm, Math.PI * 0.5);
     m4Scale(cm, r, r, 0.4);
     renderer.drawUnlit(prim.ring, cm, [1.0, 0.86, 0.18, 0.65], { additive: true, cull: false });
   }
 
-  // Gagamba-Sense electric wavy tingle rings around Toto's head!
+  // Spinning dizzy stars around Toto's head during an unscripted Wall Faceplant!
+  if (player.mode === 'faceplant') {
+    for (let k = 0; k < 3; k++) {
+      const ang = timeSec * 8 + (k * Math.PI * 2) / 3;
+      const sm = m4Create();
+      m4Translate(sm, toto.headWorld.x + Math.cos(ang) * 0.42, toto.headWorld.y + 0.34, toto.headWorld.z + Math.sin(ang) * 0.42);
+      m4Scale(sm, 0.16, 0.16, 0.16);
+      renderer.drawUnlit(prim.sphere, sm, [1.0, 0.92, 0.22, 0.95], { additive: true });
+    }
+  }
+
+  // Gagamba-Sense wavy danger tingle rings
   if (player.tingleTimer > 0) {
     for (let k = 0; k < 2; k++) {
       const pulse = ((timeSec * 6 + k * 0.5) % 1);
@@ -472,63 +397,31 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 2. Bold Gleaming 3D Pendulum Web Line (visibly shoots out from Toto's wrist onto real skyscraper facade!)
+  // 2. Primary + Secondary Elastic Building Web Lines!
   if (player.mode === 'swing' && player.anchor) {
     const hand = toto.getWebHandWorldPos(player.swingHand);
-    const prog = clamp(player.webShootProgress, 0.08, 1);
-    const tip = {
-      x: lerp(hand.x, player.anchor.x, prog),
-      y: lerp(hand.y, player.anchor.y, prog),
-      z: lerp(hand.z, player.anchor.z, prog),
-    };
-    // Crisp gleaming white core + soft spider-silk outer halo
-    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.082), [1.0, 1.0, 1.0, 0.98], { depthWrite: true });
-    renderer.drawUnlit(prim.cyl, m4FromSegment(hand, tip, 0.145), [0.85, 0.96, 1.0, 0.35], { additive: true });
+    const stretchTint = player.webTension > 0.5 ? [1.0, 0.95, 0.82, 0.98] : [1.0, 1.0, 1.0, 0.98];
+    drawWebStrand(prim, hand, player.anchor, clamp(player.webShootProgress, 0.08, 1), stretchTint);
 
-    // Multi-spoke 3D Spider-Web Splat anchored flush on the real building wall!
-    if (prog > 0.88) {
-      const ax = player.anchor.x + (player.anchor.nx || 0) * 0.10;
-      const ay = player.anchor.y + (player.anchor.ny || 0) * 0.10;
-      const az = player.anchor.z + (player.anchor.nz || 0) * 0.10;
-      const splatM = m4Create();
-      m4Translate(splatM, ax, ay, az);
-      m4Scale(splatM, 0.95, 0.95, 0.95);
-      renderer.drawUnlit(prim.sphere, splatM, [1, 1, 1, 0.95], { additive: true });
-
-      const faceRotY = Math.abs(player.anchor.nx || 0) > 0.5 ? Math.PI * 0.5 : 0;
-      const ringM = m4Create();
-      m4Translate(ringM, ax, ay, az);
-      if (faceRotY) m4RotateY(ringM, faceRotY);
-      m4Scale(ringM, 1.35, 1.35, 0.2);
-      renderer.drawUnlit(prim.ring, ringM, [0.96, 0.99, 1, 0.9], { additive: true, cull: false });
-
-      // 3 crossed spider-web spokes on the facade!
-      for (let s = 0; s < 3; s++) {
-        const spM = m4Create();
-        m4Translate(spM, ax, ay, az);
-        if (faceRotY) m4RotateY(spM, faceRotY);
-        m4RotateZ(spM, (s * Math.PI) / 3);
-        m4Scale(spM, 2.7, 0.12, 0.12);
-        renderer.drawUnlit(prim.box, spM, [1, 1, 1, 0.85], { additive: true });
-      }
+    if (player.secondAnchor && player.secondWebTimer > 0) {
+      const offHand = toto.getWebHandWorldPos(-player.swingHand);
+      drawWebStrand(prim, offHand, player.secondAnchor, 1.0, [0.78, 0.96, 1.0, 0.92]);
     }
   }
 
-  // Active Web-Zip dual lines
   if (player.mode === 'zip' && player.zipTarget) {
-    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.036), [0.96, 0.98, 1, 0.9]);
-    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.036), [0.96, 0.98, 1, 0.9]);
+    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.leftHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
+    renderer.drawUnlit(prim.cyl, m4FromSegment(toto.rightHandWorld, player.zipTarget, 0.046), [0.96, 0.98, 1, 0.9]);
   }
 
-  // Ephemeral Web-Shot bolts
   for (let i = webBolts.length - 1; i >= 0; i--) {
     const b = webBolts[i];
     b.life -= dt;
     if (b.life <= 0) { webBolts.splice(i, 1); continue; }
-    renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.055), [0.96, 0.99, 1, b.life / 0.25], { additive: true });
+    renderer.drawUnlit(prim.cyl, m4FromSegment(b.from, b.to, 0.06), [0.96, 0.99, 1, b.life / 0.25], { additive: true });
   }
 
-  // 3. 20 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys (with real Catch & Crash Crumple!)
+  // 3. 28 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys
   for (const j of city.jeepneys) {
     if (Math.abs(j.x - player.pos.x) > 190 || Math.abs(j.z - player.pos.z) > 190) continue;
     const base = m4Create();
@@ -540,38 +433,29 @@ function renderDynamicWorld(dt) {
     const crumple = j.crumple || 0;
     const hazardBlink = j.crashed && Math.sin(timeSec * 14) > 0;
 
-    // Emit rising radiator smoke plumes from crashed cars/jeepneys!
     if (j.crashed && Math.random() < 0.35) {
       const fx = Math.sin(j.yaw), fz = Math.cos(j.yaw);
       particles.push({
         x: j.x + fx * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
         y: 1.35 + (j.y || 0),
         z: j.z + fz * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
-        vx: (Math.random() - 0.5) * 1.1,
-        vy: 2.6 + Math.random() * 1.8,
-        vz: (Math.random() - 0.5) * 1.1,
-        life: 0.95,
-        maxLife: 0.95,
-        size: 0.42,
-        color: [0.32, 0.34, 0.38, 0.72],
+        vx: (Math.random() - 0.5) * 1.1, vy: 2.6 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 1.1,
+        life: 0.95, maxLife: 0.95, size: 0.42, color: [0.32, 0.34, 0.38, 0.72],
       });
     }
 
     if (j.kind === 'car') {
-      // Sleek Manila Sedan / Yellow Taxi!
       const chassis = new Float32Array(base);
       m4Translate(chassis, 0, 0.78, -0.1);
       m4Scale(chassis, 1.92, 0.76, 4.15 - crumple * 0.38);
       renderer.drawMesh(prim.box, chassis, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
 
-      // Tilted/V-buckled crumpled front hood when caught & crashed by Toto!
       const hood = new Float32Array(base);
       m4Translate(hood, 0, 1.04 + crumple * 0.36, 1.38 - crumple * 0.32);
       if (crumple > 0.05) m4RotateX(hood, -crumple * 0.74);
       m4Scale(hood, 1.78, 0.24, 1.35);
       renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.5 });
 
-      // Glowing crushed engine-bay spark core under buckled hood when crashed!
       if (j.crashed) {
         const eng = new Float32Array(base);
         m4Translate(eng, 0, 0.98, 1.55);
@@ -585,21 +469,17 @@ function renderDynamicWorld(dt) {
         }
       }
 
-      // Glass cabin (darkened/cracked on crash!)
       const cabin = new Float32Array(base);
       m4Translate(cabin, 0, 1.42, -0.25);
       m4Scale(cabin, 1.66, 0.66, 2.05);
       renderer.drawMesh(prim.box, cabin, {
-        texId: TEX.WHITE,
-        tint: j.crashed ? [0.09, 0.11, 0.15, 1] : [0.18, 0.26, 0.36, 1],
-        rim: 0.55,
+        texId: TEX.WHITE, tint: j.crashed ? [0.09, 0.11, 0.15, 1] : [0.18, 0.26, 0.36, 1], rim: 0.55,
       });
       const roofCap = new Float32Array(base);
       m4Translate(roofCap, 0, 1.77, -0.25);
       m4Scale(roofCap, 1.6, 0.09, 1.88);
       renderer.drawMesh(prim.box, roofCap, { texId: TEX.WHITE, tint: j.color });
 
-      // Manila Taxi roof sign on yellow/white cars
       if (j.id % 3 === 1) {
         const sign = new Float32Array(base);
         m4Translate(sign, 0, 1.94, -0.15);
@@ -607,13 +487,11 @@ function renderDynamicWorld(dt) {
         renderer.drawMesh(prim.box, sign, { texId: TEX.WHITE, tint: [1, 0.9, 0.25, 1], emissive: 0.85, castShadow: false });
       }
 
-      // Chrome bumper (bent inward on crash)
       const bump = new Float32Array(base);
       m4Translate(bump, 0, 0.58, 2.05 - crumple * 0.28);
       m4Scale(bump, 1.86, 0.28, 0.16);
       renderer.drawMesh(prim.box, bump, { texId: TEX.WHITE, tint: [0.76, 0.8, 0.86, 1] });
 
-      // 4 wheels
       for (const wx of [-0.95, 0.95]) {
         for (const wz of [-1.25, 1.32]) {
           const w = new Float32Array(base);
@@ -623,7 +501,6 @@ function renderDynamicWorld(dt) {
           renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.16, 1], castShadow: false });
         }
       }
-      // Headlights / blinking amber crash hazards
       for (const hx of [-0.66, 0.66]) {
         const hl = new Float32Array(base);
         m4Translate(hl, hx, 0.82, 2.02 - crumple * 0.26);
@@ -632,7 +509,6 @@ function renderDynamicWorld(dt) {
         renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.95, castShadow: false });
       }
     } else {
-      // Festive Philippine Jeepney!
       const body = new Float32Array(base);
       m4Translate(body, 0, 1.35, -0.3);
       m4Scale(body, 2.1, 1.65, 4.4);
@@ -673,7 +549,7 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 4. Neighborhood Pedestrians strolling & cheering!
+  // 4. Neighborhood Pedestrians
   for (const ped of city.pedestrians) {
     if (Math.abs(ped.x - player.pos.x) > 105 || Math.abs(ped.z - player.pos.z) > 105) continue;
     const sc = ped.isKid ? 0.78 : 1.0;
@@ -682,32 +558,23 @@ function renderDynamicWorld(dt) {
     m4RotateY(m, ped.yaw);
     m4Scale(m, sc, sc, sc);
 
-    // Legs
     const legM = new Float32Array(m);
-    m4Translate(legM, 0, 0.42, 0);
-    m4Scale(legM, 0.34, 0.82, 0.24);
+    m4Translate(legM, 0, 0.42, 0); m4Scale(legM, 0.34, 0.82, 0.24);
     renderer.drawMesh(prim.box, legM, { texId: TEX.WHITE, tint: [0.22, 0.26, 0.36, 1] });
-    // Shirt torso
     const torM = new Float32Array(m);
-    m4Translate(torM, 0, 1.12, 0);
-    m4Scale(torM, 0.42, 0.62, 0.26);
+    m4Translate(torM, 0, 1.12, 0); m4Scale(torM, 0.42, 0.62, 0.26);
     renderer.drawMesh(prim.box, torM, { texId: TEX.WHITE, tint: ped.shirt });
-    // Brown head + dark hair
     const hdM = new Float32Array(m);
-    m4Translate(hdM, 0, 1.62, 0);
-    m4Scale(hdM, 0.32, 0.34, 0.31);
+    m4Translate(hdM, 0, 1.62, 0); m4Scale(hdM, 0.32, 0.34, 0.31);
     renderer.drawMesh(prim.sphere, hdM, { texId: TEX.WHITE, tint: ped.skin });
     const hrM = new Float32Array(m);
-    m4Translate(hrM, 0, 1.72, -0.02);
-    m4Scale(hrM, 0.33, 0.2, 0.32);
+    m4Translate(hrM, 0, 1.72, -0.02); m4Scale(hrM, 0.33, 0.2, 0.32);
     renderer.drawMesh(prim.sphere, hrM, { texId: TEX.WHITE, tint: [0.08, 0.07, 0.07, 1] });
-    // Cheering raised arms!
     if (ped.cheerTimer > 0) {
       for (const s of [-1, 1]) {
         const am = new Float32Array(m);
         m4Translate(am, s * 0.28, 1.56 + Math.sin(timeSec * 12 + s) * 0.08, 0);
-        m4RotateZ(am, s * -0.4);
-        m4Scale(am, 0.1, 0.46, 0.1);
+        m4RotateZ(am, s * -0.4); m4Scale(am, 0.1, 0.46, 0.1);
         renderer.drawMesh(prim.cyl, am, { texId: TEX.WHITE, tint: ped.skin, castShadow: false });
       }
     }
@@ -723,7 +590,6 @@ function renderDynamicWorld(dt) {
     m4RotateY(tm, timeSec * 2.4);
     m4Scale(tm, 0.9, 0.9, 0.35);
     renderer.drawMesh(prim.ring, tm, { texId: TEX.WHITE, tint: [1.0, 0.84, 0.16, 1], emissive: 0.75, castShadow: false });
-
     const core = m4Create();
     m4Translate(core, tok.x, tok.y + bob, tok.z);
     m4RotateY(core, -timeSec * 2.4);
@@ -731,14 +597,13 @@ function renderDynamicWorld(dt) {
     renderer.drawMesh(prim.box, core, { texId: TEX.WHITE, tint: [0.95, 0.2, 0.22, 1], emissive: 0.65, castShadow: false });
   }
 
-  // 6. Active Mission 3D Objects (Balloon, Sky Rings, Street Thugs/Drones, Vertical Waypoint Pillar!)
+  // 6. Active Mission Objects + EL BERDUGO SYMBIOTE BOSS!
   if (missions.balloonObj) {
     const b = missions.balloonObj;
     const bm = m4Create();
     m4Translate(bm, b.x, b.y, b.z);
     m4Scale(bm, 1.35, 1.65, 1.35);
     renderer.drawMesh(prim.sphere, bm, { texId: TEX.WHITE, tint: b.color, emissive: 0.35, rim: 0.7 });
-    // Dangling white balloon string
     const strM = m4FromSegment({ x: b.x, y: b.y - 0.8, z: b.z }, { x: b.x, y: b.y - 2.6, z: b.z }, 0.035);
     renderer.drawUnlit(prim.cyl, strM, [1, 1, 1, 0.85]);
   }
@@ -757,14 +622,17 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Street Crime Enemies (Thugs & Scrap-Drones + Webbed Cocoons!)
+  // Render El Berdugo Boss OR Street Patrol Enemies
   for (const e of missions.enemies) {
+    if (e.isBoss) {
+      renderElBerdugoBoss(renderer, e, timeSec);
+      continue;
+    }
     const em = m4Create();
     m4Translate(em, e.pos.x, e.pos.y, e.pos.z);
     m4RotateY(em, e.yaw);
 
     if (e.defeated) {
-      // Bright white webbed cocoon!
       const coc = new Float32Array(em);
       m4Translate(coc, 0, 0.85, 0);
       m4Scale(coc, 0.82, 1.6, 0.82);
@@ -796,7 +664,6 @@ function renderDynamicWorld(dt) {
       renderer.drawMesh(prim.sphere, head, { texId: TEX.WHITE, tint: [0.58, 0.42, 0.32, 1] });
     }
 
-    // Partial web strands when hit once
     if (e.webbed > 0) {
       const wm = new Float32Array(em);
       m4Translate(wm, 0, 1.1, 0); m4Scale(wm, 0.75, 0.5, 0.75);
@@ -804,8 +671,8 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // Iconic PS2 Spider-Man 2 Vertical Beacon Light Pillar!
-  if (missions.beacon) {
+  // Vertical PS2 Waypoint Light Pillar (hidden right on top of Boss so boss silhouette stays super crisp!)
+  if (missions.beacon && missions.active?.type !== MISSION_TYPES.BOSS) {
     const bc = missions.beacon;
     const pillar = m4Create();
     m4Translate(pillar, bc.x, bc.y + 42, bc.z);
@@ -820,14 +687,13 @@ function renderDynamicWorld(dt) {
     renderer.drawUnlit(prim.ring, ring, [bc.color[0], bc.color[1], bc.color[2], 0.75], { additive: true, cull: false });
   }
 
-  // 7. High-speed aerial wind streaks + particles!
+  // 7. Particles, Skid Marks, Car Debris & Shockwaves
   if (player.speedKph > 65) {
     if (Math.random() < 0.65) {
-      const ox = (Math.random() - 0.5) * 4.5;
-      const oy = (Math.random() - 0.5) * 3.0;
-      const oz = (Math.random() - 0.5) * 4.5;
       particles.push({
-        x: player.pos.x + ox, y: player.pos.y + 1.0 + oy, z: player.pos.z + oz,
+        x: player.pos.x + (Math.random() - 0.5) * 4.5,
+        y: player.pos.y + 1.0 + (Math.random() - 0.5) * 3.0,
+        z: player.pos.z + (Math.random() - 0.5) * 4.5,
         vx: -player.vel.x * 0.2, vy: -player.vel.y * 0.2, vz: -player.vel.z * 0.2,
         life: 0.22, maxLife: 0.22, size: 0.08, color: [0.92, 0.97, 1, 0.55],
       });
@@ -846,7 +712,6 @@ function renderDynamicWorld(dt) {
     renderer.drawUnlit(prim.sphere, pm, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
   }
 
-  // 8. Asphalt Skid-Marks carved under Toto's sneakers/tsinelas & car tires!
   for (let i = skidMarks.length - 1; i >= 0; i--) {
     const sm = skidMarks[i];
     sm.life -= dt;
@@ -854,41 +719,32 @@ function renderDynamicWorld(dt) {
     const a = clamp(sm.life / 3.0, 0, 0.62);
     for (const side of [-0.26, 0.26]) {
       const m = m4Create();
-      m4Translate(m, sm.x + Math.cos(sm.yaw) * side, 0.075, sm.z - Math.sin(sm.yaw) * side);
+      m4Translate(m, sm.x + Math.cos(sm.yaw) * side, 0.095, sm.z - Math.sin(sm.yaw) * side);
       m4RotateY(m, sm.yaw);
       m4Scale(m, 0.16, 1, 0.55);
       renderer.drawUnlit(prim.flatQuad, m, [0.06, 0.06, 0.07, a], { cull: false });
     }
   }
 
-  // 9. Tumbling 3D Car Crash Debris (hood/bumper shards, glass, bouncing hubcaps!)
   for (let i = debris.length - 1; i >= 0; i--) {
     const d = debris[i];
     d.life -= dt;
     if (d.life <= 0) { debris.splice(i, 1); continue; }
     d.vy -= 24 * dt;
-    d.x += d.vx * dt;
-    d.y += d.vy * dt;
-    d.z += d.vz * dt;
+    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
     if (d.y < 0.08) {
       d.y = 0.08;
       d.vy = Math.abs(d.vy) > 1.8 ? -d.vy * 0.42 : 0;
-      d.vx *= 0.72;
-      d.vz *= 0.72;
-      d.vrx *= 0.6;
-      d.vry *= 0.6;
+      d.vx *= 0.72; d.vz *= 0.72; d.vrx *= 0.6; d.vry *= 0.6;
     }
-    d.rx += d.vrx * dt;
-    d.ry += d.vry * dt;
+    d.rx += d.vrx * dt; d.ry += d.vry * dt;
     const dm = m4Create();
     m4Translate(dm, d.x, d.y, d.z);
-    m4RotateY(dm, d.ry);
-    m4RotateX(dm, d.rx);
+    m4RotateY(dm, d.ry); m4RotateX(dm, d.rx);
     m4Scale(dm, d.sx, d.sy, d.sz);
     renderer.drawMesh(prim.box, dm, { texId: TEX.WHITE, tint: d.color, rim: 0.45 });
   }
 
-  // 10. Shockwave Impact Rings (One-Arm Car Catch, Crash Slam, Wall-Jump Kicks!)
   for (let i = shockwaves.length - 1; i >= 0; i--) {
     const sw = shockwaves[i];
     sw.life -= dt;
@@ -903,10 +759,8 @@ function renderDynamicWorld(dt) {
   }
 }
 
-// Smooth Treyarch Spider-Man 2 Third-Person Camera with Velocity FOV & Building Collision Pull-in
-function updateCamera(dt) {
+function updateCamera(dt, manuallyOrbiting) {
   if (!started) {
-    // Scenic live hero orbit around Toto in Barangay Central Plaza on Title Screen!
     camYaw = Math.PI + Math.sin(timeSec * 0.28) * 0.55;
     camPitch = -0.14;
     const target = { x: player.pos.x, y: player.pos.y + 1.15, z: player.pos.z };
@@ -919,21 +773,32 @@ function updateCamera(dt) {
     return;
   }
 
-  // Dramatic low 3/4 side-front hero framing during One-Arm Car Catch & Crash!
   if (player.mode === 'car_catch') {
     const heroYaw = player.yaw + 1.18;
     camYaw = dampAngle(camYaw, heroYaw, 9, dt);
     camFov = damp(camFov, player.carCatchPhase === 'crash' ? 58 : 50, 9, dt);
+  } else if (player.mode === 'wall' || player.mode === 'faceplant') {
+    // Frame cleanly behind Toto looking at the skyscraper wall during climb/faceplant!
+    const n = player.mode === 'faceplant' ? player.faceplantNormal : player.wallNormal;
+    if (!manuallyOrbiting) {
+      const wallCamYaw = Math.atan2(-n.x, -n.z);
+      camYaw = dampAngle(camYaw, wallCamYaw, 4.5, dt);
+    }
+  } else if (missions.boss && !missions.boss.defeated && !manuallyOrbiting && Math.hypot(player.vel.x, player.vel.z) < 8) {
+    // Subtle boss framing lock during fist-fights so El Berdugo stays in view!
+    const dx = missions.boss.pos.x - player.pos.x;
+    const dz = missions.boss.pos.z - player.pos.z;
+    if (Math.hypot(dx, dz) < 26) {
+      camYaw = dampAngle(camYaw, Math.atan2(dx, dz), 3.0, dt);
+    }
   }
 
-  // Gentle auto-follow camera behind Toto's swing velocity when player isn't dragging mouse
   const hSpd = Math.hypot(player.vel.x, player.vel.z);
-  if (player.mode !== 'car_catch' && !pointerLocked && !isDraggingMouse && !mouseRmbDown && hSpd > 6.5 && !keys.has('KeyQ') && !keys.has('KeyZ') && !keys.has('ArrowLeft') && !keys.has('ArrowRight')) {
+  if (player.mode !== 'car_catch' && player.mode !== 'wall' && player.mode !== 'faceplant' && !manuallyOrbiting && hSpd > 6.5) {
     const velYaw = Math.atan2(player.vel.x, player.vel.z);
     camYaw = dampAngle(camYaw, velYaw, player.mode === 'swing' ? 2.4 : 1.5, dt);
   }
 
-  // Dynamic FOV & trailing distance punch (authentic Spider-Man 2 speed rush!)
   const speedRatio = clamp(player.speedKph / 130, 0, 1);
   if (player.mode !== 'car_catch') {
     const desiredFov = 58 + speedRatio * 20 + (player.diving ? 6 : 0);
@@ -956,7 +821,6 @@ function updateCamera(dt) {
     z: -Math.cos(camYaw) * Math.cos(effPitch),
   };
 
-  // Building collision raycast pull-in so walls never clip the camera!
   let finalDist = desiredDist;
   const hit = raycastCity(city, lookTarget, dirBack, desiredDist + 0.6);
   if (hit) {
@@ -982,7 +846,6 @@ function updateCamera(dt) {
   camTarget.z = damp(camTarget.z, lookTarget.z, 18, dt);
 }
 
-// Debug & verification bridge
 window.__GAGAMBA_DEBUG__ = {
   getState: () => ({
     started,
@@ -992,48 +855,17 @@ window.__GAGAMBA_DEBUG__ = {
     speedKph: Math.round(player.speedKph),
     altitude: Math.round(player.altitude * 10) / 10,
     heroPoints: player.heroPoints,
-    tokensCollected: player.tokensCollected,
-    outfit: toto.getOutfit().name,
-    timePreset: renderer.getTimePreset().name,
-    retroMode: renderer.retroMode,
-    hasPreviewAnchor: !!player.previewAnchor,
-    activeAnchor: player.anchor ? { ...player.anchor } : null,
-    mission: missions.active ? { ...missions.active } : null,
-    buildingCount: city.buildings.length,
-    jeepneyCount: city.jeepneys.length,
+    faceplantCount: player.faceplantCount,
+    carStopCount: player.carStopCount,
+    bossHp: missions.boss ? missions.boss.hp : null,
+    touchOverlay: inputController.touchOverlayVisible,
   }),
   startGame,
   startMission: (t) => { startGame(); startMission(missions, t, player); },
-  cycleOutfit: () => { const o = toto.cycleOutfit(); hud.setOutfitLabel(o.name); return o.name; },
-  cycleTime: () => { const p = renderer.cycleTimePreset(); hud.setTimeLabel(p.name); return p.name; },
-  setRetro: (on) => { renderer.setRetroMode(on); hud.setRetro(on); },
-  teleportToSpire: () => {
-    player.pos.x = city.spirePos.x;
-    player.pos.y = city.spirePos.y;
-    player.pos.z = city.spirePos.z;
-    player.vel.x = player.vel.y = player.vel.z = 0;
-    player.mode = 'ground';
-    player.perched = true;
-  },
-  demoSwingShot: () => {
-    startGame();
-    // Place Toto mid-air over an avenue with an active swing attached to a real skyscraper for inspection!
-    player.pos = { x: 29, y: 26, z: -8 };
-    player.vel = { x: 2, y: -4, z: -24 };
-    player.yaw = Math.PI;
-    camYaw = Math.PI - 0.25;
-    camPitch = -0.14;
-    const inp = {
-      moveX: 0, moveZ: 1, swingHeld: true, swingJustPressed: true,
-      jumpHeld: false, jumpPressed: false, zipPressed: false, diveHeld: false,
-      attackPressed: false, webShotPressed: false, dodgePressed: false, reflexTogglePressed: false, trickPressed: 0,
-    };
-    player.mode = 'air';
-    stepPlayerPhysics(player, inp, city, camYaw, camPitch, 0.016, missions.enemies);
-  },
+  triggerCarCatch: () => triggerIncomingCarCatch(),
+  setTouchOverlay: (v) => inputController.setTouchOverlayVisible(v),
 };
 
-// Main 60+ FPS RAF Loop
 let lastTs = performance.now();
 function frame(ts) {
   const rawDt = clamp((ts - lastTs) / 1000, 0.001, 0.05);
@@ -1041,8 +873,14 @@ function frame(ts) {
   const simDt = player.reflexActive ? rawDt * 0.38 : rawDt;
   timeSec += simDt;
 
+  let manuallyOrbiting = false;
   if (started) {
-    const input = sampleInput(rawDt);
+    const hasEnemies = missions.enemies.some((e) => !e.defeated);
+    const input = inputController.sample(rawDt, hasEnemies);
+    camYaw += input.camYawDelta;
+    camPitch = clamp(camPitch + input.camPitchDelta, -0.78, 0.72);
+    manuallyOrbiting = input.manuallyOrbiting;
+
     stepPlayerPhysics(player, input, city, camYaw, camPitch, simDt, missions.enemies);
     updateMissions(missions, player, simDt);
     processGameEvents();
@@ -1050,7 +888,7 @@ function frame(ts) {
 
   updateCityActors(city, player.pos, Math.hypot(player.vel.x, player.vel.z), simDt);
   audio.update(player.speedKph, player.mode === 'swing', missions.active?.type, missions.active?.timer || 0, player.reflexActive, rawDt);
-  updateCamera(rawDt);
+  updateCamera(rawDt, manuallyOrbiting);
 
   renderer.beginFrame();
   toto.render(renderer, player, simDt);

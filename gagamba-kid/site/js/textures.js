@@ -383,6 +383,11 @@ export function createTextureAtlas(gl) {
     [TEX.PLAZA_COURT]: createPlazaCourtCanvas(),
   };
 
+  const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
+    || gl.getExtension('MOZ_EXT_texture_filter_anisotropic')
+    || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+  const maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 1;
+
   const textures = {};
   for (const [id, canvas] of Object.entries(canvases)) {
     const tex = gl.createTexture();
@@ -394,6 +399,9 @@ export function createTextureAtlas(gl) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (anisoExt && maxAniso > 1) {
+      gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    }
     textures[Number(id)] = tex;
   }
   gl.bindTexture(gl.TEXTURE_2D, null);

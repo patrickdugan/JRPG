@@ -6,12 +6,14 @@
 // Plus 18 collectible Skyscraper Tokens & dynamic neighborhood chatter!
 
 import { clamp, v3Dist } from './math.js';
+import { applyBossDamage, BOSS_TAUNTS, createElBerdugoBoss, updateElBerdugoBoss } from './boss.js';
 
 export const MISSION_TYPES = {
   BALLOON: 'balloon',
   PANDESAL: 'pandesal',
   RINGS: 'rings',
   CRIME: 'crime',
+  BOSS: 'boss',
 };
 
 const FILIPINO_CHEERS = [
@@ -30,6 +32,7 @@ export function createMissionManager(city) {
     completedCount: 0,
     completedTypes: new Set(),
     enemies: [],
+    boss: null,
     chatterText: 'Welcome to Kalye Skyline! Hold SHIFT to Web-Swing off real buildings, SPACE to Charge-Jump!',
     chatterTimer: 7.0,
     bannerText: '',
@@ -58,6 +61,7 @@ function showChatter(mm, text, duration = 4.2) {
 
 export function startMission(mm, type, player) {
   mm.enemies.length = 0;
+  mm.boss = null;
   mm.balloonObj = null;
   mm.rings = [];
   mm.deliveryTargets = [];
@@ -187,24 +191,67 @@ export function startMission(mm, type, player) {
     showBanner(mm, 'BARANGAY PATROL!', 'Watch for Gagamba-Sense tingles and web-wrap the troublemakers!', 3.6);
     showChatter(mm, 'Sari-Sari Owner: "Tulong! Those street goons & their drone are blocking the avenue!"', 5.0);
     mm.events.push({ type: 'mission_start', mission: type });
+  } else if (type === MISSION_TYPES.BOSS) {
+    // EL BERDUGO — IRON-FIST SYMBIOTE BOSS SHOWDOWN in Barangay Central Plaza!
+    const boss = createElBerdugoBoss(0, -10);
+    mm.boss = boss;
+    mm.enemies.push(boss);
+    // Bring Toto right into the plaza arena if far away!
+    if (player && Math.hypot(player.pos.x, player.pos.z) > 36) {
+      player.pos.x = 0; player.pos.y = 0.06; player.pos.z = 9;
+      player.vel.x = player.vel.y = player.vel.z = 0;
+      player.mode = 'ground';
+      player.yaw = Math.PI;
+    }
+    mm.active = {
+      type,
+      title: 'BOSS: EL BERDUGO!',
+      subtitle: 'Fist-fight the Iron-Fist Symbiote! [J/Punch] 4-Hit Combo • [K/Web] Blind Guard • [L/Dodge] Counter!',
+      phase: 'boss',
+      timer: 150,
+      maxTimer: 150,
+      reward: 1500,
+    };
+    mm.beacon = { x: boss.pos.x, y: 1.5, z: boss.pos.z, color: [0.96, 0.14, 0.22, 1], label: 'EL BERDUGO' };
+    showBanner(mm, 'EL BERDUGO APPROACHES!!', 'IRON-FIST SYMBIOTE SHOWDOWN — DODGE, WEB-BLIND & PUNCH!', 3.8);
+    showChatter(mm, BOSS_TAUNTS.intro, 5.5);
+    mm.events.push({ type: 'mission_start', mission: type });
   }
 }
 
 export function handleCombatEvents(mm, player) {
+  const emitBossEv = (type, data = {}) => {
+    if (data.text) showChatter(mm, data.text, 4.2);
+    mm.events.push({ type, ...data });
+  };
   for (const ev of player.events) {
     if (ev.type === 'melee_hit') {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
-        const dmg = ev.comboStep === 3 ? 30 : 18;
+        const dmg = ev.heavy ? 36 : (ev.comboStep === 4 ? 34 : (ev.comboStep === 3 ? 24 : 18));
+        if (e.isBoss) {
+          const ko = applyBossDamage(e, dmg, false, emitBossEv);
+          const dx = e.pos.x - player.pos.x;
+          const dz = e.pos.z - player.pos.z;
+          const d = Math.hypot(dx, dz) || 1;
+          e.vel.x += (dx / d) * (ev.comboStep >= 3 ? 7 : 3.5);
+          e.vel.z += (dz / d) * (ev.comboStep >= 3 ? 7 : 3.5);
+          player.heroPoints += 45;
+          player.reflex = Math.min(player.maxReflex, player.reflex + 12);
+          if (ko) {
+            mm.events.push({ type: 'enemy_ko', x: e.pos.x, y: 1.5, z: e.pos.z });
+          }
+          continue;
+        }
         e.hp -= dmg;
         e.stunTimer = 0.55;
         e.windupTimer = 0;
         const dx = e.pos.x - player.pos.x;
         const dz = e.pos.z - player.pos.z;
         const d = Math.hypot(dx, dz) || 1;
-        e.vel.x = (dx / d) * (ev.comboStep === 3 ? 12 : 6);
-        e.vel.z = (dz / d) * (ev.comboStep === 3 ? 12 : 6);
-        if (ev.comboStep === 3) e.vel.y = 8.5;
+        e.vel.x = (dx / d) * (ev.comboStep >= 3 ? 12 : 6);
+        e.vel.z = (dz / d) * (ev.comboStep >= 3 ? 12 : 6);
+        if (ev.comboStep >= 3) e.vel.y = 8.5;
         player.heroPoints += 35;
         player.reflex = Math.min(player.maxReflex, player.reflex + 10);
         if (e.hp <= 0) {
@@ -217,6 +264,11 @@ export function handleCombatEvents(mm, player) {
     } else if (ev.type === 'web_shot_hit') {
       const e = mm.enemies.find((x) => x.id === ev.enemyId && !x.defeated);
       if (e) {
+        if (e.isBoss) {
+          applyBossDamage(e, 14, true, emitBossEv);
+          player.heroPoints += 50;
+          continue;
+        }
         e.webbed += 1;
         e.stunTimer = 1.6;
         e.windupTimer = 0;
@@ -426,6 +478,22 @@ export function updateMissions(mm, player, dt) {
       completeMission(mm, player, 'BARANGAY SAFE!', 'Sari-Sari Owner: "MARAMING SALAMAT, GAGAMBA KID!!"');
     } else {
       mm.beacon = { x: avgX / aliveCount, y: 0.5, z: avgZ / aliveCount, color: [0.2, 0.94, 0.42, 1], label: `TROUBLE (${aliveCount})` };
+    }
+  } else if (m.type === MISSION_TYPES.BOSS && mm.boss) {
+    const boss = mm.boss;
+    updateElBerdugoBoss(boss, player, mm.city, dt, (type, data = {}) => {
+      if (type === 'boss_phase2') {
+        showBanner(mm, 'PHASE 2: IRON-FIST RAGE!!', 'Watch out for Ground Crusher shockwaves & Iron Guard!', 3.2);
+        if (data.text) showChatter(mm, data.text, 4.5);
+      } else if (type === 'boss_taunt' && data.text) {
+        showChatter(mm, data.text, 3.6);
+      }
+      mm.events.push({ type, ...data });
+    });
+    if (boss.defeated) {
+      completeMission(mm, player, 'EL BERDUGO DEFEATED!!', 'Crowd: "MABUHAY SI GAGAMBA KID!! NEW MANILA IS FREE!!"');
+    } else {
+      mm.beacon = { x: boss.pos.x, y: boss.pos.y + 2.4, z: boss.pos.z, color: [0.96, 0.14, 0.22, 1], label: 'EL BERDUGO' };
     }
   }
 }

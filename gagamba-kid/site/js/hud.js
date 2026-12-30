@@ -43,8 +43,13 @@ export class HUD {
       titleOverlay: document.getElementById('title-overlay'),
       btnStart: document.getElementById('btn-start'),
       btnCarCatch: document.getElementById('btn-car-catch'),
+      btnTouch: document.getElementById('btn-touch'),
       btnRetro: document.getElementById('btn-retro'),
       btnMute: document.getElementById('btn-mute'),
+      bossBarWrap: document.getElementById('boss-bar-wrap'),
+      bossName: document.getElementById('boss-name'),
+      bossFill: document.getElementById('boss-fill'),
+      bossStatus: document.getElementById('boss-status'),
       minimap: document.getElementById('minimap-canvas'),
     };
     this.mapCtx = this.el.minimap.getContext('2d');
@@ -66,6 +71,12 @@ export class HUD {
       this.el.btnCarCatch.addEventListener('click', (e) => {
         e.stopPropagation();
         callbacks.onTriggerCarCatch();
+      });
+    }
+    if (this.el.btnTouch) {
+      this.el.btnTouch.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onToggleTouch();
       });
     }
     this.el.btnRetro.addEventListener('click', (e) => {
@@ -139,16 +150,25 @@ export class HUD {
     // State Badge
     let badgeText = 'GROUND';
     let badgeCls = 'state-badge';
-    if (player.mode === 'car_catch') {
+    if (player.mode === 'faceplant') {
+      badgeText = `SPLAT! ${player.faceplantAngleDeg}°`;
+      badgeCls = 'state-badge swinging';
+    } else if (player.mode === 'car_catch') {
       badgeText = 'CAR CATCH!!';
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'swing') {
-      badgeText = player.conveyorChain > 1
-        ? `CONVEYOR x${player.conveyorChain}`
-        : (player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING');
+      if (player.secondAnchor && player.secondWebTimer > 0) {
+        badgeText = 'DUAL-WEB ELASTIC!';
+      } else {
+        badgeText = player.conveyorChain > 1
+          ? `ELASTIC CHAIN x${player.conveyorChain}`
+          : (player.swingBoostCooldown <= 0 ? 'SWING • BOOST READY' : 'SWINGING');
+      }
       badgeCls = 'state-badge swinging';
     } else if (player.mode === 'wall') {
-      badgeText = player.chargeJump > 0.05 ? `WALL CHARGE ${Math.round(player.chargeJump * 100)}%` : 'WALL-RUN • [SPACE] JUMP';
+      badgeText = player.chargeJump > 0.05
+        ? `WALL CHARGE ${Math.round(player.chargeJump * 100)}%`
+        : (player.wallRunning ? 'WALL-RUN • [SPACE] JUMP' : 'WALL-CLIMB • [SPACE] JUMP');
       badgeCls = 'state-badge wall';
     } else if (player.mode === 'zip') {
       badgeText = 'WEB-ZIP!';
@@ -188,6 +208,19 @@ export class HUD {
       }
     } else {
       this.el.missionBar.classList.add('hidden');
+    }
+
+    // Active Boss Health Bar (El Berdugo — Iron-Fist Symbiote!)
+    if (this.el.bossBarWrap) {
+      const b = missions.boss && !missions.boss.defeated ? missions.boss : null;
+      this.el.bossBarWrap.classList.toggle('hidden', !b);
+      if (b) {
+        this.el.bossName.textContent = b.phase === 2 ? 'EL BERDUGO — ENRAGED PHASE 2!' : b.name;
+        this.el.bossFill.style.width = `${clamp((b.hp / b.maxHp) * 100, 0, 100)}%`;
+        this.el.bossStatus.textContent = b.state === 'guard'
+          ? 'IRON GUARD — SHOOT WEB [K] TO BLIND!'
+          : (b.stunTimer > 0 ? 'STUNNED — UNLEASH FIST COMBOS [J]!' : `${Math.ceil(b.hp)}/${b.maxHp}`);
+      }
     }
 
     // Center Banner Toast

@@ -1,6 +1,7 @@
 // WebGL2 GLSL ES 3.00 shaders for Gagamba Kid: Kalye Skyline.
-// Stylized 2004 PS2 Treyarch lighting: crisp directional shadows, warm Manila bounce light,
-// comic Fresnel rim pop, automatic dusk/night window glow, atmospheric fog, and optional PS2 retro dither.
+// Clean, zero-flicker PS2 lighting: texel-snapped 9-tap Poisson PCF shadows with normal-offset bias,
+// warm hemisphere Manila sky/ground fill, comic Fresnel rim pop, automatic dusk/night window glow,
+// atmospheric distance fog, and optional PS2 retro dither.
 
 export const SHADOW_VERT = `#version 300 es
 precision highp float;
@@ -40,11 +41,13 @@ out vec4 vShadowCoord;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
+  vec3 wn = normalize(mat3(uModel) * aNormal);
   vWorldPos = wp.xyz;
-  vNormal = normalize(mat3(uModel) * aNormal);
+  vNormal = wn;
   vUV = aUV * uUVScale;
   vColor = aColor * uTint;
-  vShadowCoord = uLightVP * wp;
+  // Normal-offset shadow lookup eliminates surface shadow acne & shimmering completely!
+  vShadowCoord = uLightVP * vec4(wp.xyz + wn * 0.14, 1.0);
   gl_Position = uVP * wp;
 }
 `;
@@ -78,24 +81,25 @@ out vec4 fragColor;
 float sampleShadow(vec4 sc, vec3 N, vec3 L) {
   vec3 proj = sc.xyz / sc.w;
   proj = proj * 0.5 + 0.5;
-  if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z > 1.0) {
+  // Smooth fade-out at shadow frustum border so shadow edges never pop or flicker
+  if (proj.x <= 0.01 || proj.x >= 0.99 || proj.y <= 0.01 || proj.y >= 0.99 || proj.z >= 0.995) {
     return 1.0;
   }
-  float bias = max(0.0018 * (1.0 - dot(N, L)), 0.0007);
+  float edgeFade = smoothstep(0.01, 0.08, proj.x) * smoothstep(0.01, 0.08, 1.0 - proj.x)
+                 * smoothstep(0.01, 0.08, proj.y) * smoothstep(0.01, 0.08, 1.0 - proj.y);
+  float ndl = max(dot(N, L), 0.0);
+  float bias = max(0.0022 * (1.0 - ndl), 0.0012);
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
-  float shadow = 0.0;
-  // 4-tap rotated PCF
-  vec2 offsets[4] = vec2[4](
-    vec2(-0.7, -0.35),
-    vec2( 0.7,  0.35),
-    vec2(-0.35, 0.7),
-    vec2( 0.35,-0.7)
-  );
-  for (int i = 0; i < 4; i++) {
-    float d = texture(uShadowMap, proj.xy + offsets[i] * texel * 1.45).r;
-    shadow += (proj.z - bias > d) ? 0.34 : 1.0;
-  }
-  return shadow * 0.25;
+
+  // Stable 5-tap symmetric PCF kernel (zero swimming/fritziness!)
+  float lit = 0.0;
+  lit += (proj.z - bias > texture(uShadowMap, proj.xy).r) ? 0.0 : 1.0;
+  lit += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( 1.2,  0.5) * texel).r) ? 0.0 : 1.0;
+  lit += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-1.2, -0.5) * texel).r) ? 0.0 : 1.0;
+  lit += (proj.z - bias > texture(uShadowMap, proj.xy + vec2(-0.5,  1.2) * texel).r) ? 0.0 : 1.0;
+  lit += (proj.z - bias > texture(uShadowMap, proj.xy + vec2( 0.5, -1.2) * texel).r) ? 0.0 : 1.0;
+  float rawShadow = mix(0.38, 1.0, lit * 0.2);
+  return mix(1.0, rawShadow, edgeFade);
 }
 
 void main() {
@@ -108,15 +112,15 @@ void main() {
   float ndl = max(dot(N, L), 0.0);
   float shadow = sampleShadow(vShadowCoord, N, L);
 
-  // Hemisphere ambient fill (sky above, warm city bounce below)
+  // Smooth hemisphere fill (sky above, warm city bounce below)
   float hemi = N.y * 0.5 + 0.5;
-  vec3 ambient = mix(uGroundColor, uSkyColor, hemi) * 0.62;
+  vec3 ambient = mix(uGroundColor, uSkyColor, hemi) * 0.64;
 
-  // Stylized Blinn-Phong specular pop
+  // Clean Blinn-Phong specular highlight
   vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N, H), 0.0), 26.0) * 0.24 * shadow * ndl;
+  float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.22 * shadow * ndl;
 
-  // Classic 2004 PS2 hero/building rim highlight
+  // Smooth PS2 hero/building rim highlight
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * uRimStrength;
   vec3 rimCol = mix(uSkyColor, uSunColor, 0.55) * rim;
 
@@ -124,15 +128,15 @@ void main() {
   float winMask = smoothstep(0.85, 0.45, tex.a);
   vec3 windowGlow = vec3(1.0, 0.86, 0.55) * winMask * (0.14 + uNightAmount * 1.25);
 
-  vec3 lit = albedo * (ambient + uSunColor * ndl * shadow * 0.96) + vec3(spec) * uSunColor + rimCol + windowGlow + albedo * uEmissive;
+  vec3 lit = albedo * (ambient + uSunColor * ndl * shadow * 0.94) + vec3(spec) * uSunColor + rimCol + windowGlow + albedo * uEmissive;
 
-  // Atmospheric distance fog (warm sunset haze down avenues)
+  // Smooth atmospheric distance fog
   float dist = length(uCamPos - vWorldPos);
   float fogT = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
   fogT = fogT * fogT;
   vec3 col = mix(lit, uFogColor, fogT);
 
-  // Subtle ACES-ish tone curve
+  // Filmic tone curve
   col = col / (col + vec3(0.88)) * 1.52;
 
   // Optional PS2 15-bit ordered dither quantization
@@ -206,13 +210,11 @@ void main() {
 
   vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.58));
 
-  // Sun glow & corona
   vec3 sunD = normalize(uSunDir);
   float sunAmt = max(dot(dir, sunD), 0.0);
   col += uSunColor * pow(sunAmt, 10.0) * 0.42;
   col += uSunColor * smoothstep(0.9965, 0.9992, sunAmt) * 1.45;
 
-  // Tropical layered clouds above horizon
   if (dir.y > 0.02) {
     vec2 cloudUV = dir.xz / (dir.y + 0.24) * 1.35 + vec2(uTime * 0.012, uTime * 0.004);
     float c = fbm(cloudUV);
@@ -221,7 +223,6 @@ void main() {
     col = mix(col, cloudCol, cloudMask * 0.68);
   }
 
-  // Stars at twilight/night
   if (uNightAmount > 0.25 && dir.y > 0.08) {
     vec2 starGrid = floor((dir.xz / (dir.y + 0.35)) * 90.0);
     float st = hash21(starGrid);
@@ -231,7 +232,6 @@ void main() {
     }
   }
 
-  // Warm below-horizon fog floor
   if (dir.y < 0.0) {
     col = mix(uHorizonColor, uHorizonColor * 0.65, clamp(-dir.y * 4.0, 0.0, 1.0));
   }

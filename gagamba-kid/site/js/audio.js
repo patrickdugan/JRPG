@@ -152,6 +152,25 @@ export class AudioEngine {
     setTimeout(() => this._tone(523.25, 659.25, 0.18, 'triangle', 0.2), 110);
   }
 
+  playFaceplant() {
+    // Comedic glass/concrete SPLAT-THWACK + cartoon dizzy chime!
+    this._noiseBurst(920, 0.9, 0.18, 0.52);
+    this._tone(145, 48, 0.22, 'sawtooth', 0.34);
+    setTimeout(() => this._tone(680, 420, 0.14, 'sine', 0.14), 85);
+    setTimeout(() => this._tone(540, 320, 0.18, 'sine', 0.12), 175);
+  }
+
+  playBossSlam() {
+    this._noiseBurst(220, 0.6, 0.45, 0.55);
+    this._tone(95, 28, 0.45, 'sawtooth', 0.42);
+    this._tone(160, 42, 0.35, 'square', 0.26);
+  }
+
+  playBossRoar() {
+    this._noiseBurst(310, 1.4, 0.55, 0.36);
+    this._tone(135, 72, 0.52, 'sawtooth', 0.32);
+  }
+
   playTrick(combo = 1) {
     const base = 440 * Math.pow(1.06, Math.min(combo, 8));
     this._tone(base, base * 1.25, 0.12, 'triangle', 0.2);
@@ -207,16 +226,26 @@ export class AudioEngine {
 
     // Dynamic PS2 Soundtrack Sequencer
     const isDelivery = missionType === 'pandesal';
+    const isBoss = missionType === 'boss';
     const urgent = isDelivery && missionTimer > 0 && missionTimer < 20;
-    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isDelivery ? 1.15 : 1.0));
-    const stepLen = (isDelivery ? 0.155 : 0.21) / tempoScale;
+    const tempoScale = reflexActive ? 0.55 : (urgent ? 1.32 : (isBoss ? 1.18 : (isDelivery ? 1.15 : 1.0)));
+    const stepLen = (isDelivery ? 0.155 : (isBoss ? 0.175 : 0.21)) / tempoScale;
 
     this.musicTimer += dt;
     if (this.musicTimer < stepLen) return;
     this.musicTimer -= stepLen;
 
     const s = this.musicStep++;
-    if (isDelivery) {
+    if (isBoss) {
+      // Heavy 2004 PS2 Boss Battle Symbiote Metal/Orchestral Riff!
+      const bossBass = [82.41, 82.41, 98.0, 82.41, 110.0, 103.83, 98.0, 73.42];
+      const bossLead = [329.63, 0, 311.13, 329.63, 392.0, 0, 311.13, 293.66];
+      const b = bossBass[s % bossBass.length];
+      this._tone(b, b * 0.96, stepLen * 0.85, 'sawtooth', 0.12);
+      if (s % 2 === 0) this._noiseBurst(1400, 1.8, 0.05, 0.07);
+      const l = bossLead[s % bossLead.length];
+      if (l > 0) this._tone(l, l, stepLen * 0.8, 'square', 0.055);
+    } else if (isDelivery) {
       // Cheeky fast-tempo rondalla/tarantella Pandesal Express homage to Spider-Man 2 Pizza Theme!
       const melody = [
         659.25, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 0,

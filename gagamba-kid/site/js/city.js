@@ -469,7 +469,7 @@ export function getSurfaceBelow(city, x, z, maxY) {
 // Strictly finds a REAL, unobstructed attachment point on an actual skyscraper wall or cornice!
 // Returns anchor coordinates + exact exterior wall normal (so web-splats lie flush on the wall!)
 // and verifies line-of-sight so webs never pass through intervening buildings.
-export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeBuildingId = 0) {
+export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeBuildingId = 0, strictExclude = false) {
   const mLen = Math.hypot(moveDir.x, moveDir.z);
   const fwd = mLen > 0.01 ? { x: moveDir.x / mLen, y: 0, z: moveDir.z / mLen } : { x: 0, y: 0, z: -1 };
   const right = { x: -fwd.z, y: 0, z: fwd.x };
@@ -481,6 +481,7 @@ export function findBestSwingAnchor(city, pos, moveDir, preferSide = 0, excludeB
 
   for (const b of city.buildings) {
     if (b.maxY < minHeight) continue;
+    if (strictExclude && excludeBuildingId && b.id === excludeBuildingId) continue;
 
     const dxCenter = b.cx - pos.x;
     const dzCenter = b.cz - pos.z;
@@ -673,34 +674,48 @@ export function buildCityBatches(gl, city, MeshBuilder) {
   }
 
   const roofB = getBucket(TEX.ROOF_CONCRETE, { castShadow: false, rim: 0.05 });
-  roofB.addTopFace(0, -0.02, 0, CITY_HALF * 2.4, CITY_HALF * 2.4, [0.78, 0.76, 0.72, 1], 14);
+  roofB.addTopFace(0, -0.08, 0, CITY_HALF * 2.4, CITY_HALF * 2.4, [0.78, 0.76, 0.72, 1], 14);
 
+  // Clean non-overlapping road segments (zero coplanar intersection z-fighting!)
   const roadB = getBucket(TEX.ROAD_ASPHALT, { castShadow: false, rim: 0.04 });
   const roadLen = CITY_HALF * 2.15;
+  const hw = ROAD_WIDTH * 0.5;
   for (const r of city.roads) {
     if (r.axis === 'z') {
       roadB.addQuad(
-        [r.coord - ROAD_WIDTH * 0.5, 0.03, roadLen * 0.5],
-        [r.coord + ROAD_WIDTH * 0.5, 0.03, roadLen * 0.5],
-        [r.coord + ROAD_WIDTH * 0.5, 0.03, -roadLen * 0.5],
-        [r.coord - ROAD_WIDTH * 0.5, 0.03, -roadLen * 0.5],
+        [r.coord - hw, 0.02, roadLen * 0.5],
+        [r.coord + hw, 0.02, roadLen * 0.5],
+        [r.coord + hw, 0.02, -roadLen * 0.5],
+        [r.coord - hw, 0.02, -roadLen * 0.5],
         [0, 1, 0],
         [0, 0], [1, 0], [1, roadLen / 16], [0, roadLen / 16],
         [1, 1, 1, 1],
       );
     } else {
-      roadB.addQuad(
-        [-roadLen * 0.5, 0.04, r.coord + ROAD_WIDTH * 0.5],
-        [-roadLen * 0.5, 0.04, r.coord - ROAD_WIDTH * 0.5],
-        [roadLen * 0.5, 0.04, r.coord - ROAD_WIDTH * 0.5],
-        [roadLen * 0.5, 0.04, r.coord + ROAD_WIDTH * 0.5],
-        [0, 1, 0],
-        [0, 0], [1, 0], [1, roadLen / 16], [0, roadLen / 16],
-        [1, 1, 1, 1],
-      );
+      // Split X-roads between Z-avenues so X and Z slabs NEVER overlap & z-fight!
+      const stops = [-roadLen * 0.5];
+      for (const a of city.aveCoords) {
+        stops.push(a - hw, a + hw);
+      }
+      stops.push(roadLen * 0.5);
+      for (let i = 0; i < stops.length; i += 2) {
+        const x0 = stops[i], x1 = stops[i + 1];
+        if (x1 - x0 < 0.5) continue;
+        const len = x1 - x0;
+        roadB.addQuad(
+          [x0, 0.02, r.coord + hw],
+          [x0, 0.02, r.coord - hw],
+          [x1, 0.02, r.coord - hw],
+          [x1, 0.02, r.coord + hw],
+          [0, 1, 0],
+          [0, 0], [1, 0], [1, len / 16], [0, len / 16],
+          [1, 1, 1, 1],
+        );
+      }
     }
   }
 
+  // Barangay Basketball Court elevated cleanly above concrete plaza (zero z-fight!)
   const courtB = getBucket(TEX.PLAZA_COURT, { castShadow: false, rim: 0.06 });
   courtB.addTopFace(0, 0.06, 0, 16, 26, [1, 1, 1, 1], 0);
 
@@ -709,8 +724,9 @@ export function buildCityBatches(gl, city, MeshBuilder) {
   for (const b of city.buildings) {
     const wallB = getBucket(b.texId, { rim: 0.18 });
     wallB.addBox(b.cx, b.sy * 0.5, b.cz, b.sx, b.sy, b.sz, b.tint, 12, false);
-    roofSolidB.addTopFace(b.cx, b.sy, b.cz, b.sx, b.sz, b.roofTint, 10);
-    whiteB.addBox(b.cx, b.sy - 0.35, b.cz, b.sx + 0.35, 0.7, b.sz + 0.35, [0.85, 0.82, 0.76, 1]);
+    roofSolidB.addTopFace(b.cx, b.sy + 0.02, b.cz, b.sx, b.sz, b.roofTint, 10);
+    // Clean recessed cornice band (top sits cleanly BELOW roof slab -> ZERO rooftop z-fighting!)
+    whiteB.addBox(b.cx, b.sy - 0.38, b.cz, b.sx + 0.36, 0.62, b.sz + 0.36, [0.85, 0.82, 0.76, 1], 0, false);
   }
 
   for (const p of city.props) {

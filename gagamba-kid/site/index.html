@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gagamba Kid" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b1020" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <title>Gagamba Kid: Kalye Skyline — PS2 Web-Swinging Homage</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -20,14 +28,14 @@
           <circle cx="32" cy="32" r="6" fill="#38bdf8" stroke="#fff" stroke-width="2" />
           <path d="M32 4V16 M32 48V60 M4 32H16 M48 32H60" stroke="#fff" stroke-width="2.4" />
         </svg>
-        <span class="reticle-tag">SHIFT SWING</span>
+        <span class="reticle-tag">SWING</span>
       </div>
       <div id="zip-reticle" class="reticle zip hidden">
         <svg viewBox="0 0 48 48" width="38" height="38">
           <polygon points="24,4 44,24 24,44 4,24" fill="none" stroke="#fde047" stroke-width="2.8" />
           <circle cx="24" cy="24" r="4" fill="#fde047" />
         </svg>
-        <span class="reticle-tag zip-tag">E ZIP</span>
+        <span class="reticle-tag zip-tag">ZIP</span>
       </div>
       <div id="beacon-marker" class="beacon-marker hidden">
         <div class="beacon-diamond"></div>
@@ -48,19 +56,14 @@
               </radialGradient>
             </defs>
             <rect width="64" height="64" rx="10" fill="url(#pbg)" />
-            <!-- Shoulders (Red Hoodie + Gold Sun) -->
             <path d="M12 64 C14 48 50 48 52 64 Z" fill="#dc2626" stroke="#1e3a8a" stroke-width="2.5" />
             <circle cx="32" cy="56" r="4.5" fill="#facc15" />
-            <!-- Neck & Face (Warm Kayumanggi Brown Skin) -->
             <rect x="27" y="42" width="10" height="9" rx="3" fill="#8b5536" />
             <circle cx="32" cy="31" r="15" fill="#925a3a" />
             <circle cx="17" cy="31" r="3.4" fill="#854e30" />
             <circle cx="47" cy="31" r="3.4" fill="#854e30" />
-            <!-- Red Bandana -->
             <path d="M16 24 Q32 18 48 24 L48 28 Q32 23 16 28 Z" fill="#ef4444" />
-            <!-- Spiky Jet-Black Filipino Kid Hair -->
             <path d="M16 23 L13 14 L22 17 L26 8 L33 15 L41 7 L43 16 L51 13 L48 23 Q32 17 16 23 Z" fill="#111115" />
-            <!-- Bright Expressive Eyes & Big Grin -->
             <ellipse cx="26" cy="31" rx="3.2" ry="3.4" fill="#fff" />
             <ellipse cx="38" cy="31" rx="3.2" ry="3.4" fill="#fff" />
             <circle cx="26.6" cy="31.2" r="1.8" fill="#1b110c" />
@@ -89,16 +92,18 @@
         </div>
       </div>
 
-      <!-- Top-Center: Quick Mission Launcher (top) + Active Mission Timer & Objective (below) -->
+      <!-- Top-Center: Quick Mission & Boss Launcher + Active Mission / Boss HP Bar -->
       <div id="hud-top-center">
         <div id="mission-quickbar">
-          <button class="ps2-btn btn-blue" data-mission="balloon" title="Hotkey F1">🎈 Balloon [F1]</button>
-          <button class="ps2-btn btn-gold" data-mission="pandesal" title="Hotkey F2">🥖 Pandesal [F2]</button>
-          <button class="ps2-btn btn-purple" data-mission="rings" title="Hotkey F3">⭕ Rings [F3]</button>
-          <button class="ps2-btn btn-green" data-mission="crime" title="Hotkey F4">⚡ Patrol [F4]</button>
-          <button class="ps2-btn btn-red" id="btn-car-catch" title="Send oncoming car to catch & crash (F5)">🚗 Catch Car [F5]</button>
-          <button class="ps2-btn btn-dark" id="btn-retro" title="PS2 CRT Filter (P)">📺 PS2 [P]</button>
-          <button class="ps2-btn btn-dark" id="btn-mute" title="Toggle Audio (U)">🔊 [U]</button>
+          <button class="ps2-btn btn-blue" data-mission="balloon" title="Balloon Rescue (F1)">🎈 Balloon</button>
+          <button class="ps2-btn btn-gold" data-mission="pandesal" title="Pandesal Express (F2)">🥖 Pandesal</button>
+          <button class="ps2-btn btn-purple" data-mission="rings" title="Skyline Ring Race (F3)">⭕ Rings</button>
+          <button class="ps2-btn btn-green" data-mission="crime" title="Barangay Patrol (F4)">⚡ Patrol</button>
+          <button class="ps2-btn btn-red" id="btn-car-catch" title="Catch & Crash Car (F5)">🚗 Car [F5]</button>
+          <button class="ps2-btn btn-boss" data-mission="boss" title="Fight El Berdugo Symbiote Boss (F6)">👹 Boss [F6]</button>
+          <button class="ps2-btn btn-dark" id="btn-touch" title="Toggle Mobile Touch Controls">📱 Touch</button>
+          <button class="ps2-btn btn-dark" id="btn-retro" title="PS2 CRT Filter (P)">📺 [P]</button>
+          <button class="ps2-btn btn-dark" id="btn-mute" title="Toggle Audio (U)">🔊</button>
         </div>
 
         <div id="mission-bar" class="ps2-panel hidden">
@@ -110,6 +115,17 @@
           <div id="integrity-wrap" class="bar-track integrity-track hidden">
             <div id="integrity-fill" class="bar-fill integrity-fill" style="width:100%"></div>
             <span id="integrity-label" class="bar-label">PANDESAL FRESHNESS 100%</span>
+          </div>
+        </div>
+
+        <!-- El Berdugo Iron-Fist Symbiote Boss Health Bar -->
+        <div id="boss-bar-wrap" class="ps2-panel boss-panel hidden">
+          <div class="boss-head">
+            <span id="boss-name">EL BERDUGO — IRON-FIST SYMBIOTE</span>
+            <span id="boss-status">360/360</span>
+          </div>
+          <div class="bar-track boss-track">
+            <div id="boss-fill" class="bar-fill boss-fill" style="width:100%"></div>
           </div>
         </div>
       </div>
@@ -134,32 +150,32 @@
         <span id="style-mult">x2</span>
       </div>
 
-      <!-- Bottom-Left: Compact Controls Reference Card -->
+      <!-- Bottom-Left: Compact Controls Reference Card (auto-hidden on touch screens) -->
       <div id="hud-bottom-left" class="ps2-panel">
-        <div class="ctrl-title">CONTROLS <span class="muted">[H] Hide • [M] Missions</span></div>
+        <div class="ctrl-title">UNIFIED CONTROLS <span class="muted">[H] Hide • 📱 Touch</span></div>
         <div class="ctrl-grid">
-          <span><b>WASD</b> Run / Steer</span>
-          <span><b>SHIFT / RMB</b> Conveyor Swing</span>
-          <span><b>SPACE (Hold)</b> Charge / Wall Jump</span>
-          <span><b>SPACE (Wall/Air)</b> Wall-Kick / Boost</span>
-          <span><b>E / F</b> Web-Zip Perch</span>
-          <span><b>C / CTRL</b> Dive-Bomb</span>
-          <span><b>Stand in Road</b> Catch & Crash Cars!</span>
-          <span><b>LMB / J • K</b> Strike • Web-Wrap</span>
-          <span><b>L / ALT</b> Gagamba Dodge</span>
+          <span><b>WASD</b> Run / Climb</span>
+          <span><b>SHIFT / RMB</b> Elastic Swing</span>
+          <span><b>K (Mid-Swing)</b> Dual-Web Whip!</span>
+          <span><b>SPACE</b> Charge / Wall-Jump</span>
+          <span><b>LMB / J • X</b> Fist Combo • Heavy</span>
+          <span><b>K / R • L</b> Web-Blind • Dodge</span>
+          <span><b>E / F • C</b> Web-Zip • Dive</span>
+          <span><b>F5 • F6</b> Catch Car • Boss!</span>
           <span><b>1–4 (Air)</b> Air Tricks</span>
           <span><b>V / TAB</b> Reflex Slo-Mo</span>
           <span><b>O / T / P</b> Suit / Sky / CRT</span>
+          <span><b>Bad Swing Angle</b> Wall Faceplant!</span>
         </div>
       </div>
 
       <!-- Bottom-Center: Neighborhood Chatter Box -->
       <div id="chatter-box" class="ps2-panel">
         <span class="chatter-badge">KALYE</span>
-        <span id="chatter-text">Welcome to Kalye Skyline! Hold SHIFT to Web-Swing off real buildings!</span>
+        <span id="chatter-text">Hold SHIFT to swing on real elastic webs! Fight EL BERDUGO [F6] or Catch Cars [F5]!</span>
       </div>
 
-      <!-- Bottom-Right: Iconic Treyarch Spider-Man 2 Speedometer & Charge-Jump Arc -->
+      <!-- Bottom-Right: Iconic Treyarch Spider-Man 2 Speedometer -->
       <div id="hud-bottom-right">
         <div class="speedo-wrap">
           <svg viewBox="0 0 180 180" width="176" height="176">
@@ -170,11 +186,9 @@
                 <stop offset="100%" stop-color="#ef4444" />
               </linearGradient>
             </defs>
-            <!-- Outer Speed Dial Track -->
             <circle cx="90" cy="90" r="74" fill="rgba(10,16,32,0.72)" stroke="rgba(148,163,184,0.35)" stroke-width="4" />
             <circle cx="90" cy="90" r="64" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10" stroke-dasharray="280 402" transform="rotate(140 90 90)" stroke-linecap="round" />
             <circle id="speed-arc" cx="90" cy="90" r="64" fill="none" stroke="url(#speedGrad)" stroke-width="10" stroke-dasharray="0 402" transform="rotate(140 90 90)" stroke-linecap="round" />
-            <!-- Inner Charge-Jump / Swing Tension Track -->
             <circle cx="90" cy="90" r="49" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="7" stroke-dasharray="215 308" transform="rotate(140 90 90)" stroke-linecap="round" />
             <circle id="charge-arc" cx="90" cy="90" r="49" fill="none" stroke="#fde047" stroke-width="7" stroke-dasharray="0 308" transform="rotate(140 90 90)" stroke-linecap="round" />
           </svg>
@@ -188,27 +202,51 @@
       </div>
     </div>
 
-    <!-- Title Screen Overlay (Live 3D New Manila Skyline rendered behind it!) -->
+    <!-- Unified Mobile Touch Controls Overlay (iPhone & Android + Toggleable on Desktop!) -->
+    <div id="touch-controls" class="hidden">
+      <div id="touch-look-zone" aria-label="Drag to rotate camera"></div>
+      <div id="touch-joy-zone" aria-label="Virtual Analog Joystick">
+        <div id="touch-joy-ring">
+          <div id="touch-joy-knob"></div>
+        </div>
+        <span class="touch-sub-label">MOVE / CLIMB</span>
+      </div>
+      <div id="touch-actions">
+        <div class="touch-row-top">
+          <button class="tbtn tbtn-sm tbtn-zip" data-touch-action="zip">ZIP</button>
+          <button class="tbtn tbtn-sm tbtn-dive" data-touch-action="dive">DIVE</button>
+          <button class="tbtn tbtn-sm tbtn-reflex" data-touch-action="reflex">SLO-MO</button>
+        </div>
+        <div class="touch-cluster">
+          <button class="tbtn tbtn-swing" data-touch-action="swing">🕸️<br/>SWING</button>
+          <button class="tbtn tbtn-jump" data-touch-action="jump">⬆️<br/>JUMP</button>
+          <button class="tbtn tbtn-punch" data-touch-action="punch">👊<br/>PUNCH</button>
+          <button class="tbtn tbtn-web" data-touch-action="web">🕸️<br/>WEB</button>
+          <button class="tbtn tbtn-dodge" data-touch-action="dodge">⚡<br/>DODGE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay -->
     <div id="title-overlay">
       <div class="title-card">
-        <div class="ps2-era-tag">2004 PS2 ACTION HOMAGE • REAL PENDULUM WEB-SWINGING</div>
+        <div class="ps2-era-tag">2004 PS2 ACTION HOMAGE • DESKTOP, iPHONE & ANDROID</div>
         <h1 class="game-logo">
           <span class="logo-top">GAGAMBA KID</span>
           <span class="logo-sub">KALYE SKYLINE</span>
         </h1>
         <p class="title-desc">
-          Swing across New Manila as <b>Toto Santos</b> — a fearless little Filipino kid with DIY wrist web-shooters,
-          a fluttering red bandana, and real building-anchored pendulum swinging! Rescue runaway balloons,
-          deliver Tita's hot pandesal, climb the 118m Kalye Spire, and protect the barangay!
+          Swing across New Manila as <b>Toto Santos</b> on realistic viscoelastic building webs (watch your dual-web angles or faceplant into glass!),
+          catch & crash oncoming Manila cars with one arm, wall-run skyscrapers, and fist-fight <b>EL BERDUGO — Iron-Fist Symbiote</b>!
         </p>
         <div class="title-highlights">
-          <div class="hl-item">🕸️ Real Building Anchors</div>
-          <div class="hl-item">⚡ Charge-Jump & Wall-Run</div>
-          <div class="hl-item">🎈 Balloon & Pandesal Missions</div>
-          <div class="hl-item">🩴 3 Kid Outfits (inc. Tsinelas!)</div>
+          <div class="hl-item">🕸️ Viscoelastic Dual-Web Physics</div>
+          <div class="hl-item">👹 El Berdugo Symbiote Boss</div>
+          <div class="hl-item">🚗 One-Arm Car Catch & Crash</div>
+          <div class="hl-item">📱 iPhone, Android & Gamepad Ready</div>
         </div>
         <button id="btn-start" class="start-btn">PRESS START — SWING INTO NEW MANILA!</button>
-        <div class="start-hint">Keyboard + Mouse or Gamepad • Click canvas anytime for mouse-look (or use Q/Z & Arrows)</div>
+        <div class="start-hint">Unified Keyboard/Mouse, Mobile Touch Overlay & Gamepad • Installable PWA App</div>
       </div>
     </div>
   </div>

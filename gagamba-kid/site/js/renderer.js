@@ -509,28 +509,50 @@ export class Renderer {
     const { w, h, aspect } = this.resize();
     const preset = this.getTimePreset();
 
-    m4Perspective(fovRad, aspect, 0.25, 950, this.proj);
+    // Tighter near/far ratio (0.45..760) doubles depth-buffer precision to stop far z-fighting!
+    m4Perspective(fovRad, aspect, 0.45, 760, this.proj);
     m4LookAt(camPos, camTarget, { x: 0, y: 1, z: 0 }, this.view);
     m4Mul(this.proj, this.view, this.vp);
 
-    // Light view-projection centered on player (140m shadow box around Toto)
-    const snap = 1.5;
-    const fx = Math.round(focusPos.x / snap) * snap;
-    const fy = Math.round(Math.max(focusPos.y, 12) / snap) * snap;
-    const fz = Math.round(focusPos.z / snap) * snap;
-    const lightEye = v3Add({ x: fx, y: fy, z: fz }, v3Scale(preset.sunDir, 155));
-    const lightView = m4LookAt(lightEye, { x: fx, y: fy, z: fz }, { x: 0, y: 1, z: 0 });
-    const lightProj = m4Ortho(-105, 105, -105, 105, 10, 340);
+    // Texel-grid-snapped directional shadow frustum in LIGHT SPACE (completely eliminates crawling/fritzy shadows!)
+    const orthoExtent = 105;
+    const texelWorldSize = (orthoExtent * 2) / this.shadowSize;
+    const sunDir = preset.sunDir;
+    const up = Math.abs(sunDir.y) > 0.95 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+    // Build stable orthonormal light basis (right, lUp, sunDir)
+    let rx = up.y * sunDir.z - up.z * sunDir.y;
+    let ry = up.z * sunDir.x - up.x * sunDir.z;
+    let rz = up.x * sunDir.y - up.y * sunDir.x;
+    const rLen = Math.hypot(rx, ry, rz) || 1;
+    rx /= rLen; ry /= rLen; rz /= rLen;
+    const ux = sunDir.y * rz - sunDir.z * ry;
+    const uy = sunDir.z * rx - sunDir.x * rz;
+    const uz = sunDir.x * ry - sunDir.y * rx;
+
+    const rawCenter = { x: focusPos.x, y: Math.max(focusPos.y, 12), z: focusPos.z };
+    const projR = Math.round((rawCenter.x * rx + rawCenter.y * ry + rawCenter.z * rz) / texelWorldSize) * texelWorldSize;
+    const projU = Math.round((rawCenter.x * ux + rawCenter.y * uy + rawCenter.z * uz) / texelWorldSize) * texelWorldSize;
+    const projD = rawCenter.x * sunDir.x + rawCenter.y * sunDir.y + rawCenter.z * sunDir.z;
+    const snappedTarget = {
+      x: rx * projR + ux * projU + sunDir.x * projD,
+      y: ry * projR + uy * projU + sunDir.y * projD,
+      z: rz * projR + uz * projU + sunDir.z * projD,
+    };
+    const lightEye = v3Add(snappedTarget, v3Scale(sunDir, 160));
+    const lightView = m4LookAt(lightEye, snappedTarget, { x: ux, y: uy, z: uz });
+    const lightProj = m4Ortho(-orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 10, 360);
     m4Mul(lightProj, lightView, this.lightVP);
 
-    // 1. Shadow Pass
+    // 1. Shadow Pass (with polygonOffset to prevent shadow acne stripes on facades!)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFBO);
     gl.viewport(0, 0, this.shadowSize, this.shadowSize);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.FRONT);
+    gl.cullFace(gl.BACK);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(2.2, 4.0);
     gl.useProgram(this.shadowProg);
     gl.uniformMatrix4fv(this.loc.shadow.uLightVP, false, this.lightVP);
 
@@ -546,6 +568,7 @@ export class Renderer {
       gl.bindVertexArray(item.mesh.vao);
       gl.drawElements(gl.TRIANGLES, item.mesh.count, item.mesh.indexType, 0);
     }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
 
     // 2. Main Scene Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
