@@ -48,18 +48,20 @@ function showChatter(mm, text, dur = 4.5) {
 export function spawnArmyUnit(mm, kind, x, y, z) {
   const isChopper = kind === 'chopper';
   const isTank = kind === 'tank';
-  const isBoss = kind === 'hulkbuster';
+  const isBoss = kind === 'hulkbuster' || kind === 'savage_hulk';
   const unit = {
     id: mm.nextEnemyId++,
-    kind, // 'humvee' | 'tank' | 'chopper' | 'hulkbuster'
+    kind, // 'humvee' | 'tank' | 'chopper' | 'hulkbuster' | 'savage_hulk'
     isBoss,
-    name: isBoss ? 'IRON GUARDIAN MK-IV — HULKBUSTER' : kind.toUpperCase(),
+    name: kind === 'savage_hulk'
+      ? 'SAVAGE HULK — RAGE UNLEASHED!'
+      : (kind === 'hulkbuster' ? 'IRON GUARDIAN MK-IV — HULKBUSTER' : kind.toUpperCase()),
     pos: { x, y: isChopper ? Math.max(y, 24) : y, z },
     vel: { x: 0, y: 0, z: 0 },
     yaw: 0,
     turretYaw: 0,
-    hp: isBoss ? 480 : (isTank ? 120 : (isChopper ? 85 : 65)),
-    maxHp: isBoss ? 480 : (isTank ? 120 : (isChopper ? 85 : 65)),
+    hp: kind === 'savage_hulk' ? 520 : (isBoss ? 480 : (isTank ? 120 : (isChopper ? 85 : 65))),
+    maxHp: kind === 'savage_hulk' ? 520 : (isBoss ? 480 : (isTank ? 120 : (isChopper ? 85 : 65))),
     phase: 1,
     state: 'chase',
     stateTimer: 0,
@@ -115,16 +117,28 @@ export function startChallenge(mm, type, hulk) {
     mm.enemies = [];
     const bx = clamp(hulk.pos.x + 28, -140, 140);
     const bz = clamp(hulk.pos.z - 26, -140, 140);
-    spawnArmyUnit(mm, 'hulkbuster', bx, 0, bz);
-    spawnArmyUnit(mm, 'chopper', bx - 16, 26, bz - 10);
-    mm.threatLevel = 5;
-    mm.activeMission = {
-      type, title: 'HULKBUSTER SHOWDOWN!',
-      subtitle: 'Smash IRON GUARDIAN MK-IV! Rip cars into Steel Boxing Gloves [E]->[X] for 2x damage!',
-      timer: 180, reward: 2000,
-    };
-    showBanner(mm, 'HULKBUSTER DEPLOYED!!', 'IRON GUARDIAN MK-IV has entered Gamma Metro — SMASH IT!', 4.0);
-    showChatter(mm, 'IRON GUARDIAN: "TARGET LOCKED. INITIATING HULK CONTAINMENT PROTOCOL."', 5.2);
+    if (hulk.heroMode === 'ironman') {
+      spawnArmyUnit(mm, 'savage_hulk', bx, 0, bz);
+      mm.threatLevel = 5;
+      mm.activeMission = {
+        type, title: 'IRON MAN VS. SAVAGE HULK!',
+        subtitle: 'Dodge Hulk leaps & thrown boulders in the sky! Unleash Repulsors [J], 6x Missiles [K], & Unibeam [V]!',
+        timer: 180, reward: 2200,
+      };
+      showBanner(mm, 'SAVAGE HULK UNLEASHED!!', 'J.A.R.V.I.S.: "Sir, the Hulk is rampaging — keep altitude & engage!"', 4.0);
+      showChatter(mm, 'SAVAGE HULK: "TIN MAN FLYING AROUND?! HULK SMASH YOU OUT OF THE SKY!!"', 5.2);
+    } else {
+      spawnArmyUnit(mm, 'hulkbuster', bx, 0, bz);
+      spawnArmyUnit(mm, 'chopper', bx - 16, 26, bz - 10);
+      mm.threatLevel = 5;
+      mm.activeMission = {
+        type, title: 'HULKBUSTER SHOWDOWN!',
+        subtitle: 'Smash IRON GUARDIAN MK-IV! Rip cars into Steel Boxing Gloves [E]->[X] for 2x damage!',
+        timer: 180, reward: 2000,
+      };
+      showBanner(mm, 'HULKBUSTER DEPLOYED!!', 'IRON GUARDIAN MK-IV has entered Gamma Metro — SMASH IT!', 4.0);
+      showChatter(mm, 'IRON GUARDIAN: "TARGET LOCKED. INITIATING HULK CONTAINMENT PROTOCOL."', 5.2);
+    }
     mm.events.push({ type: 'boss_spawn' });
   }
 }
@@ -285,38 +299,45 @@ export function updateMilitary(mm, hulk, dt) {
         mm.events.push({ type: 'army_fire', x: e.pos.x, y: e.pos.y, z: e.pos.z });
       }
     } else if (e.isBoss) {
-      // IRON GUARDIAN MK-IV HULKBUSTER MECH BOSS AI!
+      // HULKBUSTER MK-IV OR RAMPAGING SAVAGE HULK BOSS AI!
+      const isHulkBoss = e.kind === 'savage_hulk';
       e.yaw = Math.atan2(dirX, dirZ);
-      const spd = e.phase === 2 ? 12.5 : 9.2;
+      const spd = (isHulkBoss ? 14.0 : 9.2) * (e.phase === 2 ? 1.3 : 1.0);
       if (dist > 5.0) {
         e.vel.x = lerp(e.vel.x, dirX * spd, clamp(dt * 4, 0, 1));
         e.vel.z = lerp(e.vel.z, dirZ * spd, clamp(dt * 4, 0, 1));
       } else {
         e.vel.x *= 0.85; e.vel.z *= 0.85;
       }
-      // Jet-boost jump onto rooftops if Hulk leaps high!
-      if (dy > 6 && e.pos.y <= getSurfaceBelow(mm.city, e.pos.x, e.pos.z, e.pos.y + 0.6).y + 0.3) {
-        e.vel.y = 26;
-        e.vel.x = dirX * 16;
-        e.vel.z = dirZ * 16;
+      // Massive Boss Leap / Jet-Boost toward airborne player!
+      if ((dy > 6 || (isHulkBoss && dist > 20 && e.attackCooldown < 0.8)) && e.pos.y <= getSurfaceBelow(mm.city, e.pos.x, e.pos.z, e.pos.y + 0.6).y + 0.3) {
+        e.vel.y = isHulkBoss ? 32 : 26;
+        e.vel.x = dirX * (isHulkBoss ? 22 : 16);
+        e.vel.z = dirZ * (isHulkBoss ? 22 : 16);
       }
       if (e.attackCooldown <= 0) {
-        if (dist < 6.5 && Math.abs(dy) < 4.5) {
+        if (dist < 6.5 && Math.abs(dy) < 5.0) {
           e.attackCooldown = e.phase === 2 ? 1.4 : 2.0;
           if (hulk.hurtCooldown <= 0) {
             hulk.hp = Math.max(15, hulk.hp - (e.phase === 2 ? 22 : 16));
             hulk.hurtCooldown = 0.85;
             hulk.vel.x = dirX * 18; hulk.vel.z = dirZ * 18; hulk.vel.y = 8;
-            hulk.mode = 'air';
+            if (hulk.heroMode !== 'ironman') hulk.mode = 'air';
             mm.events.push({ type: 'hulk_hurt' });
           }
-        } else if (dist < 56) {
-          e.attackCooldown = e.phase === 2 ? 1.9 : 2.6;
+        } else if (dist < 68) {
+          e.attackCooldown = e.phase === 2 ? 1.8 : 2.5;
           const d3 = Math.hypot(dx, dy, dz) || 1;
+          // Savage Hulk hurls giant gamma-cracked boulders skyward; Hulkbuster fires cyan Repulsor Beams!
           mm.projectiles.push({
             x: e.pos.x + dirX * 1.4, y: e.pos.y + 2.8, z: e.pos.z + dirZ * 1.4,
-            vx: (dx / d3) * 34, vy: (dy / d3) * 34, vz: (dz / d3) * 34,
-            dmg: 16, color: [0.35, 0.88, 1.0, 1], life: 2.6,
+            vx: (dx / d3) * (isHulkBoss ? 38 : 34),
+            vy: (dy / d3) * (isHulkBoss ? 38 : 34),
+            vz: (dz / d3) * (isHulkBoss ? 38 : 34),
+            dmg: 16,
+            color: isHulkBoss ? [0.58, 0.56, 0.50, 1] : [0.35, 0.88, 1.0, 1],
+            isBoulder: isHulkBoss,
+            life: 2.8,
           });
           mm.events.push({ type: 'repulsor_fire', x: e.pos.x, y: e.pos.y + 2.8, z: e.pos.z });
         }
@@ -410,9 +431,9 @@ export function updateMilitary(mm, hulk, dt) {
       else mm.beacon = { x: rem[0].cx, y: rem[0].sy + 2, z: rem[0].cz, label: rem[0].name };
     } else if (m.type === MISSION_TYPES.HULKBUSTER) {
       if (mm.boss && !mm.boss.defeated) {
-        mm.beacon = { x: mm.boss.pos.x, y: mm.boss.pos.y + 4.5, z: mm.boss.pos.z, label: 'HULKBUSTER' };
+        mm.beacon = { x: mm.boss.pos.x, y: mm.boss.pos.y + 4.5, z: mm.boss.pos.z, label: mm.boss.kind === 'savage_hulk' ? 'SAVAGE HULK' : 'HULKBUSTER' };
       } else {
-        finishChallenge(mm, hulk, 'HULKBUSTER DEMOLISHED!!');
+        finishChallenge(mm, hulk, hulk.heroMode === 'ironman' ? 'SAVAGE HULK SUBDUED!!' : 'HULKBUSTER DEMOLISHED!!');
       }
     }
   }
@@ -482,6 +503,29 @@ export function renderMilitaryUnit(renderer, e, timeSec) {
     draw(base, prim.box, 0, 1.25, 0.2, 0, e.rotorSpin, 0, 9.6, 0.08, 0.38, [0.15, 0.16, 0.18, 1]);
     draw(base, prim.box, 0, 1.25, 0.2, 0, e.rotorSpin + Math.PI * 0.5, 0, 9.6, 0.08, 0.38, [0.15, 0.16, 0.18, 1]);
     draw(base, prim.box, 0.4, 0.4, -6.5, e.rotorSpin * 1.4, 0, 0, 0.08, 1.9, 0.22, DARK);
+  } else if (e.kind === 'savage_hulk') {
+    // Towering 3.6m RAMPAGING SAVAGE HULK BOSS (for Iron Man Mode showdown!)
+    const GREEN = flash ? [0.82, 1.0, 0.65, 1] : [0.22, 0.66, 0.20, 1];
+    const DARKG = [0.14, 0.46, 0.14, 1];
+    const PURPLE = [0.42, 0.20, 0.58, 1];
+    const stride = Math.sin(e.animPhase) * 0.55;
+    for (const s of [-1, 1]) {
+      draw(base, prim.cyl, s * 0.48, 0.95, s * stride * 0.35, stride * s, 0, 0, 0.56, 1.55, 0.56, PURPLE);
+      draw(base, prim.box, s * 0.48, 0.22, s * stride * 0.35 + 0.16, 0, 0, 0, 0.58, 0.36, 0.86, DARKG);
+    }
+    draw(base, prim.box, 0, 1.48, 0, 0, 0, 0, 1.25, 0.62, 0.78, PURPLE);
+    draw(base, prim.box, 0, 2.38, 0.08, 0.12, 0, 0, 1.92, 1.22, 1.05, GREEN);
+    draw(base, prim.sphere, -1.05, 2.75, 0, 0, 0, 0, 0.85, 0.82, 0.85, GREEN);
+    draw(base, prim.sphere,  1.05, 2.75, 0, 0, 0, 0, 0.85, 0.82, 0.85, GREEN);
+    draw(base, prim.box, 0, 3.25, 0.24, 0, 0, 0, 0.68, 0.68, 0.66, GREEN);
+    draw(base, prim.box, 0, 3.55, 0.18, 0, 0, 0, 0.74, 0.26, 0.72, [0.06, 0.08, 0.07, 1]);
+    draw(base, prim.box, -0.16, 3.30, 0.58, 0, 0, -0.18, 0.18, 0.08, 0.06, [0.76, 1.0, 0.42, 1], 1.0);
+    draw(base, prim.box,  0.16, 3.30, 0.58, 0, 0,  0.18, 0.18, 0.08, 0.06, [0.76, 1.0, 0.42, 1], 1.0);
+    for (const s of [-1, 1]) {
+      const armAng = -0.35 + Math.sin(e.animPhase + (s < 0 ? Math.PI : 0)) * 0.75;
+      draw(base, prim.cyl, s * 1.24, 2.15, 0.12, armAng, 0, s * 0.2, 0.56, 1.35, 0.56, GREEN);
+      draw(base, prim.box, s * 1.34, 1.32, 0.34, armAng * 0.5, 0, 0, 0.72, 0.68, 0.76, DARKG);
+    }
   } else if (e.isBoss) {
     // 4.4m IRON GUARDIAN MK-IV HULKBUSTER TITAN MECH!
     const RED = flash ? [1.0, 0.92, 0.65, 1] : [0.78, 0.12, 0.14, 1];

@@ -13,6 +13,16 @@ A standalone **WebGL2** 3D open-world destruction sandbox imitating **Radical En
 - **Escalating Military Threat Levels 1–5**: Humvees, M1 Abrams Tanks, Apache Gunships, and the towering **4.4m IRON GUARDIAN MK-IV Hulkbuster Boss (`F4`)**.
 - **3 Switchable Skins (`O`)**: Savage Gamma Green, Joe Fixit Gray, and Red Rage Titan; **4 Lighting Presets (`T`)**; optional **PS2 CRT Filter (`P`)**.
 
+## Playable Iron Man MK-85 Mode (`[I]` / `F7`)
+Swap seamlessly between **THE HULK** and **IRON MAN** anytime (or launch straight into Iron Man Mode from the title screen):
+- **3D Repulsor Flight & Supersonic Mach Afterburner (`SPACE` Ascend, `C`/`Ctrl` Descend, `WASD` + `SHIFT` Mach ~245 KPH)** with banking jet pose, glowing boot/palm plasma jets, and translucent Mach shock cone.
+- **Dual Palm Repulsor Blasts (`LMB` / `J`)** with magnetic auto-lock onto ground armor, gunships, and destructible towers.
+- **6x Homing Shoulder Micro-Missile Salvo (`RMB` / `K`)** that arcs out and tracks circling Apache Gunships and military units.
+- **3-Point Iron Man Superhero Landing Dive-Slam (`E` / `F` mid-air)** that crashes downward with a cyan/gold shockwave crater.
+- **Arc Reactor Chest Unibeam Mega-Laser (`V` / `R` at 100% Arc Reactor or `F6`)** — continuous piercing plasma beam that slices through towers and bosses.
+- **Iron Man vs. Savage Hulk Boss Showdown (`F4` in Iron Man Mode)** — face a leaping, boulder-hurling **3.6m Rampaging Savage Hulk** boss across two rage phases!
+- **3 Switchable Armors (`O`)**: MK-85 Crimson & Gold, War Machine Gunmetal, and Stealth Midnight Cobalt + full **J.A.R.V.I.S.** cyan/gold HUD theme.
+
 ## Run & Verify
 ```powershell
 # Run automated simulation tests (Node 22+)

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hulk-ultimate-smash-v2';
+const CACHE_NAME = 'hulk-ultimate-smash-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/renderer.js',
   './js/city.js',
   './js/hulk.js',
+  './js/ironman.js',
   './js/physics.js',
   './js/military.js',
   './js/audio.js',

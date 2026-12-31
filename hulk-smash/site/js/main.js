@@ -7,7 +7,8 @@ import { MeshBuilder, Renderer } from './renderer.js';
 import { TEX } from './textures.js';
 import { buildCityBatches, generateCity, raycastCity, updateCityWorld } from './city.js';
 import { HulkCharacter } from './hulk.js';
-import { createHulkState, equipSteelBoxingGloves, stepHulkPhysics } from './physics.js';
+import { IronManCharacter, renderIronManProjectiles } from './ironman.js';
+import { createHulkState, equipSteelBoxingGloves, setHeroMode, stepHulkPhysics } from './physics.js';
 import { createMilitaryManager, MISSION_TYPES, renderMilitaryUnit, startChallenge, updateMilitary } from './military.js';
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
@@ -23,6 +24,7 @@ const city = generateCity();
 renderer.setStaticBatches(buildCityBatches(renderer.gl, city, MeshBuilder));
 
 const hulkRig = new HulkCharacter();
+const ironRig = new IronManCharacter();
 const hulk = createHulkState();
 const mil = createMilitaryManager(city);
 const audio = new AudioEngine();
@@ -86,18 +88,66 @@ function spawnCrater(x, y, z, r = 3.8) {
   if (craters.length > 26) craters.shift();
 }
 
-function startGame() {
+function startGame(initialMode = null) {
   if (!started) {
     started = true;
     hud.hideTitle();
     audio.unlock();
-    audio.playRoar();
+    if (initialMode === 'ironman') {
+      toggleHeroMode('ironman');
+    } else {
+      audio.playRoar();
+    }
+  } else if (initialMode && hulk.heroMode !== initialMode) {
+    toggleHeroMode(initialMode);
+  }
+}
+
+function toggleHeroMode(forceMode = null) {
+  if (!started) {
+    started = true;
+    hud.hideTitle();
+  }
+  audio.unlock();
+  const next = forceMode || (hulk.heroMode === 'ironman' ? 'hulk' : 'ironman');
+  setHeroMode(hulk, next);
+  const isIron = next === 'ironman';
+  hud.setHeroMode(next, isIron ? ironRig.getSkin().name : hulkRig.getSkin().name);
+  audio.playSuitSwitch(isIron);
+  camShake = 0.45;
+  if (isIron) {
+    mil.bannerTitle = 'IRON MAN MK-85 ONLINE!';
+    mil.bannerSub = 'SPACE Fly • SHIFT Mach Boost • [J] Repulsors • [K] 6x Missiles • [V] Unibeam!';
+    mil.bannerTimer = 3.2;
+    mil.chatter = 'J.A.R.V.I.S.: "Mark 85 Thrusters calibrated, Sir. Press [SPACE] to lift off, [F4] for Savage Hulk!"';
+    mil.chatterTimer = 5.5;
+    hud.flashAction('🦾 IRON MAN MK-85 ENGAGED!');
+    spawnShockwave(hulk.pos.x, hulk.pos.y + 1.0, hulk.pos.z, 10, [0.32, 0.94, 1.0, 0.95], 0.42);
+    spawnParticles(hulk.pos.x, hulk.pos.y + 1.3, hulk.pos.z, 26, [0.35, 0.95, 1.0, 1], 11, 0.25, 0.55);
+  } else {
+    mil.bannerTitle = 'THE INCREDIBLE HULK!';
+    mil.bannerSub = 'Hold SPACE Super-Leap • [E] Grab Cars • [X] Steel Boxing Gloves!';
+    mil.bannerTimer = 2.8;
+    mil.chatter = 'HULK: "TIN MAN OUT OF THE WAY — HULK SMASH!!"';
+    mil.chatterTimer = 4.5;
+    hud.flashAction('💚 HULK UNLEASHED!');
+    spawnShockwave(hulk.pos.x, hulk.pos.y + 0.5, hulk.pos.z, 12, [0.42, 1.0, 0.26, 0.95], 0.45);
+    spawnParticles(hulk.pos.x, hulk.pos.y + 1.5, hulk.pos.z, 26, [0.42, 1.0, 0.26, 1], 11, 0.28, 0.55);
   }
 }
 
 function triggerInstantGloves() {
   startGame();
   audio.unlock();
+  if (hulk.heroMode === 'ironman') {
+    hulk.missileCooldown = 0;
+    hulk.rage = Math.min(hulk.maxRage, hulk.rage + 35);
+    audio.playSuitSwitch(true);
+    hud.flashAction('🚀 MISSILES REARMED +35% ARC!');
+    mil.chatter = 'J.A.R.V.I.S.: "Shoulder micro-missile pods reloaded, Sir. Press [K] or RMB to fire!"';
+    mil.chatterTimer = 3.8;
+    return;
+  }
   equipSteelBoxingGloves(hulk, [0.96, 0.78, 0.14, 1]);
   audio.playMetalRip();
   camShake = 0.55;
@@ -111,21 +161,39 @@ function triggerMaxRage() {
   startGame();
   audio.unlock();
   hulk.rage = hulk.maxRage;
-  audio.playRoar();
-  camShake = 0.45;
-  hud.flashAction('☢️ CRITICAL MASS FULL — PRESS [V]!');
-  spawnParticles(hulk.pos.x, hulk.pos.y + 1.6, hulk.pos.z, 26, [0.38, 1.0, 0.25, 1], 9, 0.28, 0.6);
+  if (hulk.heroMode === 'ironman') {
+    audio.playJetBoost();
+    camShake = 0.35;
+    hud.flashAction('⚡ ARC REACTOR 100% — PRESS [V] UNIBEAM!');
+    mil.chatter = 'J.A.R.V.I.S.: "Arc Reactor at 100% output! Press [V] or [R] to fire Chest Unibeam!"';
+    mil.chatterTimer = 4.2;
+    spawnParticles(hulk.pos.x, hulk.pos.y + 1.4, hulk.pos.z, 26, [0.32, 0.95, 1.0, 1], 9, 0.25, 0.55);
+  } else {
+    audio.playRoar();
+    camShake = 0.45;
+    hud.flashAction('☢️ CRITICAL MASS FULL — PRESS [V]!');
+    spawnParticles(hulk.pos.x, hulk.pos.y + 1.6, hulk.pos.z, 26, [0.38, 1.0, 0.25, 1], 9, 0.28, 0.6);
+  }
 }
 
 function handleHotkey(code) {
   if (!started && (code === 'Space' || code === 'Enter')) { startGame(); return; }
+  if (code === 'KeyI' || code === 'F7') { toggleHeroMode(); return; }
   if (!started) return;
   if (code === 'KeyO') {
-    const s = hulkRig.cycleSkin();
-    hud.setSkinLabel(s.name);
-    mil.chatter = `Switched Hulk skin to ${s.name}!`;
-    mil.chatterTimer = 3.0;
-    spawnParticles(hulk.pos.x, hulk.pos.y + 1.5, hulk.pos.z, 18, s.aura, 7, 0.24, 0.5);
+    if (hulk.heroMode === 'ironman') {
+      const s = ironRig.cycleSkin();
+      hud.setSkinLabel(s.name);
+      mil.chatter = `J.A.R.V.I.S.: "Deployed ${s.name} armor chassis, Sir."`;
+      mil.chatterTimer = 3.0;
+      spawnParticles(hulk.pos.x, hulk.pos.y + 1.4, hulk.pos.z, 18, s.arc, 7, 0.22, 0.45);
+    } else {
+      const s = hulkRig.cycleSkin();
+      hud.setSkinLabel(s.name);
+      mil.chatter = `Switched Hulk skin to ${s.name}!`;
+      mil.chatterTimer = 3.0;
+      spawnParticles(hulk.pos.x, hulk.pos.y + 1.5, hulk.pos.z, 18, s.aura, 7, 0.24, 0.5);
+    }
   } else if (code === 'KeyT') {
     const p = renderer.cycleTimePreset();
     hud.setTimeLabel(p.name);
@@ -147,7 +215,9 @@ function handleHotkey(code) {
 }
 
 const hud = new HUD(city, {
-  onStartGame: () => startGame(),
+  onStartGame: () => startGame('hulk'),
+  onStartIronMan: () => startGame('ironman'),
+  onToggleIronMan: () => toggleHeroMode(),
   onStartMission: (type) => { startGame(); startChallenge(mil, type, hulk); audio.playRoar(); },
   onInstantGloves: () => triggerInstantGloves(),
   onMaxRage: () => triggerMaxRage(),
@@ -230,6 +300,41 @@ function processEvents() {
     } else if (ev.type === 'wall_grab') {
       audio.playSmash(false);
       spawnParticles(ev.x, ev.y, ev.z, 10, [0.78, 0.80, 0.84, 0.9], 6, 0.2, 0.4);
+    } else if (ev.type === 'iron_takeoff') {
+      audio.playJetBoost();
+      camShake = Math.max(camShake, 0.3);
+      spawnShockwave(ev.x, ev.y + 0.15, ev.z, 7.5, [0.38, 0.95, 1.0, 0.9], 0.35);
+      spawnParticles(ev.x, ev.y + 0.2, ev.z, 18, [0.42, 0.95, 1.0, 1], 9, 0.24, 0.45);
+      hud.flashAction('🚀 REPULSOR THRUSTERS ENGAGED!');
+    } else if (ev.type === 'iron_repulsor') {
+      audio.playRepulsor();
+      spawnParticles(ev.x, ev.y, ev.z, 8, [0.45, 0.96, 1.0, 1], 8, 0.18, 0.28);
+    } else if (ev.type === 'iron_missiles') {
+      audio.playMissileLaunch();
+      camShake = Math.max(camShake, 0.35);
+      spawnParticles(ev.x, ev.y, ev.z, 16, [1.0, 0.72, 0.24, 1], 9, 0.22, 0.4);
+      hud.flashAction('🚀 6x HOMING MICRO-MISSILES LOCKED!');
+    } else if (ev.type === 'iron_unibeam_start') {
+      audio.playUnibeam();
+      camShake = 0.95;
+      spawnShockwave(ev.x, ev.y, ev.z, 14, [0.45, 0.96, 1.0, 0.95], 0.48, true, hulk.yaw);
+      spawnParticles(ev.x, ev.y, ev.z, 32, [0.45, 0.96, 1.0, 1], 14, 0.30, 0.65);
+      hud.flashAction('⚡ ARC REACTOR CHEST UNIBEAM!!');
+    } else if (ev.type === 'iron_slam') {
+      audio.playSmash(true);
+      camShake = 1.05;
+      spawnCrater(ev.x, ev.y, ev.z, 5.2);
+      spawnShockwave(ev.x, ev.y + 0.2, ev.z, ev.radius, [0.38, 0.94, 1.0, 0.95], 0.5);
+      spawnShockwave(ev.x, ev.y + 0.35, ev.z, ev.radius * 0.6, [1.0, 0.78, 0.22, 0.9], 0.42);
+      spawnRubble(ev.x, ev.y + 0.5, ev.z, [0.45, 0.46, 0.48, 1], 14, 12);
+      hud.flashAction('🦾 3-POINT IRON MAN LANDING SLAM!!');
+    } else if (ev.type === 'iron_hit') {
+      spawnParticles(ev.x, ev.y, ev.z, 12, [0.45, 0.96, 1.0, 1], 10, 0.22, 0.35);
+    } else if (ev.type === 'iron_explosion') {
+      audio.playExplosion();
+      camShake = Math.max(camShake, 0.45);
+      spawnShockwave(ev.x, ev.y, ev.z, 8.5, [1.0, 0.58, 0.16, 0.95], 0.38);
+      spawnParticles(ev.x, ev.y, ev.z, 22, [1.0, 0.62, 0.18, 1], 13, 0.30, 0.55);
     }
   }
 
@@ -240,8 +345,9 @@ function processEvents() {
       spawnShockwave(ev.x, ev.y, ev.z, ev.isBoss ? 22 : 11, [1.0, 0.52, 0.14, 0.95], 0.5);
       spawnParticles(ev.x, ev.y, ev.z, ev.isBoss ? 48 : 26, [1.0, 0.58, 0.12, 1], 14, 0.36, 0.75);
       spawnRubble(ev.x, ev.y, ev.z, [0.28, 0.30, 0.26, 1], ev.isBoss ? 22 : 12, 13);
-      if (ev.kind === 'chopper') hud.flashAction('🚁 GUNSHIP SWATTED!! +350');
-      else if (ev.kind === 'tank') hud.flashAction('💥 TANK SMASHED!! +300');
+      if (ev.kind === 'chopper') hud.flashAction('🚁 GUNSHIP DOWN!! +350');
+      else if (ev.kind === 'tank') hud.flashAction('💥 TANK DESTROYED!! +300');
+      else if (ev.kind === 'savage_hulk') hud.flashAction('💚 SAVAGE HULK SUBDUED!! +1500');
       else if (ev.isBoss) hud.flashAction('🤖 HULKBUSTER DESTROYED!! +1500');
     } else if (ev.type === 'orb_collect') {
       audio.playOrb();
@@ -371,12 +477,19 @@ function renderWorld(dt) {
   // Army Units, Gunships & Hulkbuster Boss!
   for (const e of mil.enemies) renderMilitaryUnit(renderer, e, timeSec);
 
-  // Flying Artillery Shells / Chopper Missiles / Repulsor Blasts
+  // Flying Artillery Shells / Chopper Missiles / Repulsor Blasts / Savage Hulk Boulders
   for (const pr of mil.projectiles) {
     const pm = m4Create();
     m4Translate(pm, pr.x, pr.y, pr.z);
-    m4Scale(pm, 0.62, 0.62, 0.62);
-    renderer.drawUnlit(prim.sphere, pm, pr.color, { additive: true });
+    if (pr.isBoulder) {
+      m4RotateY(pm, timeSec * 6);
+      m4RotateX(pm, timeSec * 5);
+      m4Scale(pm, 1.55, 1.35, 1.45);
+      renderer.drawMesh(prim.box, pm, { texId: TEX.ROOF_CONCRETE, tint: pr.color, rim: 0.4 });
+    } else {
+      m4Scale(pm, 0.62, 0.62, 0.62);
+      renderer.drawUnlit(prim.sphere, pm, pr.color, { additive: true });
+    }
   }
 
   // Particles, Rubble & Expanding Shockwave Rings
@@ -441,13 +554,19 @@ function updateCamera(dt, manuallyOrbiting) {
     camYaw = dampAngle(camYaw, Math.atan2(hulk.vel.x, hulk.vel.z), 2.2, dt);
   }
 
-  const spdRatio = clamp(hulk.speedKph / 160, 0, 1);
-  camFov = damp(camFov, 60 + spdRatio * 18 + (hulk.devastatorTimer > 0 ? 12 : 0), 6, dt);
-  const desiredDist = (hulk.mode === 'air' ? 10.5 : 8.2) + spdRatio * 3.2;
+  const isIron = hulk.heroMode === 'ironman';
+  const spdRatio = clamp(hulk.speedKph / (isIron ? 245 : 160), 0, 1);
+  camFov = damp(
+    camFov,
+    60 + spdRatio * 18 + (hulk.devastatorTimer > 0 ? 12 : 0) + (hulk.afterburner ? 12 : 0) + (hulk.unibeamTimer > 0 ? 8 : 0),
+    6,
+    dt,
+  );
+  const desiredDist = (hulk.mode === 'fly' ? 9.0 : (hulk.mode === 'air' ? 10.5 : 8.2)) + spdRatio * 3.2;
   const effPitch = clamp(camPitch + (hulk.airDropActive ? -0.35 : -0.08), -0.82, 0.7);
   const lookTarget = {
     x: hulk.pos.x + hulk.vel.x * 0.04,
-    y: hulk.pos.y + 2.0 + clamp(hulk.vel.y * 0.03, -0.6, 1.0),
+    y: hulk.pos.y + (isIron ? 1.55 : 2.0) + clamp(hulk.vel.y * 0.03, -0.6, 1.0),
     z: hulk.pos.z + hulk.vel.z * 0.04,
   };
   const dirBack = {
@@ -474,7 +593,10 @@ function updateCamera(dt, manuallyOrbiting) {
 window.__HULK_DEBUG__ = {
   getState: () => ({
     started,
+    heroMode: hulk.heroMode,
     mode: hulk.mode,
+    afterburner: !!hulk.afterburner,
+    unibeamTimer: +(hulk.unibeamTimer || 0).toFixed(2),
     pos: { ...hulk.pos },
     speedKph: Math.round(hulk.speedKph),
     altitude: Math.round(hulk.altitude),
@@ -485,9 +607,11 @@ window.__HULK_DEBUG__ = {
     steelFistsHits: hulk.steelFistsHits,
     holdingCar: !!hulk.heldVehicle,
     threatLevel: mil.threatLevel,
+    bossKind: mil.boss ? mil.boss.kind : null,
     bossHp: mil.boss ? mil.boss.hp : null,
   }),
   startGame,
+  toggleHeroMode,
   startChallenge: (t) => { startGame(); startChallenge(mil, t, hulk); },
   instantGloves: () => triggerInstantGloves(),
   maxRage: () => triggerMaxRage(),
@@ -518,11 +642,16 @@ function frame(ts) {
       hulk.rage = Math.min(hulk.maxRage, hulk.rage + 24);
     }
   });
-  audio.update(mil.threatLevel, !!(mil.boss && !mil.boss.defeated), dt);
+  audio.update(mil.threatLevel, !!(mil.boss && !mil.boss.defeated), dt, hulk.heroMode === 'ironman');
   updateCamera(dt, manuallyOrbiting);
 
   renderer.beginFrame();
-  hulkRig.render(renderer, hulk, dt);
+  if (hulk.heroMode === 'ironman') {
+    ironRig.render(renderer, hulk, dt);
+    renderIronManProjectiles(renderer, hulk.ironBolts, hulk.ironMissiles);
+  } else {
+    hulkRig.render(renderer, hulk, dt);
+  }
   renderWorld(dt);
   renderer.render(camPos, camTarget, camFov * DEG2RAD, hulk.pos, timeSec);
   hud.update(hulk, mil, renderer.vp, camYaw, canvas.clientWidth, canvas.clientHeight, dt);

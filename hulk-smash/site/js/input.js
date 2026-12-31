@@ -45,7 +45,7 @@ export class UnifiedInput {
   _bindKeyboardMouse() {
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6'].includes(code)) {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].includes(code)) {
         e.preventDefault();
       }
       this.callbacks.onAnyInteraction();
@@ -188,6 +188,7 @@ export class UnifiedInput {
     let grabPressed = this.justPressed.has('KeyE') || this.justPressed.has('KeyF') || this.touchJust.has('grab');
     let weaponizePressed = this.justPressed.has('KeyX') || this.touchJust.has('gloves');
     let airDropPressed = this.justPressed.has('KeyC') || this.justPressed.has('ControlLeft') || this.touchJust.has('drop');
+    let descendHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.touchHeld.has('drop');
     let devastatorPressed = this.justPressed.has('KeyV') || this.justPressed.has('KeyR') || this.touchJust.has('atomic');
 
     if (this.mouseLmbJust && this.pointerLocked) attackPressed = true;
@@ -205,6 +206,7 @@ export class UnifiedInput {
       if (edge('atk', gp.buttons[2]?.pressed)) attackPressed = true;
       if (edge('clap', gp.buttons[3]?.pressed)) clapPressed = true;
       if (edge('grab', gp.buttons[1]?.pressed)) grabPressed = true;
+      if (gp.buttons[4]?.pressed) descendHeld = true;
       if (edge('drop', gp.buttons[4]?.pressed)) airDropPressed = true;
       if (edge('atom', gp.buttons[5]?.pressed)) devastatorPressed = true;
     }
@@ -218,7 +220,7 @@ export class UnifiedInput {
 
     return {
       moveX, moveZ, camYawDelta, camPitchDelta, manuallyOrbiting,
-      sprintHeld, jumpHeld, attackPressed, clapPressed,
+      sprintHeld, jumpHeld, descendHeld, attackPressed, clapPressed,
       grabPressed, weaponizePressed, airDropPressed, devastatorPressed,
     };
   }

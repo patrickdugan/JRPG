@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { generateCity, updateCityWorld } from '../site/js/city.js';
-import { createHulkState, stepHulkPhysics } from '../site/js/physics.js';
+import { createHulkState, setHeroMode, stepHulkPhysics } from '../site/js/physics.js';
 import { createMilitaryManager, MISSION_TYPES, spawnArmyUnit, startChallenge, updateMilitary } from '../site/js/military.js';
 
 function blankInput(overrides = {}) {
   return {
     moveX: 0, moveZ: 0,
-    sprintHeld: false, jumpHeld: false,
+    sprintHeld: false, jumpHeld: false, descendHeld: false,
     attackPressed: false, clapPressed: false,
     grabPressed: false, weaponizePressed: false,
     airDropPressed: false, devastatorPressed: false,
@@ -165,4 +165,118 @@ test('Critical Mass Gamma Atomic Devastator wipes nearby Army squad and Hulkbust
   assert.ok(mil.completedTypes.has(MISSION_TYPES.HULKBUSTER));
 });
 
-console.log(`\nALL ${passed} HULK TESTS PASSED!`);
+test('Iron Man Mode: 3D repulsor liftoff, hover, descent, and Supersonic Mach Afterburner (>200 KPH)', () => {
+  const city = generateCity();
+  const h = createHulkState();
+  setHeroMode(h, 'ironman');
+  assert.equal(h.heroMode, 'ironman');
+
+  // Liftoff with SPACE
+  let sawTakeoff = false;
+  for (let i = 0; i < 45; i++) {
+    stepHulkPhysics(h, blankInput({ jumpHeld: true }), city, Math.PI, 0, 0.02);
+    if (h.events.some((e) => e.type === 'iron_takeoff')) sawTakeoff = true;
+  }
+  assert.ok(sawTakeoff, 'Pressing Space in Iron Man mode should emit iron_takeoff');
+  assert.equal(h.mode, 'fly');
+  assert.ok(h.pos.y > 10, `Iron Man should climb rapidly on thrusters (got y=${h.pos.y.toFixed(1)})`);
+
+  // Supersonic Mach Afterburner (W + SHIFT)
+  for (let i = 0; i < 60; i++) {
+    stepHulkPhysics(h, blankInput({ moveZ: 1, sprintHeld: true }), city, Math.PI, 0, 0.02);
+  }
+  assert.equal(h.afterburner, true);
+  assert.ok(h.speedKph > 200, `Expected Supersonic Afterburner > 200 KPH (got ${h.speedKph.toFixed(1)} KPH)`);
+
+  // Smooth descent with C / Ctrl held
+  const yBefore = h.pos.y;
+  for (let i = 0; i < 20; i++) {
+    stepHulkPhysics(h, blankInput({ descendHeld: true }), city, Math.PI, 0, 0.02);
+  }
+  assert.ok(h.pos.y < yBefore - 3, `Holding descend should lower altitude (${yBefore.toFixed(1)} -> ${h.pos.y.toFixed(1)})`);
+});
+
+test('Iron Man Mode: Palm Repulsors, 6x Homing Micro-Missiles swat Gunships, and 3-Point Dive-Slam', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+  setHeroMode(h, 'ironman');
+  h.mode = 'fly';
+  h.pos = { x: 0, y: 24, z: 20 };
+  h.yaw = Math.PI; // Facing -Z
+
+  // 1. Palm Repulsor destroys a Humvee downrange
+  const humvee = spawnArmyUnit(mil, 'humvee', 0, 0, -4);
+  for (let shot = 0; shot < 6 && !humvee.defeated; shot++) {
+    h.attackCooldown = 0;
+    stepHulkPhysics(h, blankInput({ attackPressed: true }), city, Math.PI, -0.4, 0.02, mil.enemies);
+    for (let t = 0; t < 25 && !humvee.defeated; t++) {
+      stepHulkPhysics(h, blankInput(), city, Math.PI, -0.4, 0.02, mil.enemies);
+      updateMilitary(mil, h, 0.02);
+    }
+  }
+  assert.equal(humvee.defeated, true, 'Auto-locked Palm Repulsor bolts should destroy Humvee');
+
+  // 2. 6x Homing Micro-Missile Salvo locks onto and destroys circling Apache Gunship
+  const chopper = spawnArmyUnit(mil, 'chopper', 6, 26, -18);
+  h.missileCooldown = 0;
+  stepHulkPhysics(h, blankInput({ clapPressed: true }), city, Math.PI, 0, 0.02, mil.enemies);
+  assert.equal(h.ironMissiles.length, 6, 'Micro-missile salvo must launch 6 homing missiles');
+  for (let t = 0; t < 90 && !chopper.defeated; t++) {
+    stepHulkPhysics(h, blankInput(), city, Math.PI, 0, 0.02, mil.enemies);
+    updateMilitary(mil, h, 0.02);
+  }
+  assert.equal(chopper.defeated, true, '6x Homing Shoulder Micro-Missiles should destroy Apache Gunship');
+
+  // 3. 3-Point Iron Man Superhero Dive-Slam ([E] while airborne)
+  h.pos = { x: 0, y: 28, z: 0 };
+  h.mode = 'fly';
+  let sawIronSlam = false;
+  for (let i = 0; i < 60 && h.mode === 'fly'; i++) {
+    stepHulkPhysics(h, blankInput({ grabPressed: i === 0 }), city, Math.PI, 0, 0.02, mil.enemies);
+    if (h.events.some((e) => e.type === 'iron_slam')) sawIronSlam = true;
+  }
+  assert.equal(h.mode, 'ground');
+  assert.ok(sawIronSlam, 'Airborne [E] Dive-Slam must trigger 3-point iron_slam landing');
+});
+
+test('Iron Man Mode: Chest Unibeam pierces towers and defeats Rampaging Savage Hulk Boss', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+  setHeroMode(h, 'ironman');
+
+  // Start Boss Fight in Iron Man Mode -> spawns SAVAGE HULK!
+  startChallenge(mil, MISSION_TYPES.HULKBUSTER, h);
+  assert.ok(mil.boss && mil.boss.isBoss);
+  assert.equal(mil.boss.kind, 'savage_hulk', 'Boss challenge in Iron Man Mode must spawn SAVAGE HULK!');
+
+  // Step Savage Hulk leap & boulder throwing AI cleanly
+  h.mode = 'fly';
+  h.pos = { x: mil.boss.pos.x, y: 12, z: mil.boss.pos.z + 22 };
+  for (let i = 0; i < 15; i++) updateMilitary(mil, h, 0.05);
+
+  // Fire Arc Reactor Chest Unibeam + Homing Missiles to subdue Savage Hulk across Phase 1 & Phase 2!
+  let sawPhase2 = false;
+  let firedUnibeam = false;
+  for (let round = 0; round < 6 && !mil.boss.defeated; round++) {
+    h.pos = { x: mil.boss.pos.x, y: mil.boss.pos.y + 3, z: mil.boss.pos.z + 18 };
+    h.yaw = Math.PI;
+    h.rage = h.maxRage;
+    h.unibeamTimer = 0;
+    stepHulkPhysics(h, blankInput({ devastatorPressed: true }), city, Math.PI, 0, 0.02, mil.enemies);
+    if (h.events.some((e) => e.type === 'iron_unibeam_start')) firedUnibeam = true;
+    assert.ok(h.unibeamTimer > 2.0, 'Chest Unibeam should activate for ~2.6s');
+    for (let t = 0; t < 65 && !mil.boss.defeated; t++) {
+      stepHulkPhysics(h, blankInput(), city, Math.PI, 0, 0.02, mil.enemies);
+      updateMilitary(mil, h, 0.02);
+      if (mil.boss.phase === 2) sawPhase2 = true;
+    }
+  }
+  assert.ok(firedUnibeam, 'Chest Unibeam should fire at 100% Arc Reactor');
+  assert.ok(sawPhase2, 'Savage Hulk Boss should enter Phase 2 World Breaker Rage');
+  assert.equal(mil.boss.defeated, true, 'Chest Unibeam blasts should subdue Savage Hulk Boss');
+  assert.ok(mil.completedTypes.has(MISSION_TYPES.HULKBUSTER));
+});
+
+console.log(`\nALL ${passed} HULK + IRON MAN TESTS PASSED!`);

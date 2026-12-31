@@ -14,11 +14,25 @@ const GRAVITY = -34.0;
 
 export function createHulkState() {
   return {
+    heroMode: 'hulk', // 'hulk' | 'ironman'
     pos: { x: 0, y: 0, z: 8 },
     vel: { x: 0, y: 0, z: 0 },
     yaw: Math.PI,
-    mode: 'ground', // 'ground' | 'air' | 'wall'
+    turnRate: 0,
+    mode: 'ground', // 'ground' | 'air' | 'wall' | 'fly'
     groundY: 0,
+
+    // Iron Man MK-85 Flight & Arsenal State
+    afterburner: false,
+    repulsorTimer: 0,
+    repulsorHand: 1,
+    missileCooldown: 0,
+    unibeamTimer: 0,
+    unibeamTick: 0,
+    unibeamEnd: null,
+    landingSlamTimer: 0,
+    ironBolts: [],
+    ironMissiles: [],
 
     // Super-Charged Hulk Leap
     chargeLeap: 0,
@@ -63,6 +77,29 @@ export function createHulkState() {
 
 function pushEvent(p, type, data = {}) {
   p.events.push({ type, ...data });
+}
+
+export function setHeroMode(p, mode) {
+  const next = mode === 'ironman' ? 'ironman' : 'hulk';
+  if (p.heroMode === next) return next;
+  if (p.heldVehicle) {
+    p.heldVehicle.state = 'wrecked';
+    p.heldVehicle.wreckTimer = 8;
+    p.heldVehicle = null;
+  }
+  p.heroMode = next;
+  p.wallBox = null;
+  p.airDropActive = false;
+  p.chargeLeap = 0;
+  p.chargeHolding = false;
+  p.afterburner = false;
+  p.unibeamTimer = 0;
+  p.unibeamEnd = null;
+  p.landingSlamTimer = 0;
+  if (next === 'ironman' && p.pos.y > 0.5) p.mode = 'fly';
+  else if (next === 'hulk' && p.mode === 'fly') p.mode = 'air';
+  else if (p.mode === 'wall') p.mode = 'air';
+  return next;
 }
 
 export function equipSteelBoxingGloves(p, color = [0.96, 0.78, 0.14, 1]) {
@@ -120,11 +157,367 @@ function triggerSeismicImpact(p, city, enemies, power, radius, emitHit) {
   }
 }
 
+function stepIronManPhysics(p, input, city, camYaw, camPitch, dt, enemies) {
+  // Armor auto-repair & passive Arc Reactor recharge
+  if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + dt * 4.0);
+  if (p.unibeamTimer <= 0 && p.rage < p.maxRage) p.rage = Math.min(p.maxRage, p.rage + dt * 3.0);
+
+  if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+  if (p.repulsorTimer > 0) p.repulsorTimer = Math.max(0, p.repulsorTimer - dt);
+  if (p.missileCooldown > 0) p.missileCooldown = Math.max(0, p.missileCooldown - dt);
+  if (p.landingSlamTimer > 0) p.landingSlamTimer = Math.max(0, p.landingSlamTimer - dt);
+  if (p.hurtCooldown > 0) p.hurtCooldown = Math.max(0, p.hurtCooldown - dt);
+
+  const camFwd = { x: Math.sin(camYaw), y: 0, z: Math.cos(camYaw) };
+  const camRight = { x: -Math.cos(camYaw), y: 0, z: Math.sin(camYaw) };
+  const look3D = {
+    x: Math.sin(camYaw) * Math.cos(camPitch),
+    y: Math.sin(camPitch),
+    z: Math.cos(camYaw) * Math.cos(camPitch),
+  };
+  let moveX = camFwd.x * input.moveZ + camRight.x * input.moveX;
+  let moveZ = camFwd.z * input.moveZ + camRight.z * input.moveX;
+  const moveMag = Math.hypot(moveX, moveZ);
+  if (moveMag > 1e-4) { moveX /= moveMag; moveZ /= moveMag; }
+  const hasMove = moveMag > 0.08;
+
+  // === CHEST UNIBEAM MEGA-LASER ([V] / [R] at 100% Arc Reactor!) ===
+  if (input.devastatorPressed && p.rage >= p.maxRage && p.unibeamTimer <= 0) {
+    p.rage = 0;
+    p.unibeamTimer = 2.6;
+    p.unibeamTick = 0;
+    p.yaw = camYaw;
+    pushEvent(p, 'iron_unibeam_start', { x: p.pos.x, y: p.pos.y + 1.4, z: p.pos.z });
+  }
+
+  if (p.unibeamTimer > 0) {
+    p.unibeamTimer = Math.max(0, p.unibeamTimer - dt);
+    p.yaw = dampAngle(p.yaw, camYaw, 10, dt);
+    const origin = { x: p.pos.x, y: p.pos.y + 1.35, z: p.pos.z };
+    // Auto-nudge Unibeam aim gently toward nearest boss/enemy in front cone!
+    let bx = look3D.x, by = look3D.y, bz = look3D.z;
+    let bestD = 72, aimTgt = null;
+    for (const e of enemies) {
+      if (e.defeated) continue;
+      const dx = e.pos.x - origin.x, dy = (e.pos.y + 1.5) - origin.y, dz = e.pos.z - origin.z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const dot = (dx * look3D.x + dy * look3D.y + dz * look3D.z) / d;
+      if (d < bestD && dot > 0.65) { bestD = d; aimTgt = { dx: dx / d, dy: dy / d, dz: dz / d }; }
+    }
+    if (aimTgt) { bx = aimTgt.dx; by = aimTgt.dy; bz = aimTgt.dz; }
+    const beamLen = 68;
+    p.unibeamEnd = { x: origin.x + bx * beamLen, y: Math.max(0.2, origin.y + by * beamLen), z: origin.z + bz * beamLen };
+
+    p.unibeamTick += dt;
+    if (p.unibeamTick >= 0.14) {
+      p.unibeamTick -= 0.14;
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        const ex = e.pos.x - origin.x, ey = (e.pos.y + 1.5) - origin.y, ez = e.pos.z - origin.z;
+        const proj = ex * bx + ey * by + ez * bz;
+        if (proj < 0 || proj > beamLen) continue;
+        const perp = Math.hypot(ex - bx * proj, ey - by * proj, ez - bz * proj);
+        if (perp < (e.isBoss ? 5.2 : 4.2)) {
+          pushEvent(p, 'melee_hit', { enemyId: e.id, dmg: 38, heavy: true, unibeam: true, x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z });
+        }
+      }
+      for (const b of city.destructibles) {
+        if (b.destroyed) continue;
+        const ex = b.cx - origin.x, ey = (b.sy * 0.5) - origin.y, ez = b.cz - origin.z;
+        const proj = ex * bx + ey * by + ez * bz;
+        if (proj < 0 || proj > beamLen) continue;
+        const perp = Math.hypot(ex - bx * proj, ez - bz * proj);
+        if (perp < Math.max(b.sx, b.sz) * 0.65 + 2.5) {
+          const killed = damageDestructible(b, 42, (t, data) => pushEvent(p, t, data));
+          if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; }
+        }
+      }
+    }
+    if (p.unibeamTimer <= 0) p.unibeamEnd = null;
+  }
+
+  // === DUAL PALM REPULSOR BLASTS ([J] / LMB) ===
+  if (input.attackPressed && p.attackCooldown <= 0 && p.unibeamTimer <= 0) {
+    p.attackCooldown = 0.22;
+    p.repulsorTimer = 0.24;
+    p.repulsorHand *= -1;
+    const origin = { x: p.pos.x, y: p.pos.y + 1.45, z: p.pos.z };
+    let dx = look3D.x, dy = look3D.y, dz = look3D.z;
+    let bestScore = -1e9, lockPt = null;
+    for (const e of enemies) {
+      if (e.defeated) continue;
+      const vx = e.pos.x - origin.x, vy = (e.pos.y + 1.4) - origin.y, vz = e.pos.z - origin.z;
+      const d = Math.hypot(vx, vy, vz);
+      if (d < 2 || d > 95) continue;
+      const align = (vx * camFwd.x + vz * camFwd.z) / (Math.hypot(vx, vz) || 1);
+      if (align < 0.35) continue;
+      const sc = align * 60 - d * 0.35 + (e.isBoss ? 24 : (e.kind === 'chopper' ? 20 : 10));
+      if (sc > bestScore) { bestScore = sc; lockPt = { x: e.pos.x, y: e.pos.y + 1.4, z: e.pos.z }; }
+    }
+    if (!lockPt) {
+      for (const b of city.destructibles) {
+        if (b.destroyed) continue;
+        const vx = b.cx - origin.x, vz = b.cz - origin.z;
+        const d = Math.hypot(vx, vz);
+        const align = (vx * camFwd.x + vz * camFwd.z) / (d || 1);
+        if (d < 85 && align > 0.55) { lockPt = { x: b.cx, y: Math.min(b.sy * 0.65, 14), z: b.cz }; break; }
+      }
+    }
+    if (lockPt) {
+      const vx = lockPt.x - origin.x, vy = lockPt.y - origin.y, vz = lockPt.z - origin.z;
+      const d = Math.hypot(vx, vy, vz) || 1;
+      dx = vx / d; dy = vy / d; dz = vz / d;
+      p.yaw = Math.atan2(dx, dz);
+    } else {
+      p.yaw = camYaw;
+    }
+    const spd = 92;
+    p.ironBolts.push({
+      x: origin.x + dx * 1.1, y: origin.y + dy * 1.1, z: origin.z + dz * 1.1,
+      vx: dx * spd, vy: dy * spd, vz: dz * spd, life: 1.5, dmg: 34,
+    });
+    pushEvent(p, 'iron_repulsor', { x: origin.x, y: origin.y, z: origin.z });
+  }
+
+  // === 6x HOMING SHOULDER MICRO-MISSILE SALVO ([K] / RMB) ===
+  if (input.clapPressed && p.missileCooldown <= 0 && p.unibeamTimer <= 0) {
+    p.missileCooldown = 2.0;
+    const targets = [];
+    for (const e of enemies) if (!e.defeated) targets.push({ id: e.id, kind: 'enemy', x: e.pos.x, y: e.pos.y + 1.4, z: e.pos.z });
+    for (const b of city.destructibles) if (!b.destroyed && Math.hypot(b.cx - p.pos.x, b.cz - p.pos.z) < 95) {
+      targets.push({ id: b.id, kind: 'building', x: b.cx, y: Math.min(12, b.sy * 0.6), z: b.cz });
+    }
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+    const rx = -fz, rz = fx;
+    for (let i = 0; i < 6; i++) {
+      const spread = (i - 2.5) * 0.28;
+      const tgt = targets.length > 0 ? targets[i % targets.length] : null;
+      p.ironMissiles.push({
+        x: p.pos.x + rx * (i < 3 ? -0.55 : 0.55),
+        y: p.pos.y + 1.85,
+        z: p.pos.z + rz * (i < 3 ? -0.55 : 0.55),
+        vx: (fx + rx * spread) * 28,
+        vy: 14 + (i % 3) * 4,
+        vz: (fz + rz * spread) * 28,
+        targetId: tgt ? tgt.id : 0,
+        targetKind: tgt ? tgt.kind : '',
+        life: 3.4,
+        age: 0,
+        dmg: 48,
+      });
+    }
+    pushEvent(p, 'iron_missiles', { x: p.pos.x, y: p.pos.y + 1.8, z: p.pos.z });
+  }
+
+  // === 3-POINT IRON MAN SUPERHERO DIVE-SLAM ([E] while airborne!) ===
+  if (input.grabPressed && p.mode === 'fly' && p.pos.y > p.groundY + 3.5) {
+    p.airDropActive = true;
+    p.vel.y = -52;
+    p.vel.x *= 0.25;
+    p.vel.z *= 0.25;
+  }
+
+  // === 3D REPULSOR FLIGHT, HOVER & SUPERSONIC AFTERBURNER ===
+  const prevYaw = p.yaw;
+  p.afterburner = false;
+  if (p.mode === 'ground') {
+    p.airDropActive = false;
+    if (input.jumpHeld) {
+      p.mode = 'fly';
+      p.pos.y += 0.65;
+      p.vel.y = 18;
+      p.peakAirY = p.pos.y;
+      pushEvent(p, 'iron_takeoff', { x: p.pos.x, y: p.pos.y, z: p.pos.z });
+    } else {
+      const spd = input.sprintHeld ? 16.5 : 10.5;
+      if (hasMove) {
+        p.vel.x = lerp(p.vel.x, moveX * spd, clamp(dt * 11, 0, 1));
+        p.vel.z = lerp(p.vel.z, moveZ * spd, clamp(dt * 11, 0, 1));
+        p.yaw = dampAngle(p.yaw, Math.atan2(moveX, moveZ), 14, dt);
+      } else {
+        const f = Math.exp(-12 * dt);
+        p.vel.x *= f; p.vel.z *= f;
+      }
+      p.vel.y = 0;
+      p.pos.x += p.vel.x * dt;
+      p.pos.z += p.vel.z * dt;
+      const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.6);
+      if (p.pos.y - surf.y > 0.6) p.mode = 'fly';
+      else { p.pos.y = surf.y; p.groundY = surf.y; }
+    }
+  } else {
+    p.mode = 'fly';
+    if (p.airDropActive) {
+      p.vel.y -= 55 * dt;
+    } else {
+      const boost = !!input.sprintHeld && (hasMove || input.jumpHeld);
+      p.afterburner = boost;
+      const maxSpd = boost ? 68.0 : 30.0; // 245 KPH Supersonic Afterburner!
+      let tvx = 0, tvy = 0, tvz = 0;
+      if (hasMove) {
+        tvx = moveX * maxSpd;
+        tvz = moveZ * maxSpd;
+        if (boost) tvy = clamp(camPitch * 42, -26, 32);
+      }
+      if (input.jumpHeld) tvy = boost ? 34 : 22;
+      else if (input.descendHeld || input.airDropPressed) tvy = -24;
+      const accel = boost ? 5.5 : 7.0;
+      p.vel.x = lerp(p.vel.x, tvx, clamp(dt * accel, 0, 1));
+      p.vel.y = lerp(p.vel.y, tvy, clamp(dt * accel, 0, 1));
+      p.vel.z = lerp(p.vel.z, tvz, clamp(dt * accel, 0, 1));
+      if (Math.hypot(p.vel.x, p.vel.z) > 2.5 && p.unibeamTimer <= 0) {
+        p.yaw = dampAngle(p.yaw, Math.atan2(p.vel.x, p.vel.z), 8.5, dt);
+      }
+    }
+    p.pos.x += p.vel.x * dt;
+    p.pos.y += p.vel.y * dt;
+    p.pos.z += p.vel.z * dt;
+    p.pos.y = Math.min(135, p.pos.y);
+
+    // Building collisions while flying (deflect off walls, land smoothly on rooftops!)
+    const solids = getAllSolidBoxes(city);
+    for (const b of solids) {
+      if (p.pos.y > b.maxY + 0.35) continue;
+      const nxC = clamp(p.pos.x, b.minX, b.maxX);
+      const nzC = clamp(p.pos.z, b.minZ, b.maxZ);
+      const dx = p.pos.x - nxC, dz = p.pos.z - nzC;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 0.72 * 0.72) continue;
+      if (p.pos.y >= b.maxY - 2.0 && p.vel.y <= 2.0) {
+        p.pos.y = b.maxY; p.vel.y = 0; p.mode = 'ground';
+        if (p.airDropActive) {
+          p.airDropActive = false; p.landingSlamTimer = 0.65;
+          pushEvent(p, 'iron_slam', { x: p.pos.x, y: b.maxY + 0.2, z: p.pos.z, radius: 18 });
+          triggerSeismicImpact(p, city, enemies, 1.5, 18, (eid, dmg) => pushEvent(p, 'melee_hit', { enemyId: eid, dmg, heavy: true, x: p.pos.x, y: b.maxY + 1.2, z: p.pos.z }));
+        }
+        continue;
+      }
+      const d = Math.sqrt(d2) || 1e-4;
+      p.pos.x = nxC + (dx / d) * 0.75;
+      p.pos.z = nzC + (dz / d) * 0.75;
+    }
+
+    if (p.pos.y <= 0) {
+      p.pos.y = 0; p.vel.y = 0; p.mode = 'ground';
+      if (p.airDropActive) {
+        p.airDropActive = false; p.landingSlamTimer = 0.65;
+        pushEvent(p, 'iron_slam', { x: p.pos.x, y: 0.2, z: p.pos.z, radius: 20 });
+        triggerSeismicImpact(p, city, enemies, 1.6, 20, (eid, dmg) => pushEvent(p, 'melee_hit', { enemyId: eid, dmg, heavy: true, x: p.pos.x, y: 1.2, z: p.pos.z }));
+      }
+    }
+  }
+
+  p.turnRate = clamp((p.yaw - prevYaw) / Math.max(dt, 0.001), -6, 6);
+  const bound = CITY_HALF - 5;
+  p.pos.x = clamp(p.pos.x, -bound, bound);
+  p.pos.z = clamp(p.pos.z, -bound, bound);
+
+  // === UPDATE PALM REPULSOR BOLTS & 6x HOMING MICRO-MISSILES ===
+  for (let i = p.ironBolts.length - 1; i >= 0; i--) {
+    const b = p.ironBolts[i];
+    b.life -= dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    let hit = b.life <= 0 || b.y <= 0;
+    if (!hit) {
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        if (Math.hypot(b.x - e.pos.x, b.y - (e.pos.y + 1.4), b.z - e.pos.z) < (e.kind === 'chopper' ? 5.2 : (e.isBoss ? 4.2 : 3.2))) {
+          hit = true;
+          p.rage = Math.min(p.maxRage, p.rage + 8);
+          p.smashPoints += 65;
+          pushEvent(p, 'melee_hit', { enemyId: e.id, dmg: b.dmg, heavy: false, repulsor: true, x: b.x, y: b.y, z: b.z });
+          break;
+        }
+      }
+    }
+    if (!hit) {
+      for (const d of city.destructibles) {
+        if (d.destroyed) continue;
+        if (b.x >= d.minX - 1 && b.x <= d.maxX + 1 && b.z >= d.minZ - 1 && b.z <= d.maxZ + 1 && b.y <= d.maxY + 1) {
+          hit = true;
+          p.rage = Math.min(p.maxRage, p.rage + 6);
+          const killed = damageDestructible(d, 38, (t, data) => pushEvent(p, t, data));
+          if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; }
+          break;
+        }
+      }
+    }
+    if (hit) {
+      pushEvent(p, 'iron_hit', { x: b.x, y: Math.max(0.2, b.y), z: b.z });
+      p.ironBolts.splice(i, 1);
+    }
+  }
+
+  for (let i = p.ironMissiles.length - 1; i >= 0; i--) {
+    const ms = p.ironMissiles[i];
+    ms.life -= dt;
+    ms.age += dt;
+    if (ms.age > 0.14 && ms.targetId) {
+      let tx = null, ty = 0, tz = 0;
+      if (ms.targetKind === 'enemy') {
+        const tgt = enemies.find((x) => x.id === ms.targetId && !x.defeated);
+        if (tgt) { tx = tgt.pos.x; ty = tgt.pos.y + 1.4; tz = tgt.pos.z; }
+      } else if (ms.targetKind === 'building') {
+        const b = city.destructibles.find((x) => x.id === ms.targetId && !x.destroyed);
+        if (b) { tx = b.cx; ty = Math.min(12, b.sy * 0.6); tz = b.cz; }
+      }
+      if (tx !== null) {
+        const dx = tx - ms.x, dy = ty - ms.y, dz = tz - ms.z;
+        const d = Math.hypot(dx, dy, dz) || 1;
+        const spd = 62;
+        ms.vx = lerp(ms.vx, (dx / d) * spd, clamp(dt * 8.5, 0, 1));
+        ms.vy = lerp(ms.vy, (dy / d) * spd, clamp(dt * 8.5, 0, 1));
+        ms.vz = lerp(ms.vz, (dz / d) * spd, clamp(dt * 8.5, 0, 1));
+      }
+    } else {
+      ms.vy -= 12 * dt;
+    }
+    ms.x += ms.vx * dt; ms.y += ms.vy * dt; ms.z += ms.vz * dt;
+
+    let boom = ms.life <= 0 || ms.y <= 0;
+    if (!boom) {
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        if (Math.hypot(ms.x - e.pos.x, ms.y - (e.pos.y + 1.4), ms.z - e.pos.z) < (e.kind === 'chopper' ? 5.6 : 4.2)) {
+          boom = true;
+          p.rage = Math.min(p.maxRage, p.rage + 7);
+          pushEvent(p, 'melee_hit', { enemyId: e.id, dmg: ms.dmg, heavy: true, missile: true, x: ms.x, y: ms.y, z: ms.z });
+          break;
+        }
+      }
+    }
+    if (!boom) {
+      for (const d of city.destructibles) {
+        if (d.destroyed) continue;
+        if (ms.x >= d.minX - 1.2 && ms.x <= d.maxX + 1.2 && ms.z >= d.minZ - 1.2 && ms.z <= d.maxZ + 1.2 && ms.y <= d.maxY + 1) {
+          boom = true;
+          const killed = damageDestructible(d, 55, (t, data) => pushEvent(p, t, data));
+          if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; }
+          break;
+        }
+      }
+    }
+    if (boom) {
+      pushEvent(p, 'iron_explosion', { x: ms.x, y: Math.max(0.3, ms.y), z: ms.z });
+      p.ironMissiles.splice(i, 1);
+    }
+  }
+
+  p.groundY = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.7).y;
+  p.altitude = Math.max(0, p.pos.y);
+  p.speedKph = v3Len(p.vel) * 3.6;
+}
+
 export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = []) {
   p.events.length = 0;
 
   if (p.hitstopTimer > 0) {
     p.hitstopTimer = Math.max(0, p.hitstopTimer - dt);
+    return;
+  }
+
+  if (p.heroMode === 'ironman') {
+    stepIronManPhysics(p, input, city, camYaw, camPitch, dt, enemies);
     return;
   }
 

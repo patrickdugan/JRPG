@@ -120,22 +120,70 @@ export class AudioEngine {
     this._tone(980, 220, 0.14, 'sawtooth', 0.16);
   }
 
-  update(threatLevel, isBoss, dt) {
+  playRepulsor() {
+    // Classic Iron Man palm repulsor charge-whine + plasma crack!
+    this._tone(520, 1480, 0.06, 'sine', 0.20);
+    setTimeout(() => {
+      this._tone(1320, 240, 0.14, 'sawtooth', 0.24);
+      this._noise(2200, 1.6, 0.12, 0.24);
+    }, 45);
+  }
+
+  playMissileLaunch() {
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => {
+        this._noise(1600 + i * 220, 1.2, 0.16, 0.26);
+        this._tone(420 + i * 65, 190, 0.16, 'triangle', 0.18);
+      }, i * 55);
+    }
+  }
+
+  playUnibeam() {
+    // Massive Arc Reactor Chest Unibeam charge + plasma beam roar!
+    this._tone(240, 1680, 0.18, 'sine', 0.30);
+    setTimeout(() => {
+      this._noise(900, 0.65, 0.95, 0.45);
+      this._tone(220, 88, 0.95, 'sawtooth', 0.36);
+      this._tone(440, 320, 0.85, 'square', 0.16);
+    }, 140);
+  }
+
+  playJetBoost() {
+    this._noise(780, 0.75, 0.32, 0.34);
+    this._tone(180, 520, 0.26, 'triangle', 0.22);
+  }
+
+  playSuitSwitch(toIronMan = true) {
+    if (toIronMan) {
+      // Metallic nano-plates locking + Arc Reactor hum!
+      this._tone(360, 720, 0.12, 'triangle', 0.24);
+      setTimeout(() => this._tone(720, 1180, 0.20, 'sine', 0.26), 90);
+      setTimeout(() => this._noise(2400, 2.0, 0.12, 0.22), 120);
+    } else {
+      this.playRoar();
+    }
+  }
+
+  update(threatLevel, isBoss, dt, ironManMode = false) {
     if (!this.unlocked || !this.ctx || this.muted) return;
     const stepLen = isBoss ? 0.16 : (threatLevel >= 3 ? 0.18 : 0.22);
     this.musicTimer += dt;
     if (this.musicTimer < stepLen) return;
     this.musicTimer -= stepLen;
     const s = this.musicStep++;
-    // Heavy 2005 PS2 Hulk Industrial-Rock / Orchestral Bass Riff!
-    const riff = [73.42, 73.42, 87.31, 73.42, 110.0, 98.0, 82.41, 65.41];
+    // Heavy 2005 PS2 Hulk Industrial-Rock OR Stark Hard-Rock Driving Bass Riff!
+    const riff = ironManMode
+      ? [82.41, 82.41, 98.0, 110.0, 123.47, 110.0, 98.0, 73.42]
+      : [73.42, 73.42, 87.31, 73.42, 110.0, 98.0, 82.41, 65.41];
     const b = riff[s % riff.length];
     this._tone(b, b * 0.96, stepLen * 0.85, 'sawtooth', isBoss ? 0.12 : 0.09);
-    if (s % 2 === 0) this._noise(1200, 1.8, 0.05, 0.06);
-    if (isBoss || threatLevel >= 3) {
-      const brass = [293.66, 0, 349.23, 0, 440.0, 392.0, 329.63, 0];
+    if (s % 2 === 0) this._noise(ironManMode ? 1800 : 1200, 1.8, 0.05, 0.06);
+    if (isBoss || threatLevel >= 3 || ironManMode) {
+      const brass = ironManMode
+        ? [329.63, 0, 392.0, 440.0, 493.88, 0, 392.0, 0]
+        : [293.66, 0, 349.23, 0, 440.0, 392.0, 329.63, 0];
       const n = brass[s % brass.length];
-      if (n > 0) this._tone(n, n, stepLen * 0.82, 'square', 0.05);
+      if (n > 0) this._tone(n, n, stepLen * 0.82, ironManMode ? 'triangle' : 'square', 0.05);
     }
   }
 }
