@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { generateCity, updateCityWorld } from '../site/js/city.js';
+import { createHulkState, stepHulkPhysics } from '../site/js/physics.js';
+import { createMilitaryManager, MISSION_TYPES, spawnArmyUnit, startChallenge, updateMilitary } from '../site/js/military.js';
+
+function blankInput(overrides = {}) {
+  return {
+    moveX: 0, moveZ: 0,
+    sprintHeld: false, jumpHeld: false,
+    attackPressed: false, clapPressed: false,
+    grabPressed: false, weaponizePressed: false,
+    airDropPressed: false, devastatorPressed: false,
+    ...overrides,
+  };
+}
+
+let passed = 0;
+function test(name, fn) { fn(); passed++; console.log(`PASS: ${name}`); }
+
+test('Gamma Metro City generates skyscrapers, 12 destructible towers/silos, 24 vehicles, and Gamma Orbs', () => {
+  const city = generateCity();
+  assert.ok(city.buildings.length >= 38, `Expected >= 38 skyscrapers, got ${city.buildings.length}`);
+  assert.equal(city.destructibles.length, 12, 'Expected 12 live destructible towers/silos');
+  assert.ok(city.buildings.length + city.destructibles.length >= 50, 'Expected >= 50 total skyline structures');
+  assert.equal(city.vehicles.length, 24, 'Expected 24 grabbable street vehicles');
+  assert.ok(city.gammaOrbs.length >= 10, 'Expected rooftop Gamma Orbs');
+});
+
+test('Super-Charged Hulk Leap launches 45m+ sky-high and Atomic Air Drop triggers seismic ground slam', () => {
+  const city = generateCity();
+  const h = createHulkState();
+  // Charge Space for 1.0s
+  for (let i = 0; i < 65; i++) stepHulkPhysics(h, blankInput({ jumpHeld: true }), city, Math.PI, 0, 0.016);
+  assert.ok(h.chargeLeap > 0.95, `Expected full leap charge, got ${h.chargeLeap}`);
+  // Release -> colossal launch!
+  stepHulkPhysics(h, blankInput({ jumpHeld: false }), city, Math.PI, 0, 0.016);
+  assert.equal(h.mode, 'air');
+  assert.ok(h.vel.y > 54, `Expected full Hulk super-leap vy > 54 (got ${h.vel.y.toFixed(1)})`);
+
+  let peakY = 0;
+  for (let i = 0; i < 120; i++) {
+    stepHulkPhysics(h, blankInput(), city, Math.PI, 0, 0.02);
+    if (h.pos.y > peakY) peakY = h.pos.y;
+    if (h.vel.y < 0 && h.pos.y > 25) break;
+  }
+  assert.ok(peakY > 42, `Expected sky-high Hulk Super-Leap altitude > 42m (got ${peakY.toFixed(1)}m)`);
+
+  // Trigger Atomic Air Drop mid-air -> seismic slam on landing!
+  let sawSlam = false;
+  for (let i = 0; i < 90 && h.mode === 'air'; i++) {
+    stepHulkPhysics(h, blankInput({ airDropPressed: i === 0 }), city, Math.PI, 0, 0.02);
+    if (h.events.some((e) => e.type === 'ground_slam')) sawSlam = true;
+  }
+  assert.equal(h.mode, 'ground');
+  assert.ok(sawSlam, 'Atomic Air Drop landing should trigger seismic ground_slam');
+});
+
+test('Hulk Wall-Runs straight up skyscrapers and vaults onto rooftops', () => {
+  const city = generateCity();
+  const b = city.buildings.find((x) => x.maxY >= 18 && x.maxY <= 45);
+  assert.ok(b);
+  const h = createHulkState();
+  h.pos = { x: b.cx, y: 2.0, z: b.maxZ + 0.95 };
+  h.vel = { x: 0, y: 0, z: -15 };
+  h.mode = 'air';
+  stepHulkPhysics(h, blankInput({ moveZ: 1, sprintHeld: true }), city, Math.PI, 0, 0.03);
+  assert.equal(h.mode, 'wall', 'Sprinting/leaping into skyscraper facade should enter Hulk wall-run');
+
+  for (let i = 0; i < 160 && h.mode === 'wall'; i++) {
+    stepHulkPhysics(h, blankInput({ moveZ: 1, sprintHeld: true }), city, Math.PI, 0, 0.02);
+  }
+  assert.ok(h.pos.y >= b.maxY - 1.0, `Hulk should climb/vault to rooftop (${h.pos.y.toFixed(1)} vs ${b.maxY})`);
+});
+
+test('Hulk grabs cars overhead, rips them into Steel Boxing Gloves, and hurls cars to swat Apache Gunships', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+
+  // 1. Grab starter sedan #0 & rip it into Steel Boxing Gloves!
+  const car0 = city.vehicles[0];
+  h.pos = { x: car0.x, y: 0, z: car0.z + 2.5 };
+  stepHulkPhysics(h, blankInput({ grabPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  assert.equal(h.heldVehicle?.id, car0.id, 'Hulk should hoist nearby sedan overhead');
+
+  stepHulkPhysics(h, blankInput({ weaponizePressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  assert.equal(h.heldVehicle, null);
+  assert.equal(h.steelFistsHits, 6, 'Ripping held car must equip 6 Steel Boxing Glove hits');
+
+  // 2. Grab starter sedan #1 & HURL it straight into a circling Apache Gunship!
+  const car1 = city.vehicles[1];
+  const chopper = spawnArmyUnit(mil, 'chopper', car1.x, 22, car1.z - 28);
+  h.pos = { x: car1.x, y: 0, z: car1.z + 2.5 };
+  h.yaw = Math.PI; // Facing -Z toward the gunship
+  h.hitstopTimer = 0;
+  stepHulkPhysics(h, blankInput({ grabPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  assert.equal(h.heldVehicle?.id, car1.id);
+  stepHulkPhysics(h, blankInput({ attackPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  assert.equal(car1.state, 'thrown', 'Attacking while holding a car should hurl it');
+
+  for (let i = 0; i < 80 && !chopper.defeated; i++) {
+    updateCityWorld(city, 0.02);
+    updateMilitary(mil, h, 0.02);
+    h.events.length = 0;
+  }
+  assert.equal(chopper.defeated, true, 'Auto-aimed hurled car should swat the Apache Gunship out of the sky');
+});
+
+test('Gamma Thunderclap & Hulk Smashes demolish live destructible Military Relay Towers', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+  const tower = city.destructibles[0];
+
+  h.pos = { x: tower.cx, y: 0, z: tower.maxZ + 3.2 };
+  h.yaw = Math.PI; // Facing -Z into the tower
+  for (let i = 0; i < 8 && !tower.destroyed; i++) {
+    h.clapCooldown = 0;
+    h.attackCooldown = 0;
+    h.hitstopTimer = 0;
+    stepHulkPhysics(h, blankInput({ clapPressed: i === 0, attackPressed: i > 0 }), city, Math.PI, 0, 0.016, mil.enemies);
+    updateMilitary(mil, h, 0.016);
+    h.events.length = 0;
+  }
+  assert.equal(tower.destroyed, true, 'Thunderclap + Hulk Smashes must demolish destructible tower');
+  assert.ok(h.buildingsDemolished >= 1);
+  assert.ok(h.smashPoints >= 450);
+});
+
+test('Critical Mass Gamma Atomic Devastator wipes nearby Army squad and Hulkbuster boss can be defeated end-to-end', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+
+  // Test Critical Mass Devastator at 100% Rage
+  const tank = spawnArmyUnit(mil, 'tank', 0, 0, -4);
+  const humvee = spawnArmyUnit(mil, 'humvee', 6, 0, -4);
+  h.pos = { x: 0, y: 0, z: 4 };
+  h.rage = h.maxRage;
+  stepHulkPhysics(h, blankInput({ devastatorPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  updateMilitary(mil, h, 0.016);
+  h.events.length = 0;
+  assert.equal(h.rage, 0, 'Devastator should spend 100% Critical Mass rage');
+  assert.equal(tank.defeated, true, 'Atomic Devastator should obliterate nearby M1 Tank');
+  assert.equal(humvee.defeated, true, 'Atomic Devastator should obliterate nearby Humvee');
+
+  // Test IRON GUARDIAN MK-IV HULKBUSTER BOSS end-to-end (including long-range pursuit + combat!)
+  startChallenge(mil, MISSION_TYPES.HULKBUSTER, h);
+  assert.ok(mil.boss && mil.boss.isBoss);
+  // Step pursuit at > 15m range so Hulkbuster movement/lerp & chopper orbit run cleanly!
+  for (let i = 0; i < 15; i++) updateMilitary(mil, h, 0.05);
+  h.steelFistsHits = 6;
+  let sawPhase2 = false;
+  for (let i = 0; i < 40 && !mil.boss.defeated; i++) {
+    h.pos = { x: mil.boss.pos.x, y: mil.boss.pos.y, z: mil.boss.pos.z + 3.0 };
+    h.attackCooldown = 0;
+    h.hitstopTimer = 0;
+    stepHulkPhysics(h, blankInput({ attackPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+    updateMilitary(mil, h, 0.016);
+    h.events.length = 0;
+    if (mil.boss.phase === 2) sawPhase2 = true;
+  }
+  assert.ok(sawPhase2, 'Hulkbuster should enter Phase 2 Overdrive below 50% HP');
+  assert.equal(mil.boss.defeated, true, 'Hulk combos + Steel Boxing Gloves should destroy Hulkbuster');
+  assert.ok(mil.completedTypes.has(MISSION_TYPES.HULKBUSTER));
+});
+
+console.log(`\nALL ${passed} HULK TESTS PASSED!`);

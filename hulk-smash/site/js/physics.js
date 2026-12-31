@@ -1,0 +1,636 @@
+// Authentic 2005 PS2 HULK: ULTIMATE DESTRUCTION Locomotion, Super-Leaping,
+// Skyscraper Wall-Running, Car Grab/Throw/Boxing-Gloves Weaponization, Gamma Thunderclap,
+// Atomic Air Drop, and Critical Mass Devastator Physics (pure JS, Node-testable!).
+
+import {
+  clamp, dampAngle, lerp, v3Dist, v3Len,
+} from './math.js';
+import {
+  CITY_HALF, damageDestructible, getAllSolidBoxes, getSurfaceBelow,
+} from './city.js';
+
+export const HULK_RADIUS = 0.88;
+const GRAVITY = -34.0;
+
+export function createHulkState() {
+  return {
+    pos: { x: 0, y: 0, z: 8 },
+    vel: { x: 0, y: 0, z: 0 },
+    yaw: Math.PI,
+    mode: 'ground', // 'ground' | 'air' | 'wall'
+    groundY: 0,
+
+    // Super-Charged Hulk Leap
+    chargeLeap: 0,
+    chargeHolding: false,
+    peakAirY: 0,
+    airDropActive: false,
+
+    // Skyscraper Wall-Climb / Wall-Run
+    wallNormal: { x: 0, y: 0, z: 1 },
+    wallBox: null,
+    wallCooldown: 0,
+
+    // Grabbed Vehicle & Iconic Steel Boxing Gloves!
+    heldVehicle: null,
+    steelFistsHits: 0,
+    steelFistsColor: [0.96, 0.78, 0.14, 1],
+
+    // Combat, Thunderclap & Critical Mass Gamma Rage!
+    hp: 200,
+    maxHp: 200,
+    rage: 35,
+    maxRage: 100,
+    smashPoints: 0,
+    carsSmashed: 0,
+    buildingsDemolished: 0,
+    comboStep: 0,
+    comboResetTimer: 0,
+    attackTimer: 0,
+    attackCooldown: 0,
+    clapTimer: 0,
+    clapCooldown: 0,
+    devastatorTimer: 0,
+    hitstopTimer: 0,
+    hurtCooldown: 0,
+
+    // Telemetry & per-frame events
+    speedKph: 0,
+    altitude: 0,
+    events: [],
+  };
+}
+
+function pushEvent(p, type, data = {}) {
+  p.events.push({ type, ...data });
+}
+
+export function equipSteelBoxingGloves(p, color = [0.96, 0.78, 0.14, 1]) {
+  p.steelFistsHits = 6;
+  p.steelFistsColor = [...color];
+  p.rage = Math.min(p.maxRage, p.rage + 18);
+  p.smashPoints += 200;
+  pushEvent(p, 'weaponize_gloves', { x: p.pos.x, y: p.pos.y + 1.8, z: p.pos.z, color: p.steelFistsColor });
+}
+
+function triggerSeismicImpact(p, city, enemies, power, radius, emitHit) {
+  // Knock nearby street vehicles sky-high!
+  for (const v of city.vehicles) {
+    if (v.state === 'held') continue;
+    const dx = v.x - p.pos.x;
+    const dz = v.z - p.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d < radius) {
+      const f = (1 - d / radius) * power;
+      v.state = 'wrecked';
+      v.wreckTimer = 10.0;
+      v.vx = (dx / d) * (14 + f * 14);
+      v.vz = (dz / d) * (14 + f * 14);
+      v.vy = 10 + f * 12;
+      v.spinX = (v.id % 2 ? 1 : -1) * 6;
+      v.spinZ = 4.5;
+      p.carsSmashed += 1;
+      p.smashPoints += 125;
+      if (p.devastatorTimer <= 0) p.rage = Math.min(p.maxRage, p.rage + 10);
+      pushEvent(p, 'vehicle_smash', { x: v.x, y: v.y + 1.0, z: v.z, vehicleId: v.id });
+    }
+  }
+  // Damage nearby destructible towers!
+  for (const b of city.destructibles) {
+    if (b.destroyed) continue;
+    const nearX = clamp(p.pos.x, b.minX, b.maxX);
+    const nearZ = clamp(p.pos.z, b.minZ, b.maxZ);
+    const d = Math.hypot(p.pos.x - nearX, p.pos.z - nearZ);
+    if (d < radius * 0.85) {
+      const killed = damageDestructible(b, Math.round(45 + power * 65), (t, data) => pushEvent(p, t, data));
+      if (killed) {
+        p.buildingsDemolished += 1;
+        p.smashPoints += 450;
+        p.rage = Math.min(p.maxRage, p.rage + 24);
+      }
+    }
+  }
+  // Damage all nearby military units & boss!
+  for (const e of enemies) {
+    if (e.defeated) continue;
+    const d = Math.hypot(e.pos.x - p.pos.x, e.pos.y - p.pos.y, e.pos.z - p.pos.z);
+    if (d < radius) {
+      emitHit(e.id, Math.round(32 + power * 55), d, radius);
+    }
+  }
+}
+
+export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = []) {
+  p.events.length = 0;
+
+  if (p.hitstopTimer > 0) {
+    p.hitstopTimer = Math.max(0, p.hitstopTimer - dt);
+    return;
+  }
+
+  // Passive Hulk Gamma Regeneration!
+  if (p.hp < p.maxHp) {
+    p.hp = Math.min(p.maxHp, p.hp + dt * (p.rage >= p.maxRage ? 6.5 : 2.8));
+  }
+
+  if (p.wallCooldown > 0) p.wallCooldown = Math.max(0, p.wallCooldown - dt);
+  if (p.attackTimer > 0) p.attackTimer = Math.max(0, p.attackTimer - dt);
+  if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+  if (p.clapTimer > 0) p.clapTimer = Math.max(0, p.clapTimer - dt);
+  if (p.clapCooldown > 0) p.clapCooldown = Math.max(0, p.clapCooldown - dt);
+  if (p.devastatorTimer > 0) p.devastatorTimer = Math.max(0, p.devastatorTimer - dt);
+  if (p.hurtCooldown > 0) p.hurtCooldown = Math.max(0, p.hurtCooldown - dt);
+  if (p.comboResetTimer > 0) {
+    p.comboResetTimer = Math.max(0, p.comboResetTimer - dt);
+    if (p.comboResetTimer <= 0) p.comboStep = 0;
+  }
+
+  const camFwd = { x: Math.sin(camYaw), y: 0, z: Math.cos(camYaw) };
+  const camRight = { x: -Math.cos(camYaw), y: 0, z: Math.sin(camYaw) };
+  let moveX = camFwd.x * input.moveZ + camRight.x * input.moveX;
+  let moveZ = camFwd.z * input.moveZ + camRight.z * input.moveX;
+  const moveMag = Math.hypot(moveX, moveZ);
+  if (moveMag > 1e-4) { moveX /= moveMag; moveZ /= moveMag; }
+  const hasMove = moveMag > 0.08;
+
+  // Helper to throw currently held vehicle like an auto-guided missile!
+  const throwHeldVehicle = () => {
+    const v = p.heldVehicle;
+    if (!v) return;
+    p.heldVehicle = null;
+    v.state = 'thrown';
+    v.x = p.pos.x + Math.sin(p.yaw) * 1.4;
+    v.y = p.pos.y + 3.2;
+    v.z = p.pos.z + Math.cos(p.yaw) * 1.4;
+
+    // Smart PS2 auto-target toward nearest helicopter, tank, Hulkbuster, or destructible tower in front!
+    let targetPt = null;
+    let targetId = 0;
+    let bestScore = -1e9;
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+    for (const e of enemies) {
+      if (e.defeated) continue;
+      const dx = e.pos.x - v.x, dy = (e.pos.y + 1.2) - v.y, dz = e.pos.z - v.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 4 || d > 95) continue;
+      const align = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1);
+      if (align < 0.35) continue;
+      const sc = align * 60 - d * 0.4 + (e.kind === 'chopper' ? 35 : (e.isBoss ? 25 : 10));
+      if (sc > bestScore) { bestScore = sc; targetId = e.id; targetPt = { x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z }; }
+    }
+
+    v.homingTargetId = targetId;
+    if (targetPt) {
+      const dx = targetPt.x - v.x, dy = targetPt.y - v.y, dz = targetPt.z - v.z;
+      const d = Math.hypot(dx, dy, dz) || 1;
+      const spd = 58;
+      const tFlight = d / spd;
+      v.vx = (dx / d) * spd;
+      v.vz = (dz / d) * spd;
+      v.vy = (dy / tFlight) + 0.5 * 28 * tFlight;
+      p.yaw = Math.atan2(dx, dz);
+    } else {
+      v.vx = fx * 52;
+      v.vz = fz * 52;
+      v.vy = 11.5;
+    }
+    v.spinX = 5.5;
+    v.spinZ = 3.2;
+    p.attackTimer = 0.28;
+    p.rage = Math.min(p.maxRage, p.rage + 12);
+    pushEvent(p, 'vehicle_throw', { vehicleId: v.id, x: v.x, y: v.y, z: v.z });
+  };
+
+  // === WEAPONIZE HELD CAR INTO STEEL BOXING GLOVES ([X] or [Q] while holding!) ===
+  if (p.heldVehicle && (input.weaponizePressed || input.clapPressed)) {
+    const v = p.heldVehicle;
+    p.heldVehicle = null;
+    v.state = 'wrecked';
+    v.wreckTimer = 14.0;
+    v.x = 9999; // Consumed onto Hulk's giant fists!
+    v.y = -20;
+    equipSteelBoxingGloves(p, v.color);
+    p.hitstopTimer = 0.05;
+  }
+
+  // === GRAB OR HURL VEHICLE / TANK ([E]) ===
+  if (input.grabPressed && p.mode !== 'wall') {
+    if (p.heldVehicle) {
+      throwHeldVehicle();
+    } else {
+      // Find closest street vehicle (or even a nearby Army tank!)
+      let bestV = null;
+      let bestD = 7.5;
+      for (const v of city.vehicles) {
+        if (v.state === 'held' || v.state === 'thrown') continue;
+        const d = Math.hypot(v.x - p.pos.x, v.y - p.pos.y, v.z - p.pos.z);
+        if (d < bestD) { bestD = d; bestV = v; }
+      }
+      if (bestV) {
+        bestV.state = 'held';
+        bestV.vx = bestV.vy = bestV.vz = 0;
+        bestV.pitch = bestV.roll = 0;
+        p.heldVehicle = bestV;
+        p.smashPoints += 60;
+        pushEvent(p, 'vehicle_grab', { vehicleId: bestV.id, kind: bestV.kind, x: bestV.x, y: bestV.y + 1.5, z: bestV.z });
+      }
+    }
+  }
+
+  // === CRITICAL MASS GAMMA ATOMIC DEVASTATOR ([V] / [R] when Rage == 100%) ===
+  if (input.devastatorPressed && p.rage >= p.maxRage && p.mode !== 'wall') {
+    p.rage = 0;
+    p.devastatorTimer = 0.72;
+    p.hitstopTimer = 0.075;
+    p.vel.x = p.vel.z = 0;
+    pushEvent(p, 'gamma_devastator', { x: p.pos.x, y: p.pos.y + 0.6, z: p.pos.z, radius: 40 });
+    triggerSeismicImpact(p, city, enemies, 2.2, 40, (enemyId, dmg) => {
+      pushEvent(p, 'melee_hit', { enemyId, dmg: dmg + 95, heavy: true, devastator: true, x: p.pos.x, y: p.pos.y + 1.5, z: p.pos.z });
+    });
+  }
+
+  // === GAMMA THUNDERCLAP ([K] / RMB) ===
+  if (input.clapPressed && !p.heldVehicle && p.clapCooldown <= 0 && p.mode !== 'wall') {
+    p.clapTimer = 0.45;
+    p.clapCooldown = 1.45;
+    p.hitstopTimer = 0.045;
+    const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+    pushEvent(p, 'thunderclap', { x: p.pos.x + fx * 2.2, y: p.pos.y + 1.7, z: p.pos.z + fz * 2.2, fx, fz });
+
+    // Cone shockwave launches vehicles, shatters destructible buildings & blasts enemies/choppers!
+    for (const v of city.vehicles) {
+      if (v.state === 'held') continue;
+      const dx = v.x - p.pos.x, dz = v.z - p.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const dot = (dx * fx + dz * fz) / d;
+      if (d < 26 && dot > 0.35) {
+        v.state = 'wrecked';
+        v.wreckTimer = 10.0;
+        v.vx = fx * 34; v.vz = fz * 34; v.vy = 14;
+        v.spinX = 7; v.spinZ = 5;
+        p.carsSmashed += 1;
+        p.smashPoints += 120;
+        p.rage = Math.min(p.maxRage, p.rage + 10);
+      }
+    }
+    for (const b of city.destructibles) {
+      if (b.destroyed) continue;
+      const dx = b.cx - p.pos.x, dz = b.cz - p.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      if (d < 26 && (dx * fx + dz * fz) / d > 0.3) {
+        const killed = damageDestructible(b, 75, (t, data) => pushEvent(p, t, data));
+        if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; p.rage = Math.min(p.maxRage, p.rage + 24); }
+      }
+    }
+    for (const e of enemies) {
+      if (e.defeated) continue;
+      const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const dot = (dx * fx + dz * fz) / d;
+      if (d < 28 && dot > 0.32) {
+        pushEvent(p, 'melee_hit', { enemyId: e.id, dmg: 65, heavy: true, thunderclap: true, x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z });
+      }
+    }
+  }
+
+  // === 3-HIT HULK SMASH COMBO (or Throw if holding car!) ===
+  if (input.attackPressed && p.attackCooldown <= 0 && p.mode !== 'wall') {
+    if (p.heldVehicle) {
+      throwHeldVehicle();
+    } else {
+      p.comboStep = (p.comboStep % 3) + 1;
+      p.comboResetTimer = 1.25;
+      p.attackTimer = 0.32;
+      p.attackCooldown = 0.30;
+
+      const usingGloves = p.steelFistsHits > 0;
+      const baseDmg = (p.comboStep === 3 ? 58 : (p.comboStep === 2 ? 38 : 30)) * (usingGloves ? 1.85 : 1.0);
+      if (usingGloves) p.steelFistsHits = Math.max(0, p.steelFistsHits - 1);
+
+      let hitAny = false;
+      // Lunge slightly toward nearest enemy within 11m
+      let lock = null, bestD = 11.5;
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        const d = v3Dist(p.pos, e.pos);
+        if (d < bestD) { bestD = d; lock = e; }
+      }
+      if (lock) {
+        const dx = lock.pos.x - p.pos.x, dz = lock.pos.z - p.pos.z;
+        p.yaw = Math.atan2(dx, dz);
+        const hd = Math.hypot(dx, dz) || 1;
+        if (hd > 2.8) { p.vel.x = (dx / hd) * 18; p.vel.z = (dz / hd) * 18; }
+      }
+
+      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+      const hitCenterX = p.pos.x + fx * 2.6;
+      const hitCenterZ = p.pos.z + fz * 2.6;
+      const smashRadius = (p.comboStep === 3 || usingGloves) ? 7.8 : 5.4;
+
+      for (const e of enemies) {
+        if (e.defeated) continue;
+        const d = Math.hypot(e.pos.x - hitCenterX, e.pos.y - (p.pos.y + 1.2), e.pos.z - hitCenterZ);
+        if (d < smashRadius) {
+          hitAny = true;
+          p.rage = Math.min(p.maxRage, p.rage + (usingGloves ? 14 : 9));
+          pushEvent(p, 'melee_hit', {
+            enemyId: e.id, dmg: Math.round(baseDmg), heavy: p.comboStep === 3 || usingGloves,
+            gloves: usingGloves, comboStep: p.comboStep,
+            x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z,
+          });
+        }
+      }
+
+      // Smash street vehicles in front of Hulk!
+      for (const v of city.vehicles) {
+        if (v.state === 'held') continue;
+        const d = Math.hypot(v.x - hitCenterX, v.z - hitCenterZ);
+        if (d < smashRadius) {
+          hitAny = true;
+          v.state = 'wrecked';
+          v.wreckTimer = 10.0;
+          v.vx = fx * (usingGloves ? 34 : 24);
+          v.vz = fz * (usingGloves ? 34 : 24);
+          v.vy = usingGloves ? 15 : 10;
+          v.spinX = 6.5; v.spinZ = 4.2;
+          p.carsSmashed += 1;
+          p.smashPoints += 120;
+          p.rage = Math.min(p.maxRage, p.rage + 10);
+          pushEvent(p, 'vehicle_smash', { x: v.x, y: v.y + 1.0, z: v.z, vehicleId: v.id });
+        }
+      }
+
+      // Smash destructible towers right in front of Hulk!
+      for (const b of city.destructibles) {
+        if (b.destroyed) continue;
+        const nx = clamp(hitCenterX, b.minX, b.maxX);
+        const nz = clamp(hitCenterZ, b.minZ, b.maxZ);
+        if (Math.hypot(hitCenterX - nx, hitCenterZ - nz) < smashRadius * 0.72) {
+          hitAny = true;
+          p.rage = Math.min(p.maxRage, p.rage + 10);
+          const killed = damageDestructible(b, Math.round(baseDmg * 1.15), (t, data) => pushEvent(p, t, data));
+          if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; p.rage = Math.min(p.maxRage, p.rage + 24); }
+        }
+      }
+
+      if (hitAny && (p.comboStep === 3 || usingGloves)) {
+        p.hitstopTimer = 0.045;
+      }
+      if (p.comboStep === 3 && p.mode === 'ground') {
+        pushEvent(p, 'ground_slam', { x: hitCenterX, y: p.pos.y + 0.2, z: hitCenterZ, radius: usingGloves ? 11 : 8, power: usingGloves ? 1.2 : 0.8 });
+      } else if (!hitAny) {
+        pushEvent(p, 'punch_whiff', { comboStep: p.comboStep, gloves: usingGloves });
+      }
+    }
+  }
+
+  // === MODE-SPECIFIC LOCOMOTION ===
+  if (p.mode === 'wall') {
+    const b = p.wallBox;
+    if (!b || b.destroyed) {
+      p.mode = 'air';
+    } else {
+      // Charge a colossal wall-kick jump straight off the skyscraper!
+      if (input.jumpHeld) {
+        p.chargeHolding = true;
+        p.chargeLeap = clamp(p.chargeLeap + dt * 1.35, 0, 1);
+      } else if (p.chargeHolding) {
+        const ch = p.chargeLeap;
+        p.chargeHolding = false;
+        p.chargeLeap = 0;
+        p.mode = 'air';
+        p.wallBox = null;
+        p.wallCooldown = 0.28;
+        p.vel.x = p.wallNormal.x * (22 + ch * 20) + camFwd.x * 10;
+        p.vel.y = 24 + ch * 26;
+        p.vel.z = p.wallNormal.z * (22 + ch * 20) + camFwd.z * 10;
+        p.peakAirY = p.pos.y;
+        p.yaw = Math.atan2(p.vel.x, p.vel.z);
+        pushEvent(p, 'super_leap', { charged: ch, x: p.pos.x, y: p.pos.y, z: p.pos.z });
+      }
+
+      if (p.mode === 'wall') {
+        const wallRight = { x: -p.wallNormal.z, y: 0, z: p.wallNormal.x };
+        const spd = (input.sprintHeld ? 24.0 : 12.5) * (p.chargeHolding ? 0.2 : 1.0);
+        p.vel.x = wallRight.x * input.moveX * spd;
+        p.vel.y = input.moveZ * spd;
+        p.vel.z = wallRight.z * input.moveX * spd;
+        p.pos.x += p.vel.x * dt;
+        p.pos.y += p.vel.y * dt;
+        p.pos.z += p.vel.z * dt;
+
+        if (Math.abs(p.wallNormal.x) > 0.5) {
+          p.pos.x = p.wallNormal.x > 0 ? b.maxX + HULK_RADIUS : b.minX - HULK_RADIUS;
+          if (p.pos.z < b.minZ - 0.3 || p.pos.z > b.maxZ + 0.3) p.mode = 'air';
+        } else {
+          p.pos.z = p.wallNormal.z > 0 ? b.maxZ + HULK_RADIUS : b.minZ - HULK_RADIUS;
+          if (p.pos.x < b.minX - 0.3 || p.pos.x > b.maxX + 0.3) p.mode = 'air';
+        }
+
+        if (p.pos.y >= b.maxY - 0.2) {
+          p.pos.y = b.maxY + 0.1;
+          p.pos.x -= p.wallNormal.x * 1.5;
+          p.pos.z -= p.wallNormal.z * 1.5;
+          p.vel.x = -p.wallNormal.x * 10;
+          p.vel.y = 11;
+          p.vel.z = -p.wallNormal.z * 10;
+          p.mode = 'air';
+          p.wallBox = null;
+          p.wallCooldown = 0.3;
+        } else if (p.pos.y <= 0.05 && input.moveZ < -0.1) {
+          p.pos.y = 0;
+          p.mode = 'ground';
+          p.wallBox = null;
+        }
+      }
+    }
+  } else if (p.mode === 'ground') {
+    p.airDropActive = false;
+
+    // SUPER-CHARGED HULK LEAP (Hold Space -> cracks ground -> launches 65m sky-high!)
+    if (input.jumpHeld) {
+      p.chargeHolding = true;
+      p.chargeLeap = clamp(p.chargeLeap + dt * 1.15, 0, 1);
+    } else if (p.chargeHolding) {
+      const ch = p.chargeLeap;
+      p.chargeHolding = false;
+      p.chargeLeap = 0;
+      p.mode = 'air';
+      p.peakAirY = p.pos.y;
+      p.vel.y = 22 + ch * 38; // Full charge -> massive 60m/s vertical sky-bound leap!
+      const fwdSpd = 18 + ch * 34;
+      if (hasMove) {
+        p.vel.x = moveX * fwdSpd;
+        p.vel.z = moveZ * fwdSpd;
+        p.yaw = Math.atan2(moveX, moveZ);
+      } else {
+        p.vel.x = Math.sin(p.yaw) * (12 + ch * 22);
+        p.vel.z = Math.cos(p.yaw) * (12 + ch * 22);
+      }
+      pushEvent(p, 'super_leap', { charged: ch, x: p.pos.x, y: p.pos.y + 0.2, z: p.pos.z });
+    }
+
+    if (p.mode === 'ground') {
+      const maxSpd = (input.sprintHeld ? 26.5 : 13.5) * (p.chargeHolding ? 0.28 : 1.0);
+      if (hasMove) {
+        p.vel.x = lerp(p.vel.x, moveX * maxSpd, clamp(dt * 9, 0, 1));
+        p.vel.z = lerp(p.vel.z, moveZ * maxSpd, clamp(dt * 9, 0, 1));
+        p.yaw = dampAngle(p.yaw, Math.atan2(moveX, moveZ), 12, dt);
+      } else {
+        const f = Math.exp(-10 * dt);
+        p.vel.x *= f; p.vel.z *= f;
+      }
+      p.vel.y = 0;
+      p.pos.x += p.vel.x * dt;
+      p.pos.z += p.vel.z * dt;
+
+      // Hulk Plow-Sprint sends cars cartwheeling straight out of his path!
+      const curSpd = Math.hypot(p.vel.x, p.vel.z);
+      if (input.sprintHeld && curSpd > 15) {
+        for (const v of city.vehicles) {
+          if (v.state !== 'driving') continue;
+          const d = Math.hypot(v.x - p.pos.x, v.z - p.pos.z);
+          if (d < v.halfL + 1.4) {
+            v.state = 'wrecked';
+            v.wreckTimer = 10.0;
+            const nx = (v.x - p.pos.x) / (d || 1);
+            const nz = (v.z - p.pos.z) / (d || 1);
+            v.vx = nx * 24 + p.vel.x * 0.6;
+            v.vz = nz * 24 + p.vel.z * 0.6;
+            v.vy = 11.5;
+            v.spinX = 6; v.spinZ = 5;
+            p.carsSmashed += 1;
+            p.smashPoints += 100;
+            p.rage = Math.min(p.maxRage, p.rage + 8);
+            pushEvent(p, 'vehicle_smash', { x: v.x, y: 1.0, z: v.z, vehicleId: v.id });
+          }
+        }
+      }
+
+      const surf = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.6);
+      if (p.pos.y - surf.y > 0.6) {
+        p.mode = 'air';
+        p.peakAirY = p.pos.y;
+      } else {
+        p.pos.y = surf.y;
+        p.groundY = surf.y;
+      }
+    }
+  } else {
+    // === AIRBORNE SUPER-LEAP + ATOMIC AIR DROP METEOR ===
+    if (p.pos.y > p.peakAirY) p.peakAirY = p.pos.y;
+    if (input.airDropPressed && p.pos.y - p.groundY > 1.2) {
+      p.airDropActive = true;
+      p.vel.y = Math.min(p.vel.y, -44);
+      p.vel.x *= 0.4; p.vel.z *= 0.4;
+    }
+
+    p.vel.y += (p.airDropActive ? GRAVITY * 2.2 : GRAVITY) * dt;
+    if (hasMove && !p.airDropActive) {
+      p.vel.x += moveX * 16 * dt;
+      p.vel.z += moveZ * 16 * dt;
+    }
+    p.pos.x += p.vel.x * dt;
+    p.pos.y += p.vel.y * dt;
+    p.pos.z += p.vel.z * dt;
+    if (Math.hypot(p.vel.x, p.vel.z) > 2) {
+      p.yaw = dampAngle(p.yaw, Math.atan2(p.vel.x, p.vel.z), 7, dt);
+    }
+  }
+
+  // === BUILDING & DESTRUCTIBLE COLLISIONS (WALL-RUN / ROOFTOP LANDING) ===
+  if (p.mode !== 'wall') {
+    const solids = getAllSolidBoxes(city);
+    for (const b of solids) {
+      if (p.pos.y > b.maxY + 0.35) continue;
+      const nxC = clamp(p.pos.x, b.minX, b.maxX);
+      const nzC = clamp(p.pos.z, b.minZ, b.maxZ);
+      const dx = p.pos.x - nxC;
+      const dz = p.pos.z - nzC;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= HULK_RADIUS * HULK_RADIUS) continue;
+
+      if (p.pos.y >= b.maxY - 2.2 && p.vel.y <= 3.5) {
+        const dropH = Math.max(0, p.peakAirY - b.maxY);
+        p.pos.y = b.maxY;
+        p.vel.y = 0;
+        if (p.mode === 'air') {
+          p.mode = 'ground';
+          const isMega = p.airDropActive || dropH > 12;
+          const pwr = p.airDropActive ? clamp(1.1 + dropH / 22, 1.1, 2.2) : clamp(dropH / 26, 0.7, 2.0);
+          p.airDropActive = false;
+          if (isMega) {
+            pushEvent(p, 'ground_slam', { x: p.pos.x, y: b.maxY + 0.2, z: p.pos.z, radius: 10 + pwr * 7, power: pwr });
+            triggerSeismicImpact(p, city, enemies, pwr, 10 + pwr * 7, (enemyId, dmg) => {
+              pushEvent(p, 'melee_hit', { enemyId, dmg, heavy: true, x: p.pos.x, y: b.maxY + 1.2, z: p.pos.z });
+            });
+          }
+        }
+        continue;
+      }
+
+      if (p.pos.y < b.maxY - 0.5) {
+        const d = Math.sqrt(d2) || 1e-4;
+        const nx = d2 > 1e-6 ? dx / d : 1;
+        const nz = d2 > 1e-6 ? dz / d : 0;
+        const wallN = Math.abs(nx) >= Math.abs(nz)
+          ? { x: Math.sign(nx) || 1, y: 0, z: 0 }
+          : { x: 0, y: 0, z: Math.sign(nz) || 1 };
+        p.pos.x = nxC + wallN.x * HULK_RADIUS;
+        p.pos.z = nzC + wallN.z * HULK_RADIUS;
+
+        const pushing = hasMove && (moveX * wallN.x + moveZ * wallN.z < -0.25);
+        if (p.wallCooldown <= 0 && b.maxY > 8 && (pushing && (input.sprintHeld || p.mode === 'air'))) {
+          p.mode = 'wall';
+          p.wallNormal = wallN;
+          p.wallBox = b;
+          p.airDropActive = false;
+          p.vel.x = p.vel.z = 0;
+          p.vel.y = Math.max(p.vel.y, 8);
+          pushEvent(p, 'wall_grab', { x: nxC + wallN.x * 0.1, y: p.pos.y + 1.4, z: nzC + wallN.z * 0.1, nx: wallN.x, nz: wallN.z });
+          break;
+        }
+      }
+    }
+  }
+
+  // City boundary
+  const bound = CITY_HALF - 5;
+  p.pos.x = clamp(p.pos.x, -bound, bound);
+  p.pos.z = clamp(p.pos.z, -bound, bound);
+
+  // Ground plane y = 0 Seismic Landing!
+  if (p.pos.y < 0) {
+    const dropH = Math.max(0, p.peakAirY);
+    const impactSpd = -p.vel.y;
+    p.pos.y = 0;
+    p.vel.y = 0;
+    if (p.mode !== 'ground') {
+      p.mode = 'ground';
+      const isMega = p.airDropActive || dropH > 12 || impactSpd > 26;
+      const pwr = p.airDropActive ? clamp(1.1 + dropH / 22, 1.1, 2.2) : clamp(dropH / 26, 0.55, 1.6);
+      p.airDropActive = false;
+      if (isMega) {
+        const rad = 11 + pwr * 8;
+        pushEvent(p, 'ground_slam', { x: p.pos.x, y: 0.2, z: p.pos.z, radius: rad, power: pwr });
+        triggerSeismicImpact(p, city, enemies, pwr, rad, (enemyId, dmg) => {
+          pushEvent(p, 'melee_hit', { enemyId, dmg, heavy: true, x: p.pos.x, y: 1.2, z: p.pos.z });
+        });
+      }
+    }
+  }
+
+  // Keep overhead carried vehicle glued to Hulk's raised giant hands!
+  if (p.heldVehicle) {
+    p.heldVehicle.x = p.pos.x;
+    p.heldVehicle.y = p.pos.y + 3.45;
+    p.heldVehicle.z = p.pos.z;
+    p.heldVehicle.yaw = p.yaw + Math.PI * 0.5;
+    p.heldVehicle.pitch = 0;
+    p.heldVehicle.roll = 0;
+  }
+
+  p.groundY = getSurfaceBelow(city, p.pos.x, p.pos.z, p.pos.y + 0.7).y;
+  p.altitude = Math.max(0, p.pos.y);
+  p.speedKph = v3Len(p.vel) * 3.6;
+}
