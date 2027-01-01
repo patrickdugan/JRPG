@@ -85,6 +85,8 @@ export function createPlayerState() {
     wallClimbInputY: 0,
     wallRunning: false,
     wallCooldown: 0,
+    wallCornerCooldown: 0,
+    wallRunSwingLock: false,
     wallJumpFlipTimer: 0,
     wallJumpChain: 0,
     lastWallBuildingId: 0,
@@ -386,6 +388,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   if (p.swingReleaseGrace > 0) p.swingReleaseGrace = Math.max(0, p.swingReleaseGrace - dt);
   if (p.conveyorGlideTimer > 0) p.conveyorGlideTimer = Math.max(0, p.conveyorGlideTimer - dt);
   if (p.wallCooldown > 0) p.wallCooldown = Math.max(0, p.wallCooldown - dt);
+  if (p.wallCornerCooldown > 0) p.wallCornerCooldown = Math.max(0, p.wallCornerCooldown - dt);
+  if (!input.swingHeld) p.wallRunSwingLock = false;
   if (p.wallJumpFlipTimer > 0) p.wallJumpFlipTimer = Math.max(0, p.wallJumpFlipTimer - dt);
   if (p.carCatchCooldown > 0) p.carCatchCooldown = Math.max(0, p.carCatchCooldown - dt);
   if (p.trickTimer > 0) p.trickTimer = Math.max(0, p.trickTimer - dt);
@@ -768,7 +772,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   }
 
   // === INITIATE OR CHAIN VISCOELASTIC WEB-SWING OFF REAL BUILDINGS ===
-  const wantsSwing = input.swingHeld && p.mode !== 'zip' && p.mode !== 'wall';
+  const wantsSwing = input.swingHeld && !p.wallRunSwingLock && p.mode !== 'zip' && p.mode !== 'wall';
   if (wantsSwing && p.mode !== 'swing' && p.previewAnchor && p.conveyorGlideTimer <= 0) {
     const nearFrontWall = hasMove && city.buildings.some((b) => {
       if (p.pos.y >= b.maxY - 0.5) return false;
@@ -789,6 +793,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   }
 
   // === MODE-SPECIFIC PHYSICS ===
+  const startedInWall = p.mode === 'wall';
   if (p.mode === 'zip') {
     p.zipTimer -= dt;
     // Track moving UFO deck live during Web-Zip!
@@ -1032,8 +1037,8 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
       }
 
       if (p.mode === 'wall') {
-        // Right tangent looking AT the wall from behind Toto (wall face inward = -wallNormal)
-        const wallRight = { x: -p.wallNormal.z, y: 0, z: p.wallNormal.x };
+        // Right tangent looking AT the wall from behind Toto (camFwd = -wallNormal => camRight = (+wallNormal.z, 0, -wallNormal.x))
+        const wallRight = { x: p.wallNormal.z, y: 0, z: -p.wallNormal.x };
         const crouchSlow = p.chargeHolding ? 0.25 : 1.0;
         const isWallRun = !!input.swingHeld && input.moveZ > 0.2;
         p.wallRunning = isWallRun;
@@ -1051,29 +1056,68 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
         p.pos.y += p.vel.y * dt;
         p.pos.z += p.vel.z * dt;
 
+        // Smooth 90-degree corner wrap (or clamp during cooldown) — eliminates wall/air corner ping-pong loops!
+        const inset = Math.min(0.45, Math.min(b.sx, b.sz) * 0.2);
         if (Math.abs(p.wallNormal.x) > 0.5) {
           p.pos.x = p.wallNormal.x > 0 ? b.maxX + PLAYER_RADIUS : b.minX - PLAYER_RADIUS;
-          if (p.pos.z < b.minZ - 0.1 || p.pos.z > b.maxZ + 0.1) p.mode = 'air';
+          if (p.pos.z < b.minZ || p.pos.z > b.maxZ) {
+            if (p.wallCornerCooldown <= 0 && Math.abs(sideInput) > 0.1) {
+              const newNz = p.pos.z > b.maxZ ? 1 : -1;
+              const prevNx = p.wallNormal.x;
+              p.wallNormal = { x: 0, y: 0, z: newNz };
+              p.pos.z = newNz > 0 ? b.maxZ + PLAYER_RADIUS : b.minZ - PLAYER_RADIUS;
+              p.pos.x = clamp(prevNx > 0 ? b.maxX - inset : b.minX + inset, b.minX + inset, b.maxX - inset);
+              p.wallCornerCooldown = 0.26;
+            } else {
+              p.pos.z = clamp(p.pos.z, b.minZ + 0.15, b.maxZ - 0.15);
+            }
+          }
         } else {
           p.pos.z = p.wallNormal.z > 0 ? b.maxZ + PLAYER_RADIUS : b.minZ - PLAYER_RADIUS;
-          if (p.pos.x < b.minX - 0.1 || p.pos.x > b.maxX + 0.1) p.mode = 'air';
+          if (p.pos.x < b.minX || p.pos.x > b.maxX) {
+            if (p.wallCornerCooldown <= 0 && Math.abs(sideInput) > 0.1) {
+              const newNx = p.pos.x > b.maxX ? 1 : -1;
+              const prevNz = p.wallNormal.z;
+              p.wallNormal = { x: newNx, y: 0, z: 0 };
+              p.pos.x = newNx > 0 ? b.maxX + PLAYER_RADIUS : b.minX - PLAYER_RADIUS;
+              p.pos.z = clamp(prevNz > 0 ? b.maxZ - inset : b.minZ + inset, b.minZ + inset, b.maxZ - inset);
+              p.wallCornerCooldown = 0.26;
+            } else {
+              p.pos.x = clamp(p.pos.x, b.minX + 0.15, b.maxX - 0.15);
+            }
+          }
         }
 
         if (p.pos.y >= b.maxY - 0.2) {
-          p.pos.y = b.maxY + 0.05;
-          p.pos.x -= p.wallNormal.x * 1.1;
-          p.pos.z -= p.wallNormal.z * 1.1;
-          p.vel.x = -p.wallNormal.x * 7;
-          p.vel.y = 8.5;
-          p.vel.z = -p.wallNormal.z * 7;
+          // Clean rooftop vault onto roof without mid-vault web-shot yank or re-stick loop!
+          const roofIn = Math.min(1.45, Math.min(b.sx, b.sz) * 0.35);
+          p.pos.y = b.maxY + 0.08;
+          p.pos.x = clamp(p.pos.x - p.wallNormal.x * roofIn, b.minX + 0.65, b.maxX - 0.65);
+          p.pos.z = clamp(p.pos.z - p.wallNormal.z * roofIn, b.minZ + 0.65, b.maxZ - 0.65);
+          p.vel.x = -p.wallNormal.x * 6.5;
+          p.vel.y = 6.2;
+          p.vel.z = -p.wallNormal.z * 6.5;
           p.mode = 'air';
           p.wallBuilding = null;
-          p.wallCooldown = 0.28;
+          p.wallRunning = false;
+          p.wallCooldown = 0.55;
+          p.conveyorGlideTimer = 0.35;
+          if (input.swingHeld) p.wallRunSwingLock = true;
           pushEvent(p, 'roof_vault');
-        } else if (p.pos.y <= 0.05 && upInput < -0.1) {
+        } else if (p.pos.y <= 0.08 && upInput < -0.1) {
+          // Clean bottom dismount with push-off & cooldown so ground/wall never loops!
+          p.pos.x += p.wallNormal.x * 0.6;
+          p.pos.z += p.wallNormal.z * 0.6;
           p.pos.y = 0;
+          p.vel.x = p.wallNormal.x * 2.0;
+          p.vel.y = 0;
+          p.vel.z = p.wallNormal.z * 2.0;
           p.mode = 'ground';
           p.wallBuilding = null;
+          p.wallRunning = false;
+          p.wallCooldown = 0.50;
+        } else if (p.pos.y < 0.05) {
+          p.pos.y = 0.05;
         }
       }
     }
@@ -1215,7 +1259,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
   }
 
   // === BUILDING COLLISIONS: UNSCRIPTED ANGLE-BASED FACEPLANT vs CLEAN WALL-CLIMB ===
-  if (p.mode !== 'wall' && p.mode !== 'zip' && p.mode !== 'faceplant') {
+  if (!startedInWall && p.mode !== 'wall' && p.mode !== 'zip' && p.mode !== 'faceplant') {
     resolveCityCollisions(p, city, input, moveX, moveZ, hasMove);
   }
 
@@ -1268,6 +1312,7 @@ export function stepPlayerPhysics(p, input, city, camYaw, camPitch, dt, enemies 
 
 function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
   for (const b of city.buildings) {
+    if (p.pos.y > b.maxY + 0.45) continue;
     const nearX = clamp(p.pos.x, b.minX, b.maxX);
     const nearZ = clamp(p.pos.z, b.minZ, b.maxZ);
     const dx = p.pos.x - nearX;
@@ -1362,15 +1407,25 @@ function resolveCityCollisions(p, city, input, moveX, moveZ, hasMove) {
 
       // Grazing / controlled contact -> clean Wall-Climb / Wall-Run transition!
       const pushingIntoWall = hasMove && (moveX * wallN.x + moveZ * wallN.z < -0.28);
-      const wantsWallStick = p.wallCooldown <= 0 && b.maxY > 4 && (pushingIntoWall || (p.mode === 'air' && (input.swingHeld || p.vel.y > -8)));
+      const movingIntoWall = vPerp > 1.4;
+      const wantsWallStick = p.wallCooldown <= 0 && b.maxY > 4 && (pushingIntoWall || (p.mode === 'air' && movingIntoWall && (input.swingHeld || p.vel.y > -8)));
       if (wantsWallStick && (p.mode !== 'swing' || (pushingIntoWall && p.swingTime > 0.25))) {
         clearAllWebs(p);
         p.mode = 'wall';
         p.diving = false;
         p.wallNormal = wallN;
         p.wallBuilding = b;
+        p.wallCornerCooldown = 0.16;
         p.wallClimbInputX = 0;
         p.wallClimbInputY = 0;
+        if (Math.abs(wallN.x) > 0.5) {
+          p.pos.x = wallN.x > 0 ? b.maxX + PLAYER_RADIUS : b.minX - PLAYER_RADIUS;
+          p.pos.z = clamp(p.pos.z, b.minZ + 0.25, b.maxZ - 0.25);
+        } else {
+          p.pos.z = wallN.z > 0 ? b.maxZ + PLAYER_RADIUS : b.minZ - PLAYER_RADIUS;
+          p.pos.x = clamp(p.pos.x, b.minX + 0.25, b.maxX - 0.25);
+        }
+        p.pos.y = Math.max(p.pos.y, 0.35);
         p.vel.x = 0; p.vel.z = 0;
         p.vel.y = Math.max(p.vel.y, 4);
         pushEvent(p, 'wall_stick', { building: b.id });

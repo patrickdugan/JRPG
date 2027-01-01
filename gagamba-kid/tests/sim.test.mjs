@@ -726,4 +726,64 @@ test('Chromebook perf auto-detection, adaptive resolution scaling, and compiled 
   assert.ok(e.part_live_count() > 0 && e.part_live_count() <= 40, 'WASM VFX particle cap must hold');
 });
 
+test('Wall-climb corner wrap, rooftop vault while holding Shift, and bottom dismount have zero looping bugs', () => {
+  const freshCity = generateCity();
+  const b = freshCity.buildings.find((x) => !x.isLandmark && x.maxY >= 14 && x.maxY <= 35 && x.sx >= 14 && x.sz >= 14);
+  assert.ok(b, 'Need regular climbable building');
+
+  // 1. Holding W + SHIFT all the way up & over the rooftop must vault cleanly onto the roof (NOT auto-web back into wall!)
+  const p = createPlayerState();
+  p.pos = { x: b.cx, y: b.maxY - 3.0, z: b.maxZ + 0.55 };
+  p.mode = 'wall';
+  p.wallBuilding = b;
+  p.wallNormal = { x: 0, y: 0, z: 1 };
+  let vaults = 0;
+  let websShotDuringVault = 0;
+  for (let i = 0; i < 65; i++) {
+    stepPlayerPhysics(p, blankInput({ moveZ: 1, swingHeld: true }), freshCity, Math.PI, 0, 0.02);
+    if (p.events.some((ev) => ev.type === 'roof_vault')) vaults++;
+    if (p.events.some((ev) => ev.type === 'web_attach')) websShotDuringVault++;
+  }
+  assert.equal(vaults, 1, `Holding W+Shift over rooftop must vault exactly ONCE, never loop (got ${vaults})`);
+  assert.equal(websShotDuringVault, 0, 'Holding Shift from wall-run must not auto-fire a web mid-vault');
+  assert.ok(p.pos.y >= b.maxY - 0.5, `Toto should finish cleanly on/above rooftop (y=${p.pos.y.toFixed(1)} vs ${b.maxY})`);
+
+  // 2. Crawling horizontally past a building corner wraps cleanly onto perpendicular face without wall->air->wall ping-pong!
+  const p2 = createPlayerState();
+  p2.pos = { x: b.maxX - 0.3, y: 8.0, z: b.maxZ + 0.55 };
+  p2.mode = 'wall';
+  p2.wallBuilding = b;
+  p2.wallNormal = { x: 0, y: 0, z: 1 };
+  let wallExits = 0;
+  for (let i = 0; i < 35; i++) {
+    stepPlayerPhysics(p2, blankInput({ moveX: 1 }), freshCity, Math.PI, 0, 0.02);
+    if (p2.mode !== 'wall') wallExits++;
+  }
+  assert.equal(wallExits, 0, `Crawling around a building corner must wrap smoothly without dropping to air/looping (exits=${wallExits})`);
+  assert.equal(p2.wallNormal.x, 1, 'Corner wrap to the right of +Z face should land on +X face');
+
+  // 3. Climbing down to the ground dismounts cleanly and never immediately re-sticks!
+  const p3 = createPlayerState();
+  p3.pos = { x: b.cx, y: 0.4, z: b.maxZ + 0.55 };
+  p3.mode = 'wall';
+  p3.wallBuilding = b;
+  p3.wallNormal = { x: 0, y: 0, z: 1 };
+  for (let i = 0; i < 20; i++) {
+    stepPlayerPhysics(p3, blankInput({ moveZ: -1 }), freshCity, Math.PI, 0, 0.02);
+  }
+  assert.equal(p3.mode, 'ground', 'Climbing down to street must cleanly dismount to ground without re-sticking');
+  assert.ok(p3.pos.z > b.maxZ + 0.7, 'Dismounting at wall base should nudge Toto cleanly away from wall');
+
+  // 4. Climbing / leaping above a stepped podium roof (Kalye Spire) must NEVER teleport Toto back down to the lower roof!
+  const podium = freshCity.buildings.find((x) => x.name === 'Kalye Spire Podium');
+  const mid = freshCity.buildings.find((x) => x.name === 'Kalye Spire Mid');
+  assert.ok(podium && mid, 'Kalye Spire stepped tiers must exist');
+  const p4 = createPlayerState();
+  p4.pos = { x: mid.cx, y: podium.maxY + 12, z: mid.maxZ + 0.9 };
+  p4.vel = { x: 0, y: 1.0, z: -6.0 };
+  p4.mode = 'air';
+  stepPlayerPhysics(p4, blankInput({ moveZ: 1 }), freshCity, Math.PI, 0, 0.02);
+  assert.ok(p4.pos.y > podium.maxY + 10, `Must NOT snap down onto lower podium roof when climbing upper tier (y=${p4.pos.y.toFixed(1)})`);
+});
+
 console.log(`\nALL ${passed} GAGAMBA KID + RUST WASM TESTS PASSED!`);
