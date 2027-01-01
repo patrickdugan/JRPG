@@ -1,0 +1,15 @@
+[package]
+name = "hulk_smash_wasm"
+version = "1.0.0"
+edition = "2021"
+description = "Zero-GC Rust + WebAssembly simulation, spatial AABB raycast, VFX, frustum/LOD culling, and matrix pool engine for HULK: ULTIMATE SMASH + Iron Man MK-85 Mode."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

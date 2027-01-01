@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hulk Smash" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0a160c" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <title>HULK: ULTIMATE SMASH — PS2 Open-World Destruction Homage</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="gl-canvas"></canvas>
+    <div id="crt-overlay" class="hidden"></div>
+
+    <div id="world-markers">
+      <div id="beacon-marker" class="beacon-marker hidden">
+        <div class="beacon-diamond"></div>
+        <span id="beacon-dist">TARGET • 45m</span>
+      </div>
+    </div>
+
+    <div id="hud">
+      <!-- Top-Left: Hulk Portrait, Health, Critical Mass Rage, Smash Points & Threat Level -->
+      <div id="hud-top-left" class="ps2-panel">
+        <div class="portrait-frame" id="portrait-frame" title="HERO STATUS">
+          <svg id="portrait-hulk" viewBox="0 0 64 64" width="58" height="58">
+            <defs>
+              <radialGradient id="hbg" cx="50%" cy="40%" r="60%">
+                <stop offset="0%" stop-color="#84cc16" />
+                <stop offset="100%" stop-color="#14532d" />
+              </radialGradient>
+            </defs>
+            <rect width="64" height="64" rx="10" fill="url(#hbg)" />
+            <path d="M8 64 C10 44 54 44 56 64 Z" fill="#2f852b" stroke="#14532d" stroke-width="2" />
+            <rect x="24" y="40" width="16" height="10" rx="3" fill="#256c22" />
+            <rect x="16" y="16" width="32" height="28" rx="9" fill="#3aa634" stroke="#14532d" stroke-width="2" />
+            <path d="M14 22 L17 9 L26 15 L33 8 L41 15 L49 10 L50 22 Q32 16 14 22 Z" fill="#0d120f" />
+            <path d="M20 26 L30 29 M44 26 L34 29" stroke="#123a14" stroke-width="3.2" stroke-linecap="round" />
+            <rect x="21" y="29" width="8" height="4" rx="1.5" fill="#d9f99d" />
+            <rect x="35" y="29" width="8" height="4" rx="1.5" fill="#d9f99d" />
+            <rect x="23" y="36" width="18" height="5" rx="1.5" fill="#ffffff" stroke="#14532d" stroke-width="1.4" />
+          </svg>
+          <svg id="portrait-ironman" class="hidden" viewBox="0 0 64 64" width="58" height="58">
+            <defs>
+              <radialGradient id="imbg" cx="50%" cy="40%" r="60%">
+                <stop offset="0%" stop-color="#0ea5e9" />
+                <stop offset="100%" stop-color="#082f49" />
+              </radialGradient>
+            </defs>
+            <rect width="64" height="64" rx="10" fill="url(#imbg)" />
+            <path d="M10 64 C13 46 51 46 54 64 Z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="2" />
+            <polygon points="32,51 26,60 38,60" fill="#67e8f9" stroke="#e0f2fe" stroke-width="1.2" />
+            <path d="M17 16 C17 7 47 7 47 16 L46 37 C46 46 38 50 32 50 C26 50 18 46 18 37 Z" fill="#b91c1c" stroke="#7f1d1d" stroke-width="2" />
+            <path d="M21 15 L25 18 L39 18 L43 15 L42 36 L36 45 L28 45 L22 36 Z" fill="#facc15" stroke="#a16207" stroke-width="1.5" />
+            <path d="M22 25 L30 27 L29 30 L22 29 Z" fill="#67e8f9" />
+            <path d="M42 25 L34 27 L35 30 L42 29 Z" fill="#67e8f9" />
+            <line x1="26" y1="39" x2="38" y2="39" stroke="#7f1d1d" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="hero-stats">
+          <div class="hero-name-row">
+            <span id="hero-name" class="hero-name">THE HULK</span>
+            <span id="smash-pts" class="hero-pts">0 SMASH</span>
+          </div>
+          <div class="bar-track hp-track">
+            <div id="hp-fill" class="bar-fill hp-fill" style="width:100%"></div>
+            <span id="hp-label" class="bar-label">GAMMA HEALTH</span>
+          </div>
+          <div class="bar-track rage-track">
+            <div id="rage-fill" class="bar-fill rage-fill" style="width:35%"></div>
+            <span id="rage-label" class="bar-label">CRITICAL MASS RAGE 35%</span>
+          </div>
+          <div class="meta-pills">
+            <span class="pill pill-threat" id="threat-chip">THREAT ★</span>
+            <span class="pill pill-gloves hidden" id="gloves-chip">🥊 GLOVES x6</span>
+            <span class="pill pill-skin" id="skin-chip">SAVAGE [O]</span>
+            <span class="pill pill-time" id="time-chip">METRO [T]</span>
+            <span class="pill pill-perf" id="perf-chip">60 FPS • FAST</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Center: Rampage Challenge Quickbar + Active Challenge / Boss Bar -->
+      <div id="hud-top-center">
+        <div id="mission-quickbar">
+          <button class="ps2-btn btn-ironman" id="btn-ironman" title="Toggle Playable Iron Man Mode (I / F7)">🦾 Iron Man [F7]</button>
+          <button class="ps2-btn btn-gold" data-mission="bowling" title="Car Bowling Rampage (F1)">🚗 Bowling [F1]</button>
+          <button class="ps2-btn btn-orange" data-mission="choppers" title="Chopper Swatter (F2)">🚁 Choppers [F2]</button>
+          <button class="ps2-btn btn-green" data-mission="demolition" title="Demolition Blitz (F3)">🏢 Demolish [F3]</button>
+          <button class="ps2-btn btn-boss" id="btn-boss" data-mission="hulkbuster" title="Fight Boss (F4)">🤖 Hulkbuster [F4]</button>
+          <button class="ps2-btn btn-purple" id="btn-gloves" title="Equip Car Boxing Gloves / Reload Missiles (F5)">🥊 Gloves [F5]</button>
+          <button class="ps2-btn btn-hammer" id="btn-hammer" title="Unleash Giant Gamma Hulk Hammer Special (G / F8)">🔨 Hammer [F8]</button>
+          <button class="ps2-btn btn-gamma" id="btn-rage" title="Fill Critical Mass / Arc Reactor (F6)">☢️ Max Rage [F6]</button>
+          <button class="ps2-btn btn-perf" id="btn-perf" title="Cycle Chromebook Performance Tier (F10)">⚡ Fast [F10]</button>
+          <button class="ps2-btn btn-dark" id="btn-touch" title="Toggle Touch Controls">📱 Touch</button>
+          <button class="ps2-btn btn-dark" id="btn-retro" title="PS2 CRT Filter (P)">📺 [P]</button>
+          <button class="ps2-btn btn-dark" id="btn-mute" title="Mute Audio (U)">🔊</button>
+        </div>
+
+        <div id="mission-bar" class="ps2-panel hidden">
+          <div class="mission-head">
+            <span id="mission-title">CAR BOWLING RAMPAGE!</span>
+            <span id="mission-timer">65.0s</span>
+          </div>
+          <div id="mission-sub" class="mission-sub">Smash or hurl 8 vehicles!</div>
+        </div>
+
+        <div id="boss-bar-wrap" class="ps2-panel boss-panel hidden">
+          <div class="boss-head">
+            <span id="boss-name">IRON GUARDIAN MK-IV — HULKBUSTER</span>
+            <span id="boss-status">480/480</span>
+          </div>
+          <div class="bar-track boss-track">
+            <div id="boss-fill" class="bar-fill boss-fill" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Right: Circular PS2 Gamma Radar Minimap -->
+      <div id="hud-top-right">
+        <div class="radar-ring">
+          <canvas id="minimap-canvas" width="144" height="144"></canvas>
+          <div class="radar-n">N</div>
+        </div>
+        <div id="radar-caption" class="radar-caption">GAMMA METRO</div>
+      </div>
+
+      <div id="hero-banner" class="hidden">
+        <div id="banner-title">HULK SMASH!!</div>
+        <div id="banner-sub">Wreck everything in Gamma Metro!</div>
+      </div>
+
+      <div id="smash-ticker" class="hidden">
+        <span id="ticker-text">👏 GAMMA THUNDERCLAP!!</span>
+      </div>
+
+      <!-- Bottom-Left: Controls Card -->
+      <div id="hud-bottom-left" class="ps2-panel">
+        <div class="ctrl-title"><span id="ctrl-title">HULK CONTROLS</span> <span class="muted">[H] Hide • [I] Iron Man</span></div>
+        <div id="ctrl-grid" class="ctrl-grid">
+          <span><b>WASD</b> Stomp / Wall-Climb</span>
+          <span><b>SHIFT</b> Plow-Sprint / Wall-Run</span>
+          <span><b>HOLD SPACE</b> 65m Super-Leap!</span>
+          <span><b>C / CTRL (Air)</b> Atomic Air Drop</span>
+          <span><b>LMB / J</b> 3-Hit Hulk Smash</span>
+          <span><b>RMB / K</b> Gamma Thunderclap!</span>
+          <span><b>E / F</b> Grab &amp; Hurl Cars!</span>
+          <span><b>G / F8</b> 🔨 Hulk Hammer Special!</span>
+          <span><b>X (Hold Car)</b> Boxing Gloves!</span>
+          <span><b>V / R (100%)</b> Atomic Devastator</span>
+          <span><b>I / F7</b> Toggle Iron Man Mode!</span>
+          <span><b>O / T / P</b> Skin / Sky / PS2 CRT</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Center: Radio / Hulk Roar / J.A.R.V.I.S. Chatter -->
+      <div id="chatter-box" class="ps2-panel">
+        <span id="chatter-badge" class="chatter-badge">GAMMA</span>
+        <span id="chatter-text">HOLD SPACE Super-Leap • [G / F8] 🔨 HULK HAMMER • [E/X] Car Gloves • [I / F7] IRON MAN MODE!</span>
+      </div>
+
+      <!-- Bottom-Right: Gamma Speed & Super-Leap Charge Gauge -->
+      <div id="hud-bottom-right">
+        <div class="speedo-wrap">
+          <svg viewBox="0 0 180 180" width="176" height="176">
+            <defs>
+              <linearGradient id="gammaGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#22c55e" />
+                <stop offset="55%" stop-color="#a3e635" />
+                <stop offset="100%" stop-color="#facc15" />
+              </linearGradient>
+            </defs>
+            <circle cx="90" cy="90" r="74" fill="rgba(8,22,12,0.78)" stroke="rgba(134,239,172,0.4)" stroke-width="4" />
+            <circle cx="90" cy="90" r="64" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="10" stroke-dasharray="280 402" transform="rotate(140 90 90)" stroke-linecap="round" />
+            <circle id="speed-arc" cx="90" cy="90" r="64" fill="none" stroke="url(#gammaGrad)" stroke-width="10" stroke-dasharray="0 402" transform="rotate(140 90 90)" stroke-linecap="round" />
+            <circle cx="90" cy="90" r="49" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="7" stroke-dasharray="215 308" transform="rotate(140 90 90)" stroke-linecap="round" />
+            <circle id="charge-arc" cx="90" cy="90" r="49" fill="none" stroke="#a3e635" stroke-width="7" stroke-dasharray="0 308" transform="rotate(140 90 90)" stroke-linecap="round" />
+          </svg>
+          <div class="speedo-readout">
+            <div id="speed-num">0</div>
+            <div class="speed-unit">KPH</div>
+            <div id="alt-readout">ALT 0m</div>
+            <div id="state-badge" class="state-badge">HULK READY</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unified Mobile Touch Overlay (iPhone & Android) -->
+    <div id="touch-controls" class="hidden">
+      <div id="touch-look-zone"></div>
+      <div id="touch-joy-zone">
+        <div id="touch-joy-ring"><div id="touch-joy-knob"></div></div>
+        <span class="touch-sub-label">STOMP / CLIMB</span>
+      </div>
+      <div id="touch-actions">
+        <div class="touch-row-top">
+          <button id="tbtn-run" class="tbtn tbtn-sm tbtn-run" data-touch-action="sprint">RUN</button>
+          <button id="tbtn-drop" class="tbtn tbtn-sm tbtn-drop" data-touch-action="drop">DROP</button>
+          <button id="tbtn-hammer" class="tbtn tbtn-sm tbtn-hammer" data-touch-action="hammer">🔨 HAM</button>
+          <button id="tbtn-atom" class="tbtn tbtn-sm tbtn-atom" data-touch-action="atomic">☢️ ATOM</button>
+        </div>
+        <div class="touch-cluster">
+          <button id="tbtn-smash" class="tbtn tbtn-smash" data-touch-action="smash">👊<br/>SMASH</button>
+          <button id="tbtn-leap" class="tbtn tbtn-leap" data-touch-action="leap">⬆️<br/>LEAP</button>
+          <button id="tbtn-clap" class="tbtn tbtn-clap" data-touch-action="clap">👏<br/>CLAP</button>
+          <button id="tbtn-grab" class="tbtn tbtn-grab" data-touch-action="grab">🚗<br/>GRAB</button>
+          <button id="tbtn-gloves" class="tbtn tbtn-gloves" data-touch-action="gloves">🥊<br/>GLOVE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title Screen -->
+    <div id="title-overlay">
+      <div class="title-card">
+        <div class="ps2-era-tag">2005 PS2 ULTIMATE DESTRUCTION HOMAGE + IRON MAN MK-85 MODE • DESKTOP &amp; MOBILE</div>
+        <h1 class="game-logo">
+          <span class="logo-top">HULK</span>
+          <span class="logo-sub">ULTIMATE SMASH + IRON MAN</span>
+        </h1>
+        <p class="title-desc">
+          Unleash total open-world destruction across <b>Gamma Metro</b>! Smash as <b>THE HULK</b> (65m Super-Leaps, Steel Car Boxing Gloves,
+          Gamma Thunderclaps, Hulkbuster Boss) — or tap <b>[I / F7]</b> anytime to suit up in <b>IRON MAN MK-85 MODE</b> with Supersonic
+          Mach Flight, Palm Repulsors, 6x Homing Micro-Missiles, Chest Unibeam &amp; <b>Iron Man vs. Savage Hulk</b>!
+        </p>
+        <div class="title-highlights">
+          <div class="hl-item">🥊 Hulk: Rip Cars Into Boxing Gloves</div>
+          <div class="hl-item">🦾 Iron Man: Mach Flight &amp; Unibeam!</div>
+          <div class="hl-item">🚀 6x Homing Missiles &amp; Repulsors</div>
+          <div class="hl-item">🤖 Hulkbuster &amp; Savage Hulk Bosses</div>
+        </div>
+        <div class="title-actions">
+          <button id="btn-start" class="start-btn">💚 PLAY AS HULK</button>
+          <button id="btn-start-ironman" class="start-btn start-btn-iron">🦾 IRON MAN MODE</button>
+        </div>
+        <div class="start-hint">Swap Hulk ↔ Iron Man live anytime with [I] or [F7] • Desktop, Mobile Touch &amp; Gamepad</div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

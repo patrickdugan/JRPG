@@ -1,0 +1,14 @@
+{
+  "name": "HULK: ULTIMATE SMASH",
+  "short_name": "Hulk Smash",
+  "description": "2005 PS2 Hulk: Ultimate Destruction open-world WebGL2 homage with 65m super-leaps, car boxing gloves, destructible towers, Army gunships, and Hulkbuster boss.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#08120a",
+  "theme_color": "#0a160c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

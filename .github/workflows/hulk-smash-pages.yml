@@ -1,0 +1,46 @@
+name: Deploy HULK Ultimate Smash + Iron Man MK-85 (Rust WASM) to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, feature/hulk-ultimate-smash ]
+    paths:
+      - 'hulk-smash/**'
+      - '.github/workflows/hulk-smash-pages.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-hulk-smash
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust wasm32 target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Compile Rust engine to WebAssembly & run tests
+        working-directory: hulk-smash
+        run: |
+          cargo test --release
+          cargo build --release --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/hulk_smash_wasm.wasm site/hulk_smash_wasm.wasm
+      - name: Verify JS + WASM simulation tests
+        run: node hulk-smash/tests/sim.test.mjs
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload static WASM site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: hulk-smash/site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
