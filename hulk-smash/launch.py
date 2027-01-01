@@ -21,6 +21,7 @@ class StaticHandler(http.server.SimpleHTTPRequestHandler):
         ".json": "application/json; charset=utf-8",
         ".webmanifest": "application/manifest+json; charset=utf-8",
         ".png": "image/png",
+        ".wasm": "application/wasm",
     }
 
     def end_headers(self):

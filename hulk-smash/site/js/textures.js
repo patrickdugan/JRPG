@@ -220,10 +220,21 @@ export function createTextureAtlas(gl) {
   };
 }
 
-export function setTextureRetroFilter(gl, textures, retro) {
+export function setTextureRetroFilter(gl, textures, retro, opts = {}) {
+  const trilinear = opts.trilinear !== false;
+  const maxAnisoWanted = opts.anisotropy ?? 4;
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  const maxA = aniso ? Math.min(maxAnisoWanted, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1) : 1;
   for (const key of Object.keys(textures)) {
     gl.bindTexture(gl.TEXTURE_2D, textures[key]);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, retro ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, retro ? gl.NEAREST : gl.LINEAR);
+    if (retro) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, trilinear ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    }
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.max(1, maxA));
   }
+  gl.bindTexture(gl.TEXTURE_2D, null);
 }

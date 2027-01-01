@@ -18,6 +18,7 @@ export class HUD {
       glovesChip: document.getElementById('gloves-chip'),
       skinChip: document.getElementById('skin-chip'),
       timeChip: document.getElementById('time-chip'),
+      perfChip: document.getElementById('perf-chip'),
       missionBar: document.getElementById('mission-bar'),
       missionTitle: document.getElementById('mission-title'),
       missionTimer: document.getElementById('mission-timer'),
@@ -52,6 +53,7 @@ export class HUD {
       btnBoss: document.getElementById('btn-boss'),
       btnGloves: document.getElementById('btn-gloves'),
       btnRage: document.getElementById('btn-rage'),
+      btnPerf: document.getElementById('btn-perf'),
       btnTouch: document.getElementById('btn-touch'),
       btnRetro: document.getElementById('btn-retro'),
       btnMute: document.getElementById('btn-mute'),
@@ -59,6 +61,9 @@ export class HUD {
     };
     this.mapCtx = this.el.minimap.getContext('2d');
     this.tickerTimer = 0;
+    this.mapAccum = 1;
+    this.perfAccum = 1;
+    this._cache = {};
 
     document.querySelectorAll('[data-mission]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -75,6 +80,9 @@ export class HUD {
     }
     this.el.btnGloves.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onInstantGloves(); });
     this.el.btnRage.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onMaxRage(); });
+    if (this.el.btnPerf && callbacks.onCyclePerf) {
+      this.el.btnPerf.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onCyclePerf(); });
+    }
     this.el.btnTouch.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onToggleTouch(); });
     this.el.btnRetro.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onToggleRetro(); });
     this.el.btnMute.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onToggleMute(); });
@@ -142,15 +150,36 @@ export class HUD {
   setMuted(m) { this.el.btnMute.textContent = m ? '🔇' : '🔊'; }
   setSkinLabel(name) { this.el.skinChip.textContent = `${name.split(' ')[0].toUpperCase()} [O]`; }
   setTimeLabel(name) { this.el.timeChip.textContent = `${name.split(' ')[0].toUpperCase()} [T]`; }
+  setPerfStatus(preset, fps = 60, wasmReady = false) {
+    if (this.el.btnPerf && this._cache.perfBtn !== preset.buttonLabel) {
+      this.el.btnPerf.textContent = preset.buttonLabel;
+      this.el.btnPerf.title = preset.title;
+      this._cache.perfBtn = preset.buttonLabel;
+    }
+    if (this.el.perfChip) {
+      const txt = `${fps} FPS • ${wasmReady ? 'WASM • ' : ''}${preset.label}`;
+      if (this._cache.perfChip !== txt) {
+        this.el.perfChip.textContent = txt;
+        this._cache.perfChip = txt;
+      }
+    }
+  }
 
   flashAction(text) {
     this.el.tickerText.textContent = text;
     this.tickerTimer = 1.65;
   }
 
-  update(hulk, mil, vpMatrix, camYaw, w, h, dt) {
+  update(hulk, mil, vpMatrix, camYaw, w, h, dt, perfStats = null) {
     if (this.tickerTimer > 0) this.tickerTimer = Math.max(0, this.tickerTimer - dt);
     this.el.smashTicker.classList.toggle('hidden', this.tickerTimer <= 0);
+    if (perfStats) {
+      this.perfAccum += dt;
+      if (this.perfAccum >= 0.35) {
+        this.perfAccum = 0;
+        this.setPerfStatus(perfStats.preset, perfStats.fps, perfStats.wasmReady);
+      }
+    }
 
     const isIron = hulk.heroMode === 'ironman';
     this.el.hpFill.style.width = `${clamp((hulk.hp / hulk.maxHp) * 100, 0, 100)}%`;
@@ -241,7 +270,12 @@ export class HUD {
       } else this.el.beaconMarker.classList.add('hidden');
     } else this.el.beaconMarker.classList.add('hidden');
 
-    this._drawMinimap(hulk, mil, camYaw);
+    const mapInterval = perfStats?.preset?.minimapHz ? (1 / perfStats.preset.minimapHz) : 0.05;
+    this.mapAccum += dt;
+    if (this.mapAccum >= mapInterval) {
+      this.mapAccum = 0;
+      this._drawMinimap(hulk, mil, camYaw);
+    }
   }
 
   _drawMinimap(hulk, mil, camYaw) {

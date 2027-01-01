@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { generateCity, updateCityWorld } from '../site/js/city.js';
 import { createHulkState, setHeroMode, stepHulkPhysics } from '../site/js/physics.js';
 import { createMilitaryManager, MISSION_TYPES, spawnArmyUnit, startChallenge, updateMilitary } from '../site/js/military.js';
+import { AdaptivePerfController, detectHardwareProfile } from '../site/js/perf.js';
 
 function blankInput(overrides = {}) {
   return {
@@ -279,4 +281,37 @@ test('Iron Man Mode: Chest Unibeam pierces towers and defeats Rampaging Savage H
   assert.ok(mil.completedTypes.has(MISSION_TYPES.HULKBUSTER));
 });
 
-console.log(`\nALL ${passed} HULK + IRON MAN TESTS PASSED!`);
+test('Chromebook perf auto-detection, adaptive resolution scaling, and compiled Rust WASM engine binary', () => {
+  const cb = detectHardwareProfile({ userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/126.0', hardwareConcurrency: 4, deviceMemory: 4 });
+  assert.equal(cb.tier, 'fast', 'ChromeOS Chromebook must auto-select fast tier');
+  const sw = detectHardwareProfile({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', glRenderer: 'Google SwiftShader' });
+  assert.equal(sw.tier, 'fast', 'SwiftShader software WebGL must auto-select fast tier');
+  const desktop = detectHardwareProfile({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', hardwareConcurrency: 16, deviceMemory: 32, glRenderer: 'NVIDIA RTX' });
+  assert.equal(desktop.tier, 'high', 'Desktop discrete GPU should default to high tier');
+
+  const perf = new AdaptivePerfController('fast');
+  perf.adjustCooldown = 0;
+  for (let i = 0; i < 60; i++) perf.recordFrame(0.036); // 28 FPS load -> downscale resScale
+  assert.ok(perf.resScale < 1.0 && perf.resScale >= 0.6, `Expected adaptive resScale downscale (got ${perf.resScale})`);
+
+  const wasmPath = new URL('../site/hulk_smash_wasm.wasm', import.meta.url);
+  const bytes = fs.readFileSync(wasmPath);
+  assert.ok(bytes.byteLength > 1000 && bytes.byteLength < 250000, `Expected compact Rust WASM binary (got ${bytes.byteLength} bytes)`);
+  const mod = new WebAssembly.Module(bytes);
+  const inst = new WebAssembly.Instance(mod, {});
+  const e = inst.exports;
+  assert.equal(e.wasm_version(), 100);
+  e.reset_city();
+  const idx = e.push_box(-10, 10, 35, -10, 10, 1);
+  assert.equal(idx, 0);
+  assert.equal(e.surface_below(0, 0, 40), 35);
+  const hitT = e.raycast_city(0, 10, 25, 0, 0, -1, 80);
+  assert.ok(Math.abs(hitT - 15) < 0.01, `Expected WASM raycast hit at 15m (got ${hitT})`);
+  assert.equal(e.cull_entity(0, -30, 0, 0, 0, -1, 118, 42), 2);
+  assert.equal(e.cull_entity(0, 30, 0, 0, 0, -1, 118, 42), 0);
+  e.spawn_particles(0, 2, -10, 60, 0.4, 1, 0.2, 1, 10, 0.3, 0.5, 32);
+  e.step_vfx(0.016, 0, 0, 0, -1, 118);
+  assert.ok(e.part_live_count() > 0 && e.part_live_count() <= 32, 'WASM VFX particle cap must hold');
+});
+
+console.log(`\nALL ${passed} HULK + IRON MAN + RUST WASM TESTS PASSED!`);

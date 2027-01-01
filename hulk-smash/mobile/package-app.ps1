@@ -8,9 +8,9 @@ $zipPath = Join-Path $distDir "hulk-smash-mobile-app.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 $required = @(
-  "index.html", "styles.css", "manifest.webmanifest", "sw.js",
+  "index.html", "styles.css", "manifest.webmanifest", "sw.js", "hulk_smash_wasm.wasm",
   "icons\icon-192.png", "icons\icon-512.png", "icons\apple-touch-icon.png",
-  "js\main.js", "js\hulk.js", "js\ironman.js", "js\physics.js", "js\city.js", "js\military.js", "js\audio.js", "js\hud.js", "js\input.js"
+  "js\main.js", "js\perf.js", "js\wasm-bridge.js", "js\hulk.js", "js\ironman.js", "js\physics.js", "js\city.js", "js\military.js", "js\audio.js", "js\hud.js", "js\input.js"
 )
 foreach ($rel in $required) {
   $p = Join-Path $siteDir $rel

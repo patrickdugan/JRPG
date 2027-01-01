@@ -23,9 +23,18 @@ Swap seamlessly between **THE HULK** and **IRON MAN** anytime (or launch straigh
 - **Iron Man vs. Savage Hulk Boss Showdown (`F4` in Iron Man Mode)** — face a leaping, boulder-hurling **3.6m Rampaging Savage Hulk** boss across two rage phases!
 - **3 Switchable Armors (`O`)**: MK-85 Crimson & Gold, War Machine Gunmetal, and Stealth Midnight Cobalt + full **J.A.R.V.I.S.** cyan/gold HUD theme.
 
+## Rust + WebAssembly Engine, Chromebook Mode & GitHub Pages
+- **Zero-GC Rust WASM Kernel (`src/lib.rs` -> `site/hulk_smash_wasm.wasm`)**: Compiled to `wasm32-unknown-unknown` with `opt-level = "z"` and LTO. Runs spatial AABB raycasting, rooftop queries, zero-GC particle/rubble simulation, camera frustum + LOD culling, and shared linear-memory 4×4 TRS matrices natively in WebAssembly.
+- **Chromebook Auto-Optimization (`⚡ Fast [F10]`)**: Auto-detects ChromeOS (`CrOS`), SwiftShader, low-power Intel UHD / ARM Mali GPUs, and `<=4` core devices to disable the heavy `2048px` shadow pass, enable Early-Z Sky Dome occlusion, cap DPR + enable Adaptive Dynamic Resolution Scaling, throttle 2D minimap uploads (`12 Hz`), and use 8-triangle spark geometry. Press **`F10`** anytime to cycle `Fast` / `Med` / `High`.
+- **GitHub Pages CI/CD**: `.github/workflows/hulk-smash-pages.yml` compiles Rust -> WASM, runs `cargo test --release` & `node hulk-smash/tests/sim.test.mjs`, and deploys `hulk-smash/site` directly to GitHub Pages.
+
 ## Run & Verify
 ```powershell
-# Run automated simulation tests (Node 22+)
+# Compile Rust WASM kernel & run native Rust tests
+cd hulk-smash && cargo test --release && cargo build --release --target wasm32-unknown-unknown
+copy target\wasm32-unknown-unknown\release\hulk_smash_wasm.wasm site\hulk_smash_wasm.wasm
+
+# Run automated JS + WASM simulation tests (Node 22+)
 node hulk-smash/tests/sim.test.mjs
 
 # Play locally (or double-click PLAY_HULK_SMASH.cmd at repo root)

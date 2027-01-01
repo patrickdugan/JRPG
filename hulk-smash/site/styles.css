@@ -71,6 +71,7 @@ html, body {
 .pill-gloves { background: rgba(250, 204, 21, 0.25); border: 1px solid #facc15; color: #fef08a; }
 .pill-skin { background: rgba(132, 204, 22, 0.2); border: 1px solid rgba(163, 230, 53, 0.55); color: #d9f99d; }
 .pill-time { background: rgba(56, 189, 248, 0.18); border: 1px solid rgba(56, 189, 248, 0.45); color: #bae6fd; }
+.pill-perf { background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.55); color: #a7f3d0; }
 
 #hud-top-center {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
@@ -92,6 +93,7 @@ html, body {
 .btn-boss { background: linear-gradient(180deg, #dc2626, #7f1d1d); border-color: #facc15; }
 .btn-purple { background: linear-gradient(180deg, #9333ea, #581c87); }
 .btn-gamma { background: linear-gradient(180deg, #4d7c0f, #14532d); border-color: #a3e635; color: #ecfccb; }
+.btn-perf { background: linear-gradient(180deg, #0f766e, #115e59); border-color: #5eead4; color: #ccfbf1; }
 .btn-dark { background: linear-gradient(180deg, #334155, #0f172a); }
 
 #mission-bar { padding: 6px 13px; min-width: 320px; max-width: 460px; text-align: center; }
@@ -164,9 +166,15 @@ html, body {
 /* Title Splash */
 #title-overlay {
   position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(circle at center, rgba(10, 28, 14, 0.45), rgba(4, 10, 6, 0.84));
-  backdrop-filter: blur(2px);
+  background: radial-gradient(circle at center, rgba(10, 28, 14, 0.58), rgba(4, 10, 6, 0.88));
 }
+
+/* Chromebook Fast Compositor Mode (zero expensive blur/drop-shadow GPU passes!) */
+body.perf-fast .ps2-panel,
+body.perf-fast .ps2-btn,
+body.perf-fast .radar-ring,
+body.perf-fast .portrait-frame { box-shadow: none !important; }
+body.perf-fast .speedo-wrap { filter: none !important; }
 .title-card {
   max-width: 600px; width: 92%; text-align: center; padding: 28px 30px; border-radius: 16px;
   background: linear-gradient(170deg, rgba(16, 44, 24, 0.95) 0%, rgba(8, 18, 12, 0.97) 100%);

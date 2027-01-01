@@ -13,6 +13,7 @@ import { createMilitaryManager, MISSION_TYPES, renderMilitaryUnit, startChalleng
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
 import { UnifiedInput } from './input.js';
+import { HulkWasmEngine } from './wasm-bridge.js';
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
@@ -22,6 +23,11 @@ const canvas = document.getElementById('gl-canvas');
 const renderer = new Renderer(canvas);
 const city = generateCity();
 renderer.setStaticBatches(buildCityBatches(renderer.gl, city, MeshBuilder));
+const wasm = new HulkWasmEngine();
+wasm.syncCity(city);
+wasm.init('./hulk_smash_wasm.wasm').then((ok) => {
+  if (ok) hud.setPerfStatus(renderer.getPerfPreset(), renderer.perf.fps, true);
+});
 
 const hulkRig = new HulkCharacter();
 const ironRig = new IronManCharacter();
@@ -45,7 +51,11 @@ const shockwaves = [];
 const craters = [];
 
 function spawnParticles(x, y, z, count, color, speed = 8, size = 0.25, life = 0.55) {
-  for (let i = 0; i < count; i++) {
+  const maxP = renderer.getPerfPreset().maxParticles;
+  const scaledCount = maxP < 70 ? Math.max(4, Math.round(count * 0.55)) : count;
+  if (wasm.spawnParticles(x, y, z, scaledCount, color, speed, size, life, maxP)) return;
+  for (let i = 0; i < scaledCount; i++) {
+    if (particles.length >= maxP) particles.shift();
     const a = Math.random() * Math.PI * 2;
     const e = (Math.random() - 0.15) * Math.PI;
     const sp = speed * (0.4 + Math.random() * 0.8);
@@ -60,7 +70,11 @@ function spawnParticles(x, y, z, count, color, speed = 8, size = 0.25, life = 0.
 }
 
 function spawnRubble(x, y, z, color, count = 18, spreadSpd = 12) {
-  for (let i = 0; i < count; i++) {
+  const maxD = renderer.getPerfPreset().maxDebris;
+  const scaledCount = maxD < 30 ? Math.max(6, Math.round(count * 0.55)) : count;
+  if (wasm.spawnRubble(x, y, z, color, scaledCount, spreadSpd, maxD)) return;
+  for (let i = 0; i < scaledCount; i++) {
+    if (debris.length >= maxD) debris.shift();
     const a = Math.random() * Math.PI * 2;
     const sp = (0.3 + Math.random() * 0.9) * spreadSpd;
     debris.push({
@@ -212,6 +226,12 @@ function handleHotkey(code) {
   else if (code === 'F4') { startChallenge(mil, MISSION_TYPES.HULKBUSTER, hulk); audio.playRoar(); }
   else if (code === 'F5') { triggerInstantGloves(); }
   else if (code === 'F6') { triggerMaxRage(); }
+  else if (code === 'F10') {
+    const p = renderer.cyclePerfTier();
+    hud.setPerfStatus(p, renderer.perf.fps, wasm.ready);
+    mil.chatter = `Performance Mode: ${p.title}`;
+    mil.chatterTimer = 3.2;
+  }
 }
 
 const hud = new HUD(city, {
@@ -221,6 +241,12 @@ const hud = new HUD(city, {
   onStartMission: (type) => { startGame(); startChallenge(mil, type, hulk); audio.playRoar(); },
   onInstantGloves: () => triggerInstantGloves(),
   onMaxRage: () => triggerMaxRage(),
+  onCyclePerf: () => {
+    const p = renderer.cyclePerfTier();
+    hud.setPerfStatus(p, renderer.perf.fps, wasm.ready);
+    mil.chatter = `Performance Mode: ${p.title}`;
+    mil.chatterTimer = 3.2;
+  },
   onToggleTouch: () => { startGame(); inputCtrl.setTouchOverlayVisible(!inputCtrl.touchOverlayVisible); },
   onToggleRetro: () => { renderer.setRetroMode(!renderer.retroMode); hud.setRetro(renderer.retroMode); },
   onToggleMute: () => { audio.unlock(); hud.setMuted(audio.toggleMute()); },
@@ -234,6 +260,7 @@ const inputCtrl = new UnifiedInput(canvas, {
 
 hud.setSkinLabel(hulkRig.getSkin().name);
 hud.setTimeLabel(renderer.getTimePreset().name);
+hud.setPerfStatus(renderer.getPerfPreset(), 60, wasm.ready);
 
 function processEvents() {
   const sk = hulkRig.getSkin();
@@ -291,6 +318,8 @@ function processEvents() {
       if (ev.gloves) hud.flashAction('🥊 STEEL GLOVE SMASH!!');
       else if (ev.comboStep === 3) hud.flashAction('💥 HULK SMASH FINISHER!');
     } else if (ev.type === 'building_collapse') {
+      const collapsed = city.destructibles.find((x) => x.id === ev.id);
+      if (collapsed) wasm.setDestructibleActive(collapsed, false);
       audio.playExplosion();
       camShake = 1.25;
       spawnShockwave(ev.x, 0.5, ev.z, 22, [1.0, 0.76, 0.28, 0.95], 0.65);
@@ -363,6 +392,10 @@ function processEvents() {
 
 function renderWorld(dt) {
   const prim = renderer.primitives;
+  const perfP = renderer.getPerfPreset();
+  const camFx = Math.sin(camYaw);
+  const camFz = Math.cos(camYaw);
+  const sparkMesh = perfP.lowPolyFx ? (prim.spark || prim.sphere) : prim.sphere;
 
   // Ground blob shadow under Hulk
   const hAbove = Math.max(0, hulk.pos.y - hulk.groundY);
@@ -426,10 +459,11 @@ function renderWorld(dt) {
     }
   }
 
-  // 24 Grabbable / Throwable Street Vehicles (Sedans, Taxis, City Buses!)
+  // 24 Grabbable / Throwable Street Vehicles (Frustum + Distance + LOD culled in Rust WASM!)
   for (const v of city.vehicles) {
     if (v.y < -5) continue;
-    if (Math.abs(v.x - hulk.pos.x) > 190 || Math.abs(v.z - hulk.pos.z) > 190) continue;
+    const lod = wasm.cullEntity(v.x, v.z, camPos.x, camPos.z, camFx, camFz, perfP.drawDist, perfP.detailDist);
+    if (lod === 0) continue;
     const base = m4Create();
     m4Translate(base, v.x, v.y, v.z);
     m4RotateY(base, v.yaw);
@@ -440,21 +474,23 @@ function renderWorld(dt) {
     const body = new Float32Array(base);
     m4Translate(body, 0, isBus ? 1.45 : 0.85, 0);
     m4Scale(body, v.halfW * 2, isBus ? 2.2 : 0.95, v.halfL * 2);
-    renderer.drawMesh(prim.box, body, { texId: TEX.WHITE, tint: v.color, rim: 0.5 });
+    renderer.drawMesh(prim.box, body, { texId: TEX.WHITE, tint: v.color, rim: 0.5, castShadow: lod === 2 });
 
     if (!isBus) {
       const cab = new Float32Array(base);
       m4Translate(cab, 0, 1.52, -0.2);
       m4Scale(cab, v.halfW * 1.65, 0.65, v.halfL * 1.05);
-      renderer.drawMesh(prim.box, cab, { texId: TEX.WHITE, tint: [0.18, 0.26, 0.34, 1], rim: 0.5 });
+      renderer.drawMesh(prim.box, cab, { texId: TEX.WHITE, tint: [0.18, 0.26, 0.34, 1], rim: 0.5, castShadow: false });
     }
-    for (const wx of [-v.halfW, v.halfW]) {
-      for (const wz of [-v.halfL * 0.62, v.halfL * 0.62]) {
-        const w = new Float32Array(base);
-        m4Translate(w, wx, 0.42, wz);
-        m4RotateZ(w, Math.PI * 0.5);
-        m4Scale(w, 0.78, 0.28, 0.78);
-        renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.15, 1], castShadow: false });
+    if (lod === 2) {
+      for (const wx of [-v.halfW, v.halfW]) {
+        for (const wz of [-v.halfL * 0.62, v.halfL * 0.62]) {
+          const w = new Float32Array(base);
+          m4Translate(w, wx, 0.42, wz);
+          m4RotateZ(w, Math.PI * 0.5);
+          m4Scale(w, 0.78, 0.28, 0.78);
+          renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.15, 1], castShadow: false });
+        }
       }
     }
   }
@@ -492,32 +528,34 @@ function renderWorld(dt) {
     }
   }
 
-  // Particles, Rubble & Expanding Shockwave Rings
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const pt = particles[i];
-    pt.life -= dt;
-    if (pt.life <= 0) { particles.splice(i, 1); continue; }
-    pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
-    const t = pt.life / pt.maxLife;
-    const m = m4Create();
-    m4Translate(m, pt.x, pt.y, pt.z);
-    const s = pt.size * (0.4 + t * 0.9);
-    m4Scale(m, s, s, s);
-    renderer.drawUnlit(prim.sphere, m, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
-  }
-  for (let i = debris.length - 1; i >= 0; i--) {
-    const d = debris[i];
-    d.life -= dt;
-    if (d.life <= 0) { debris.splice(i, 1); continue; }
-    d.vy -= 26 * dt;
-    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
-    if (d.y < 0.2) { d.y = 0.2; d.vy = Math.abs(d.vy) > 2 ? -d.vy * 0.35 : 0; d.vx *= 0.68; d.vz *= 0.68; }
-    d.rx += d.vrx * dt; d.ry += d.vry * dt;
-    const m = m4Create();
-    m4Translate(m, d.x, d.y, d.z);
-    m4RotateY(m, d.ry); m4RotateX(m, d.rx);
-    m4Scale(m, d.s, d.s * 0.7, d.s);
-    renderer.drawMesh(prim.box, m, { texId: TEX.WHITE, tint: d.color, rim: 0.3 });
+  // Particles & Rubble (Zero-GC Rust WASM linear memory kernel, with JS fallback)
+  if (!wasm.stepAndRenderVfx(dt, camPos.x, camPos.z, camFx, camFz, perfP.drawDist, renderer, prim)) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) { particles.splice(i, 1); continue; }
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
+      const t = pt.life / pt.maxLife;
+      const m = m4Create();
+      m4Translate(m, pt.x, pt.y, pt.z);
+      const s = pt.size * (0.4 + t * 0.9);
+      m4Scale(m, s, s, s);
+      renderer.drawUnlit(sparkMesh, m, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
+    }
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const d = debris[i];
+      d.life -= dt;
+      if (d.life <= 0) { debris.splice(i, 1); continue; }
+      d.vy -= 26 * dt;
+      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      if (d.y < 0.2) { d.y = 0.2; d.vy = Math.abs(d.vy) > 2 ? -d.vy * 0.35 : 0; d.vx *= 0.68; d.vz *= 0.68; }
+      d.rx += d.vrx * dt; d.ry += d.vry * dt;
+      const m = m4Create();
+      m4Translate(m, d.x, d.y, d.z);
+      m4RotateY(m, d.ry); m4RotateX(m, d.rx);
+      m4Scale(m, d.s, d.s * 0.7, d.s);
+      renderer.drawMesh(prim.box, m, { texId: TEX.WHITE, tint: d.color, rim: 0.3, castShadow: false });
+    }
   }
   for (let i = shockwaves.length - 1; i >= 0; i--) {
     const sw = shockwaves[i];
@@ -575,8 +613,13 @@ function updateCamera(dt, manuallyOrbiting) {
     z: -Math.cos(camYaw) * Math.cos(effPitch),
   };
   let finalDist = desiredDist;
-  const hit = raycastCity(city, lookTarget, dirBack, desiredDist + 0.8);
-  if (hit) finalDist = Math.max(2.4, hit.t - 0.65);
+  const wasmHitT = wasm.raycastCityDist(lookTarget.x, lookTarget.y, lookTarget.z, dirBack.x, dirBack.y, dirBack.z, desiredDist + 0.8);
+  if (wasmHitT >= 0) {
+    finalDist = Math.max(2.4, wasmHitT - 0.65);
+  } else if (!wasm.ready) {
+    const hit = raycastCity(city, lookTarget, dirBack, desiredDist + 0.8);
+    if (hit) finalDist = Math.max(2.4, hit.t - 0.65);
+  }
 
   if (camShake > 0) camShake = Math.max(0, camShake - dt * 2.1);
   const sx = camShake > 0 ? (Math.random() - 0.5) * camShake * 0.9 : 0;
@@ -609,9 +652,16 @@ window.__HULK_DEBUG__ = {
     threatLevel: mil.threatLevel,
     bossKind: mil.boss ? mil.boss.kind : null,
     bossHp: mil.boss ? mil.boss.hp : null,
+    perfTier: renderer.getPerfPreset().id,
+    fps: renderer.perf.fps,
+    resScale: renderer.perf.resScale,
+    drawCalls: renderer.lastDrawCalls,
+    wasmReady: wasm.ready,
+    wasmBytes: wasm.wasmBytes,
   }),
   startGame,
   toggleHeroMode,
+  setPerfTier: (t) => { const p = renderer.setPerfTier(t); hud.setPerfStatus(p, renderer.perf.fps, wasm.ready); return p.id; },
   startChallenge: (t) => { startGame(); startChallenge(mil, t, hulk); },
   instantGloves: () => triggerInstantGloves(),
   maxRage: () => triggerMaxRage(),
@@ -619,9 +669,11 @@ window.__HULK_DEBUG__ = {
 
 let lastTs = performance.now();
 function frame(ts) {
-  const dt = clamp((ts - lastTs) / 1000, 0.001, 0.05);
+  const rawDt = Math.max(0.001, (ts - lastTs) / 1000);
+  const dt = clamp(rawDt, 0.001, 0.05);
   lastTs = ts;
   timeSec += dt;
+  renderer.recordFrameTime(rawDt);
 
   let manuallyOrbiting = false;
   if (started) {
@@ -637,6 +689,8 @@ function frame(ts) {
   updateCityWorld(city, dt, (t, d) => {
     mil.events.push({ type: t, ...d });
     if (t === 'building_collapse') {
+      const collapsed = city.destructibles.find((x) => x.id === d.id);
+      if (collapsed) wasm.setDestructibleActive(collapsed, false);
       hulk.buildingsDemolished += 1;
       hulk.smashPoints += 450;
       hulk.rage = Math.min(hulk.maxRage, hulk.rage + 24);
@@ -645,6 +699,7 @@ function frame(ts) {
   audio.update(mil.threatLevel, !!(mil.boss && !mil.boss.defeated), dt, hulk.heroMode === 'ironman');
   updateCamera(dt, manuallyOrbiting);
 
+  wasm.beginFrame();
   renderer.beginFrame();
   if (hulk.heroMode === 'ironman') {
     ironRig.render(renderer, hulk, dt);
@@ -654,7 +709,11 @@ function frame(ts) {
   }
   renderWorld(dt);
   renderer.render(camPos, camTarget, camFov * DEG2RAD, hulk.pos, timeSec);
-  hud.update(hulk, mil, renderer.vp, camYaw, canvas.clientWidth, canvas.clientHeight, dt);
+  hud.update(hulk, mil, renderer.vp, camYaw, canvas.clientWidth, canvas.clientHeight, dt, {
+    preset: renderer.getPerfPreset(),
+    fps: renderer.perf.fps,
+    wasmReady: wasm.ready,
+  });
 
   requestAnimationFrame(frame);
 }
