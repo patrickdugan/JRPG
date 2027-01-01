@@ -1,0 +1,19 @@
+{
+  "appId": "com.kalye.gagambakid",
+  "appName": "Gagamba Kid: Kalye Skyline",
+  "webDir": "../site",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  },
+  "ios": {
+    "contentInset": "always",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#0b1020"
+  },
+  "android": {
+    "backgroundColor": "#0b1020",
+    "allowMixedContent": false
+  }
+}

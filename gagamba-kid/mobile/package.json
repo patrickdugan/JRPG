@@ -1,0 +1,22 @@
+{
+  "name": "gagamba-kid-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native iOS (iPhone/iPad) and Android Capacitor wrapper for Gagamba Kid: Kalye Skyline",
+  "scripts": {
+    "sync": "cap sync",
+    "add:ios": "cap add ios",
+    "add:android": "cap add android",
+    "open:ios": "cap open ios",
+    "open:android": "cap open android",
+    "package": "powershell -ExecutionPolicy Bypass -File ./package-app.ps1"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}
