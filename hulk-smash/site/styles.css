@@ -92,6 +92,7 @@ html, body {
 .btn-green { background: linear-gradient(180deg, #22c55e, #15803d); }
 .btn-boss { background: linear-gradient(180deg, #dc2626, #7f1d1d); border-color: #facc15; }
 .btn-purple { background: linear-gradient(180deg, #9333ea, #581c87); }
+.btn-hammer { background: linear-gradient(180deg, #65a30d 0%, #365314 60%, #a16207 100%); border-color: #fde047; color: #fef9c3; }
 .btn-gamma { background: linear-gradient(180deg, #4d7c0f, #14532d); border-color: #a3e635; color: #ecfccb; }
 .btn-perf { background: linear-gradient(180deg, #0f766e, #115e59); border-color: #5eead4; color: #ccfbf1; }
 .btn-dark { background: linear-gradient(180deg, #334155, #0f172a); }
@@ -278,6 +279,7 @@ body.ironman-mode #beacon-dist { background: rgba(6, 20, 38, 0.9); border-color:
 .tbtn-gloves { background: linear-gradient(180deg, #a855f7, #6b21a8); }
 .tbtn-run { background: linear-gradient(180deg, #334155, #0f172a); }
 .tbtn-drop { background: linear-gradient(180deg, #ef4444, #991b1b); }
+.tbtn-hammer { background: linear-gradient(180deg, #84cc16, #a16207); border-color: #fde047; }
 .tbtn-atom { background: linear-gradient(180deg, #65a30d, #14532d); border-color: #fde047; }
 
 body.touch-active #hud-bottom-left { display: none !important; }

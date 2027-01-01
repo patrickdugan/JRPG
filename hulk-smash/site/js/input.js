@@ -45,7 +45,7 @@ export class UnifiedInput {
   _bindKeyboardMouse() {
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F10'].includes(code)) {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F10'].includes(code)) {
         e.preventDefault();
       }
       this.callbacks.onAnyInteraction();
@@ -187,6 +187,7 @@ export class UnifiedInput {
     let clapPressed = this.justPressed.has('KeyK') || this.mouseRmbJust || this.touchJust.has('clap');
     let grabPressed = this.justPressed.has('KeyE') || this.justPressed.has('KeyF') || this.touchJust.has('grab');
     let weaponizePressed = this.justPressed.has('KeyX') || this.touchJust.has('gloves');
+    let hammerPressed = this.justPressed.has('KeyG') || this.touchJust.has('hammer');
     let airDropPressed = this.justPressed.has('KeyC') || this.justPressed.has('ControlLeft') || this.touchJust.has('drop');
     let descendHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.touchHeld.has('drop');
     let devastatorPressed = this.justPressed.has('KeyV') || this.justPressed.has('KeyR') || this.touchJust.has('atomic');
@@ -221,7 +222,7 @@ export class UnifiedInput {
     return {
       moveX, moveZ, camYawDelta, camPitchDelta, manuallyOrbiting,
       sprintHeld, jumpHeld, descendHeld, attackPressed, clapPressed,
-      grabPressed, weaponizePressed, airDropPressed, devastatorPressed,
+      grabPressed, weaponizePressed, hammerPressed, airDropPressed, devastatorPressed,
     };
   }
 }

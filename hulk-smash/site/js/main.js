@@ -8,7 +8,7 @@ import { TEX } from './textures.js';
 import { buildCityBatches, generateCity, raycastCity, updateCityWorld } from './city.js';
 import { HulkCharacter } from './hulk.js';
 import { IronManCharacter, renderIronManProjectiles } from './ironman.js';
-import { createHulkState, equipSteelBoxingGloves, setHeroMode, stepHulkPhysics } from './physics.js';
+import { createHulkState, equipSteelBoxingGloves, setHeroMode, stepHulkPhysics, triggerHulkHammer } from './physics.js';
 import { createMilitaryManager, MISSION_TYPES, renderMilitaryUnit, startChallenge, updateMilitary } from './military.js';
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
@@ -171,6 +171,19 @@ function triggerInstantGloves() {
   spawnRubble(hulk.pos.x, hulk.pos.y + 1.8, hulk.pos.z, [0.96, 0.78, 0.14, 1], 12, 9);
 }
 
+function triggerInstantHammer() {
+  startGame();
+  audio.unlock();
+  if (hulk.heroMode !== 'hulk') toggleHeroMode('hulk');
+  hulk.hammerCooldown = 0;
+  if (triggerHulkHammer(hulk, city, mil.enemies)) {
+    updateMilitary(mil, hulk, 0.016);
+    processEvents();
+    mil.chatter = 'HULK: "PUNY TANKS!! HULK HAMMER CRUSH EVERYTHING!!"';
+    mil.chatterTimer = 4.2;
+  }
+}
+
 function triggerMaxRage() {
   startGame();
   audio.unlock();
@@ -226,6 +239,7 @@ function handleHotkey(code) {
   else if (code === 'F4') { startChallenge(mil, MISSION_TYPES.HULKBUSTER, hulk); audio.playRoar(); }
   else if (code === 'F5') { triggerInstantGloves(); }
   else if (code === 'F6') { triggerMaxRage(); }
+  else if (code === 'F8') { triggerInstantHammer(); }
   else if (code === 'F10') {
     const p = renderer.cyclePerfTier();
     hud.setPerfStatus(p, renderer.perf.fps, wasm.ready);
@@ -240,6 +254,7 @@ const hud = new HUD(city, {
   onToggleIronMan: () => toggleHeroMode(),
   onStartMission: (type) => { startGame(); startChallenge(mil, type, hulk); audio.playRoar(); },
   onInstantGloves: () => triggerInstantGloves(),
+  onHulkHammer: () => triggerInstantHammer(),
   onMaxRage: () => triggerMaxRage(),
   onCyclePerf: () => {
     const p = renderer.cyclePerfTier();
@@ -274,13 +289,14 @@ function processEvents() {
         spawnParticles(ev.x, ev.y + 0.3, ev.z, 18, [0.85, 0.82, 0.72, 0.9], 9, 0.26, 0.55);
       }
     } else if (ev.type === 'ground_slam') {
-      audio.playSmash(true);
+      if (ev.hammer) audio.playHammerSmash();
+      else audio.playSmash(true);
       camShake = clamp(0.55 + (ev.power || 0.8) * 0.45, 0.55, 1.2);
       spawnCrater(ev.x, ev.y, ev.z, clamp(ev.radius * 0.45, 3.0, 7.5));
-      spawnShockwave(ev.x, ev.y + 0.25, ev.z, ev.radius, [sk.aura[0], sk.aura[1], sk.aura[2], 0.95], 0.46);
+      spawnShockwave(ev.x, ev.y + 0.25, ev.z, ev.radius, ev.hammer ? [0.45, 1.0, 0.30, 0.98] : [sk.aura[0], sk.aura[1], sk.aura[2], 0.95], 0.46);
       spawnRubble(ev.x, ev.y + 0.6, ev.z, [0.45, 0.46, 0.48, 1], 16, 13);
-      spawnParticles(ev.x, ev.y + 0.5, ev.z, 28, [0.95, 0.88, 0.72, 0.9], 12, 0.32, 0.65);
-      hud.flashAction(ev.power > 1.05 ? '☄️ ATOMIC AIR DROP!!' : '💥 SEISMIC HULK SLAM!!');
+      spawnParticles(ev.x, ev.y + 0.5, ev.z, 28, ev.hammer ? [0.68, 1.0, 0.42, 0.95] : [0.95, 0.88, 0.72, 0.9], 12, 0.32, 0.65);
+      hud.flashAction(ev.hammer ? '🔨 GAMMA HAMMER CRUSH!!' : (ev.power > 1.05 ? '☄️ ATOMIC AIR DROP!!' : '💥 SEISMIC HULK SLAM!!'));
     } else if (ev.type === 'thunderclap') {
       audio.playThunderclap();
       camShake = 0.88;
@@ -296,6 +312,15 @@ function processEvents() {
       spawnParticles(ev.x, ev.y + 1.0, ev.z, 55, [0.36, 1.0, 0.24, 1], 22, 0.45, 0.9);
       spawnRubble(ev.x, ev.y + 1.0, ev.z, [0.35, 0.38, 0.36, 1], 24, 18);
       hud.flashAction('☢️ CRITICAL MASS ATOMIC DEVASTATOR!!');
+    } else if (ev.type === 'hulk_hammer') {
+      audio.playHammerSmash();
+      camShake = 1.35;
+      spawnCrater(ev.x, ev.y, ev.z, 6.8);
+      spawnShockwave(ev.x, ev.y + 0.25, ev.z, ev.radius, [0.42, 1.0, 0.26, 1.0], 0.62);
+      spawnShockwave(ev.x, ev.y + 0.55, ev.z, ev.radius * 0.68, [1.0, 0.84, 0.22, 0.95], 0.50);
+      spawnRubble(ev.x, ev.y + 0.8, ev.z, [0.46, 0.48, 0.50, 1], 22, 16);
+      spawnParticles(ev.x, ev.y + 0.8, ev.z, 40, [0.44, 1.0, 0.24, 1], 18, 0.38, 0.78);
+      hud.flashAction('🔨 HULK HAMMER SPIN-SLAM!!');
     } else if (ev.type === 'weaponize_gloves') {
       audio.playMetalRip();
       camShake = 0.52;
@@ -312,10 +337,12 @@ function processEvents() {
       camShake = Math.max(camShake, 0.35);
       spawnParticles(ev.x, ev.y, ev.z, 14, [1.0, 0.72, 0.18, 1], 10, 0.24, 0.45);
     } else if (ev.type === 'melee_hit') {
-      audio.playSmash(!!ev.heavy);
-      camShake = Math.max(camShake, ev.heavy ? 0.5 : 0.25);
-      spawnParticles(ev.x, ev.y, ev.z, 16, ev.gloves ? [1.0, 0.84, 0.2, 1] : [0.46, 1.0, 0.34, 1], 10, 0.24, 0.42);
-      if (ev.gloves) hud.flashAction('🥊 STEEL GLOVE SMASH!!');
+      if (ev.hammer) audio.playHammerSmash();
+      else audio.playSmash(!!ev.heavy);
+      camShake = Math.max(camShake, ev.hammer ? 0.85 : (ev.heavy ? 0.5 : 0.25));
+      spawnParticles(ev.x, ev.y, ev.z, 16, ev.hammer ? [0.52, 1.0, 0.28, 1] : (ev.gloves ? [1.0, 0.84, 0.2, 1] : [0.46, 1.0, 0.34, 1]), 11, 0.26, 0.44);
+      if (ev.hammer) hud.flashAction('🔨 HULK HAMMER CRUSH!!');
+      else if (ev.gloves) hud.flashAction('🥊 STEEL GLOVE SMASH!!');
       else if (ev.comboStep === 3) hud.flashAction('💥 HULK SMASH FINISHER!');
     } else if (ev.type === 'building_collapse') {
       const collapsed = city.destructibles.find((x) => x.id === ev.id);
@@ -648,6 +675,7 @@ window.__HULK_DEBUG__ = {
     carsSmashed: hulk.carsSmashed,
     buildingsDemolished: hulk.buildingsDemolished,
     steelFistsHits: hulk.steelFistsHits,
+    hammerHits: hulk.hammerHits,
     holdingCar: !!hulk.heldVehicle,
     threatLevel: mil.threatLevel,
     bossKind: mil.boss ? mil.boss.kind : null,
@@ -664,6 +692,7 @@ window.__HULK_DEBUG__ = {
   setPerfTier: (t) => { const p = renderer.setPerfTier(t); hud.setPerfStatus(p, renderer.perf.fps, wasm.ready); return p.id; },
   startChallenge: (t) => { startGame(); startChallenge(mil, t, hulk); },
   instantGloves: () => triggerInstantGloves(),
+  hulkHammer: () => triggerInstantHammer(),
   maxRage: () => triggerMaxRage(),
 };
 

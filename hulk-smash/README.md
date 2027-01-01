@@ -7,6 +7,7 @@ A standalone **WebGL2** 3D open-world destruction sandbox imitating **Radical En
 - **Skyscraper Wall-Running & Wall-Kicks (`Hold SHIFT` into any building)** — scale towering steel skyscrapers and launch between rooftops.
 - **Grab & Hurl Vehicles (`E` -> `J`/`LMB`)** — hoist sedans, taxis, and city buses overhead and hurl them with auto-target ballistic arcs to **swat Army Apache Gunships out of the sky**.
 - **Iconic *Ultimate Destruction* Steel Boxing Gloves (`E` -> `X` or `F5`)** — rip a car in half and wear crumpled car halves on Hulk's fists for `2x` mega-smash combos!
+- **Giant Gamma Hulk Hammer Special (`G` or `F8`)** — summon Hulk's colossal 3.6m titanium-concrete **Gamma War-Hammer**, unleash a **360° Whirlwind Spin-Slam** (`26m` shockwave shattering tanks, cars & towers), and wield 5 extended-reach Hammer swings!
 - **Gamma Thunderclap (`K` / `RMB`)** — directional sonic blast that flips traffic, vaporizes incoming rockets, and damages towers.
 - **Critical Mass Atomic Devastator (`V` / `R` at 100% Rage or `F6`)** — `40m` radioactive gamma blast obliterating entire Army squads.
 - **12 Live Destructible Military Relay Towers & Gamma Fuel Silos** that crack and collapse into flying rubble.

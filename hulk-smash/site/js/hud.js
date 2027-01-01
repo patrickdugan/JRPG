@@ -52,6 +52,7 @@ export class HUD {
       btnIronMan: document.getElementById('btn-ironman'),
       btnBoss: document.getElementById('btn-boss'),
       btnGloves: document.getElementById('btn-gloves'),
+      btnHammer: document.getElementById('btn-hammer'),
       btnRage: document.getElementById('btn-rage'),
       btnPerf: document.getElementById('btn-perf'),
       btnTouch: document.getElementById('btn-touch'),
@@ -79,6 +80,9 @@ export class HUD {
       this.el.btnIronMan.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onToggleIronMan(); });
     }
     this.el.btnGloves.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onInstantGloves(); });
+    if (this.el.btnHammer && callbacks.onHulkHammer) {
+      this.el.btnHammer.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onHulkHammer(); });
+    }
     this.el.btnRage.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onMaxRage(); });
     if (this.el.btnPerf && callbacks.onCyclePerf) {
       this.el.btnPerf.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onCyclePerf(); });
@@ -123,11 +127,11 @@ export class HUD {
            <span><b>LMB / J</b> 3-Hit Hulk Smash</span>
            <span><b>RMB / K</b> Gamma Thunderclap!</span>
            <span><b>E / F</b> Grab &amp; Hurl Cars!</span>
+           <span><b>G / F8</b> 🔨 Hulk Hammer Special!</span>
            <span><b>X (Hold Car)</b> Boxing Gloves!</span>
            <span><b>V / R (100%)</b> Atomic Devastator</span>
            <span><b>I / F7</b> Toggle Iron Man Mode!</span>
-           <span><b>O / T / P</b> Skin / Sky / PS2 CRT</span>
-           <span><b>Mouse / Q Z</b> Orbit Camera</span>`;
+           <span><b>O / T / P</b> Skin / Sky / PS2 CRT</span>`;
     }
     const setHtml = (id, html) => { const n = document.getElementById(id); if (n) n.innerHTML = html; };
     setHtml('tbtn-run', isIron ? 'MACH' : 'RUN');
@@ -199,6 +203,9 @@ export class HUD {
       const mReady = (hulk.missileCooldown || 0) <= 0.05;
       this.el.glovesChip.classList.remove('hidden');
       this.el.glovesChip.textContent = mReady ? '🚀 MISSILES [K]' : `🚀 RELOAD ${(hulk.missileCooldown || 0).toFixed(1)}s`;
+    } else if ((hulk.hammerHits || 0) > 0) {
+      this.el.glovesChip.classList.remove('hidden');
+      this.el.glovesChip.textContent = `🔨 HAMMER x${hulk.hammerHits}`;
     } else {
       this.el.glovesChip.classList.toggle('hidden', hulk.steelFistsHits <= 0);
       if (hulk.steelFistsHits > 0) this.el.glovesChip.textContent = `🥊 GLOVES x${hulk.steelFistsHits}`;
@@ -220,10 +227,12 @@ export class HUD {
       else if (hulk.mode === 'fly') { badge = '🚀 REPULSOR FLIGHT'; cls = 'state-badge wall'; }
     } else {
       if (hulk.devastatorTimer > 0) { badge = '☢️ ATOMIC SLAM!'; cls = 'state-badge gamma'; }
+      else if (hulk.hammerTimer > 0) { badge = '🔨 HULK HAMMER!!'; cls = 'state-badge gamma'; }
       else if (hulk.heldVehicle) { badge = 'CAR HELD • [J] THROW / [X] GLOVES'; cls = 'state-badge gamma'; }
       else if (hulk.airDropActive) { badge = '☄️ ATOMIC AIR DROP!'; cls = 'state-badge gamma'; }
       else if (hulk.chargeLeap > 0.04) { badge = `LEAP CHARGE ${Math.round(hulk.chargeLeap * 100)}%`; cls = 'state-badge gamma'; }
       else if (hulk.mode === 'wall') { badge = 'SKYSCRAPER WALL-RUN!'; cls = 'state-badge wall'; }
+      else if ((hulk.hammerHits || 0) > 0) { badge = `🔨 HULK HAMMER x${hulk.hammerHits}`; cls = 'state-badge gamma'; }
       else if (hulk.steelFistsHits > 0) { badge = `🥊 STEEL GLOVES x${hulk.steelFistsHits}`; cls = 'state-badge gamma'; }
       else if (hulk.mode === 'air') { badge = 'SUPER-LEAP • [C] AIR DROP!'; cls = 'state-badge wall'; }
     }

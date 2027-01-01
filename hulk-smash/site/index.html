@@ -96,6 +96,7 @@
           <button class="ps2-btn btn-green" data-mission="demolition" title="Demolition Blitz (F3)">🏢 Demolish [F3]</button>
           <button class="ps2-btn btn-boss" id="btn-boss" data-mission="hulkbuster" title="Fight Boss (F4)">🤖 Hulkbuster [F4]</button>
           <button class="ps2-btn btn-purple" id="btn-gloves" title="Equip Car Boxing Gloves / Reload Missiles (F5)">🥊 Gloves [F5]</button>
+          <button class="ps2-btn btn-hammer" id="btn-hammer" title="Unleash Giant Gamma Hulk Hammer Special (G / F8)">🔨 Hammer [F8]</button>
           <button class="ps2-btn btn-gamma" id="btn-rage" title="Fill Critical Mass / Arc Reactor (F6)">☢️ Max Rage [F6]</button>
           <button class="ps2-btn btn-perf" id="btn-perf" title="Cycle Chromebook Performance Tier (F10)">⚡ Fast [F10]</button>
           <button class="ps2-btn btn-dark" id="btn-touch" title="Toggle Touch Controls">📱 Touch</button>
@@ -151,18 +152,18 @@
           <span><b>LMB / J</b> 3-Hit Hulk Smash</span>
           <span><b>RMB / K</b> Gamma Thunderclap!</span>
           <span><b>E / F</b> Grab &amp; Hurl Cars!</span>
+          <span><b>G / F8</b> 🔨 Hulk Hammer Special!</span>
           <span><b>X (Hold Car)</b> Boxing Gloves!</span>
           <span><b>V / R (100%)</b> Atomic Devastator</span>
           <span><b>I / F7</b> Toggle Iron Man Mode!</span>
           <span><b>O / T / P</b> Skin / Sky / PS2 CRT</span>
-          <span><b>Mouse / Q Z</b> Orbit Camera</span>
         </div>
       </div>
 
       <!-- Bottom-Center: Radio / Hulk Roar / J.A.R.V.I.S. Chatter -->
       <div id="chatter-box" class="ps2-panel">
         <span id="chatter-badge" class="chatter-badge">GAMMA</span>
-        <span id="chatter-text">HOLD SPACE for 65m Super-Leap • [E] Grab Cars • [X] STEEL BOXING GLOVES • [I / F7] IRON MAN MODE!</span>
+        <span id="chatter-text">HOLD SPACE Super-Leap • [G / F8] 🔨 HULK HAMMER • [E/X] Car Gloves • [I / F7] IRON MAN MODE!</span>
       </div>
 
       <!-- Bottom-Right: Gamma Speed & Super-Leap Charge Gauge -->
@@ -203,6 +204,7 @@
         <div class="touch-row-top">
           <button id="tbtn-run" class="tbtn tbtn-sm tbtn-run" data-touch-action="sprint">RUN</button>
           <button id="tbtn-drop" class="tbtn tbtn-sm tbtn-drop" data-touch-action="drop">DROP</button>
+          <button id="tbtn-hammer" class="tbtn tbtn-sm tbtn-hammer" data-touch-action="hammer">🔨 HAM</button>
           <button id="tbtn-atom" class="tbtn tbtn-sm tbtn-atom" data-touch-action="atomic">☢️ ATOM</button>
         </div>
         <div class="touch-cluster">

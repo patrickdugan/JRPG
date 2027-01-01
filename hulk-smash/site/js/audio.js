@@ -101,6 +101,14 @@ export class AudioEngine {
     setTimeout(() => this._tone(440, 660, 0.18, 'triangle', 0.22), 140);
   }
 
+  playHammerSmash() {
+    // Colossal Gamma War-Hammer metallic anvil clang + earth-shattering sub boom!
+    this._noise(260, 0.52, 0.58, 0.62);
+    this._tone(135, 24, 0.55, 'sawtooth', 0.48);
+    this._tone(780, 320, 0.28, 'triangle', 0.32);
+    setTimeout(() => this._tone(520, 180, 0.30, 'square', 0.18), 65);
+  }
+
   playExplosion() {
     this._noise(260, 0.6, 0.52, 0.58);
     this._tone(130, 24, 0.5, 'sawtooth', 0.42);

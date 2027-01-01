@@ -91,7 +91,20 @@ export class HulkCharacter {
     }
 
     if (state.mode === 'ground') {
-      if (state.devastatorTimer > 0) {
+      if (state.hammerTimer > 0) {
+        const p = 1 - state.hammerTimer / 0.62;
+        if (p < 0.52) {
+          // 360-degree Gamma Hammer whirlwind spin-up!
+          twistYaw = (p / 0.52) * Math.PI * 2;
+          crouchY = 0.16 * Math.sin((p / 0.52) * Math.PI);
+          bodyPitch = -0.18;
+        } else {
+          // Colossal overhead Hammer Smash into the street!
+          const slamT = (p - 0.52) / 0.48;
+          crouchY = -0.36 * Math.sin(slamT * Math.PI);
+          bodyPitch = 0.62 * Math.sin(slamT * Math.PI);
+        }
+      } else if (state.devastatorTimer > 0) {
         crouchY = -0.35;
         bodyPitch = 0.55;
       } else if (state.clapTimer > 0) {
@@ -216,8 +229,9 @@ export class HulkCharacter {
     part(head, prim.box, 0, 0.32, -0.03, -0.1, 0, 0, 0.50, 0.18, 0.50, sk.hair, 0, 0.2);
     part(head, prim.box, 0, 0.24, 0.22, 0.2, 0, 0, 0.46, 0.12, 0.12, sk.hair, 0, 0.2);
 
-    // === MONSTROUS ARMS + OPTIONAL STEEL CAR BOXING GLOVES!! ===
-    const hasGloves = (state.steelFistsHits || 0) > 0;
+    // === MONSTROUS ARMS + OPTIONAL STEEL CAR BOXING GLOVES OR GIANT GAMMA HULK HAMMER!! ===
+    const hasHammer = (state.hammerHits || 0) > 0 || (state.hammerTimer || 0) > 0;
+    const hasGloves = !hasHammer && (state.steelFistsHits || 0) > 0;
     const gloveCol = state.steelFistsColor || [0.96, 0.76, 0.14, 1];
     for (const s of [-1, 1]) {
       const sh = m4Create();
@@ -228,6 +242,18 @@ export class HulkCharacter {
       if (state.heldVehicle) {
         // Hoisting a whole car or tank high overhead!!
         rx = -2.95; rz = s * 0.14; ex = -0.25;
+      } else if (state.hammerTimer > 0) {
+        const p = 1 - state.hammerTimer / 0.62;
+        if (p < 0.52) {
+          // Sweeping horizontal 360 whirlwind hammer swing!
+          rx = -1.65; rz = s * 0.75; ex = -0.18;
+        } else {
+          // Overhead two-handed thunderous hammer slam!
+          const slamT = Math.min(1, (p - 0.52) / 0.32);
+          rx = -2.95 + slamT * 2.15;
+          rz = -s * 0.24;
+          ex = -0.12;
+        }
       } else if (state.clapTimer > 0) {
         // GAMMA THUNDERCLAP: wind wide -> SLAP palms together in front!
         const p = 1 - state.clapTimer / 0.45;
@@ -246,9 +272,13 @@ export class HulkCharacter {
       } else if (state.attackTimer > 0) {
         const p = 1 - state.attackTimer / 0.32;
         const swing = Math.sin(p * Math.PI);
-        if (state.comboStep === 1 && s === 1) { rx = -1.55 * swing; rz = -0.35 * swing; ex = -0.15; }
+        if (hasHammer && s === 1) { rx = -2.85 + swing * 2.35; rz = -0.25; ex = -0.12; }
+        else if (state.comboStep === 1 && s === 1) { rx = -1.55 * swing; rz = -0.35 * swing; ex = -0.15; }
         else if (state.comboStep === 2 && s === -1) { rx = -1.65 * swing; rz = 0.38 * swing; ex = -0.15; }
         else if (state.comboStep === 3) { rx = -2.8 + swing * 2.1; rz = s * 0.18; ex = -0.15; }
+      } else if (hasHammer && s === 1 && state.mode === 'ground') {
+        // Resting giant Gamma Hammer menacingly across shoulder / ready stance!
+        rx = -1.35; rz = 0.22; ex = -0.55;
       } else if (state.chargeLeap > 0.03) {
         rx = 0.35 * state.chargeLeap; rz = s * 0.48; ex = -0.85;
       } else if (state.mode === 'ground' && speedH > 1.0) {
@@ -275,6 +305,27 @@ export class HulkCharacter {
         part(elb, prim.box, s * 0.36, -0.62, -0.1, 0, 0, 0, 0.24, 0.46, 0.46, [0.14, 0.15, 0.18, 1], 0, 0.4);
       } else {
         part(elb, prim.box, 0, -0.72, 0.04, 0, 0, 0, 0.52, 0.48, 0.54, sk.skin, critEmiss);
+      }
+
+      // === COLOSSAL 3.6m GAMMA HULK HAMMER IN HULK'S RIGHT FIST! ===
+      if (hasHammer && s === 1) {
+        const ham = m4Create();
+        m4Copy(ham, elb);
+        m4Translate(ham, 0, -0.74, 0.22);
+        m4RotateX(ham, Math.PI * 0.46);
+        const hGlow = (state.hammerTimer > 0 ? 1.0 : 0.78) + pulse * 0.18;
+        // Heavy reinforced titanium-steel haft + pommel cap
+        part(ham, prim.cyl, 0, 0.65, 0, 0, 0, 0, 0.22, 2.95, 0.22, [0.22, 0.25, 0.29, 1], 0.05, 0.75);
+        part(ham, prim.cyl, 0, -0.82, 0, 0, 0, 0, 0.34, 0.26, 0.34, [0.85, 0.70, 0.20, 1], 0.15, 0.8);
+        // Massive concrete-and-steel wrecking head + golden iron strapping bands
+        part(ham, prim.box, 0, 2.15, 0, 0, 0, 0, 1.38, 1.08, 2.05, [0.30, 0.34, 0.36, 1], 0.08, 0.75);
+        part(ham, prim.box, 0, 2.15, 0, 0, 0, 0, 1.44, 1.14, 0.32, [0.94, 0.76, 0.20, 1], 0.22, 0.85);
+        part(ham, prim.box, 0, 2.15, -0.96, 0, 0, 0, 1.24, 0.94, 0.24, [0.58, 0.62, 0.66, 1], 0.15, 0.8);
+        part(ham, prim.box, 0, 2.15,  0.96, 0, 0, 0, 1.24, 0.94, 0.24, [0.58, 0.62, 0.66, 1], 0.15, 0.8);
+        // Blazing radioactive Gamma energy core veins running across both hammer faces!
+        part(ham, prim.box, 0, 2.15, 0, 0, 0, 0, 1.48, 0.22, 1.78, sk.aura, hGlow, 0.95);
+        part(ham, prim.sphere, 0, 2.15,  1.06, 0, 0, 0, 0.56, 0.56, 0.22, sk.aura, hGlow, 0.95);
+        part(ham, prim.sphere, 0, 2.15, -1.06, 0, 0, 0, 0.56, 0.56, 0.22, sk.aura, hGlow, 0.95);
       }
     }
 

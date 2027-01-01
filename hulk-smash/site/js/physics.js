@@ -45,10 +45,13 @@ export function createHulkState() {
     wallBox: null,
     wallCooldown: 0,
 
-    // Grabbed Vehicle & Iconic Steel Boxing Gloves!
+    // Grabbed Vehicle, Steel Boxing Gloves & Giant Gamma Hulk Hammer!
     heldVehicle: null,
     steelFistsHits: 0,
     steelFistsColor: [0.96, 0.78, 0.14, 1],
+    hammerHits: 0,
+    hammerTimer: 0,
+    hammerCooldown: 0,
 
     // Combat, Thunderclap & Critical Mass Gamma Rage!
     hp: 200,
@@ -96,6 +99,7 @@ export function setHeroMode(p, mode) {
   p.unibeamTimer = 0;
   p.unibeamEnd = null;
   p.landingSlamTimer = 0;
+  p.hammerTimer = 0;
   if (next === 'ironman' && p.pos.y > 0.5) p.mode = 'fly';
   else if (next === 'hulk' && p.mode === 'fly') p.mode = 'air';
   else if (p.mode === 'wall') p.mode = 'air';
@@ -104,10 +108,86 @@ export function setHeroMode(p, mode) {
 
 export function equipSteelBoxingGloves(p, color = [0.96, 0.78, 0.14, 1]) {
   p.steelFistsHits = 6;
+  p.hammerHits = 0;
   p.steelFistsColor = [...color];
   p.rage = Math.min(p.maxRage, p.rage + 18);
   p.smashPoints += 200;
   pushEvent(p, 'weaponize_gloves', { x: p.pos.x, y: p.pos.y + 1.8, z: p.pos.z, color: p.steelFistsColor });
+}
+
+export function triggerHulkHammer(p, city, enemies = []) {
+  if (p.heroMode !== 'hulk' || p.mode === 'wall' || p.hammerCooldown > 0) return false;
+  if (p.heldVehicle) {
+    p.heldVehicle.state = 'wrecked';
+    p.heldVehicle.wreckTimer = 8.0;
+    p.heldVehicle.vy = 12;
+    p.heldVehicle = null;
+  }
+  p.steelFistsHits = 0;
+  p.hammerHits = Math.max(p.hammerHits, 5);
+  p.hammerTimer = 0.62;
+  p.hammerCooldown = 1.65;
+  p.hitstopTimer = 0.055;
+  p.vel.y = Math.max(p.vel.y, 6.2);
+  p.rage = Math.min(p.maxRage, p.rage + 22);
+  p.smashPoints += 180;
+
+  const fx = Math.sin(p.yaw);
+  const fz = Math.cos(p.yaw);
+  const cx = p.pos.x + fx * 3.0;
+  const cz = p.pos.z + fz * 3.0;
+  const impactY = Math.max(0.25, p.pos.y + 0.35);
+  pushEvent(p, 'hulk_hammer', { x: cx, y: impactY, z: cz, radius: 26, hits: p.hammerHits });
+
+  // 360° whirlwind shockwave sends street vehicles spinning sky-high!
+  for (const v of city.vehicles) {
+    if (v.state === 'held') continue;
+    const dx = v.x - cx;
+    const dz = v.z - cz;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d < 24) {
+      const f = 1 - d / 24;
+      v.state = 'wrecked';
+      v.wreckTimer = 10.0;
+      v.vx = (dx / d) * (20 + f * 24);
+      v.vz = (dz / d) * (20 + f * 24);
+      v.vy = 14 + f * 16;
+      v.spinX = (v.id % 2 ? 1 : -1) * 8.5;
+      v.spinZ = 6.2;
+      p.carsSmashed += 1;
+      p.smashPoints += 140;
+      if (p.devastatorTimer <= 0) p.rage = Math.min(p.maxRage, p.rage + 10);
+      pushEvent(p, 'vehicle_smash', { x: v.x, y: v.y + 1.0, z: v.z, vehicleId: v.id });
+    }
+  }
+
+  // Shatter nearby destructible towers!
+  for (const b of city.destructibles) {
+    if (b.destroyed) continue;
+    const nx = clamp(cx, b.minX, b.maxX);
+    const nz = clamp(cz, b.minZ, b.maxZ);
+    if (Math.hypot(cx - nx, cz - nz) < 22) {
+      const killed = damageDestructible(b, 155, (t, data) => pushEvent(p, t, data));
+      if (killed) {
+        p.buildingsDemolished += 1;
+        p.smashPoints += 450;
+        p.rage = Math.min(p.maxRage, p.rage + 24);
+      }
+    }
+  }
+
+  // Crush tanks, Humvees, choppers, and bosses in a massive 26m Gamma Hammer blast!
+  for (const e of enemies) {
+    if (e.defeated) continue;
+    const d = Math.hypot(e.pos.x - cx, e.pos.y - p.pos.y, e.pos.z - cz);
+    if (d < 26) {
+      pushEvent(p, 'melee_hit', {
+        enemyId: e.id, dmg: 135, heavy: true, hammer: true,
+        x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z,
+      });
+    }
+  }
+  return true;
 }
 
 function triggerSeismicImpact(p, city, enemies, power, radius, emitHit) {
@@ -531,6 +611,8 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
   if (p.attackCooldown > 0) p.attackCooldown = Math.max(0, p.attackCooldown - dt);
   if (p.clapTimer > 0) p.clapTimer = Math.max(0, p.clapTimer - dt);
   if (p.clapCooldown > 0) p.clapCooldown = Math.max(0, p.clapCooldown - dt);
+  if (p.hammerTimer > 0) p.hammerTimer = Math.max(0, p.hammerTimer - dt);
+  if (p.hammerCooldown > 0) p.hammerCooldown = Math.max(0, p.hammerCooldown - dt);
   if (p.devastatorTimer > 0) p.devastatorTimer = Math.max(0, p.devastatorTimer - dt);
   if (p.hurtCooldown > 0) p.hurtCooldown = Math.max(0, p.hurtCooldown - dt);
   if (p.comboResetTimer > 0) {
@@ -630,6 +712,11 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
     }
   }
 
+  // === GIANT GAMMA HULK HAMMER SPECIAL ([G] / [F8]) ===
+  if (input.hammerPressed && p.hammerCooldown <= 0 && p.mode !== 'wall') {
+    triggerHulkHammer(p, city, enemies);
+  }
+
   // === CRITICAL MASS GAMMA ATOMIC DEVASTATOR ([V] / [R] when Rage == 100%) ===
   if (input.devastatorPressed && p.rage >= p.maxRage && p.mode !== 'wall') {
     p.rage = 0;
@@ -696,13 +783,15 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
       p.attackTimer = 0.32;
       p.attackCooldown = 0.30;
 
-      const usingGloves = p.steelFistsHits > 0;
-      const baseDmg = (p.comboStep === 3 ? 58 : (p.comboStep === 2 ? 38 : 30)) * (usingGloves ? 1.85 : 1.0);
-      if (usingGloves) p.steelFistsHits = Math.max(0, p.steelFistsHits - 1);
+      const usingHammer = p.hammerHits > 0;
+      const usingGloves = !usingHammer && p.steelFistsHits > 0;
+      const baseDmg = (p.comboStep === 3 ? 58 : (p.comboStep === 2 ? 38 : 30)) * (usingHammer ? 2.15 : (usingGloves ? 1.85 : 1.0));
+      if (usingHammer) p.hammerHits = Math.max(0, p.hammerHits - 1);
+      else if (usingGloves) p.steelFistsHits = Math.max(0, p.steelFistsHits - 1);
 
       let hitAny = false;
       // Lunge slightly toward nearest enemy within 11m
-      let lock = null, bestD = 11.5;
+      let lock = null, bestD = usingHammer ? 13.5 : 11.5;
       for (const e of enemies) {
         if (e.defeated) continue;
         const d = v3Dist(p.pos, e.pos);
@@ -716,19 +805,19 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
       }
 
       const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-      const hitCenterX = p.pos.x + fx * 2.6;
-      const hitCenterZ = p.pos.z + fz * 2.6;
-      const smashRadius = (p.comboStep === 3 || usingGloves) ? 7.8 : 5.4;
+      const hitCenterX = p.pos.x + fx * (usingHammer ? 3.4 : 2.6);
+      const hitCenterZ = p.pos.z + fz * (usingHammer ? 3.4 : 2.6);
+      const smashRadius = usingHammer ? 9.6 : ((p.comboStep === 3 || usingGloves) ? 7.8 : 5.4);
 
       for (const e of enemies) {
         if (e.defeated) continue;
         const d = Math.hypot(e.pos.x - hitCenterX, e.pos.y - (p.pos.y + 1.2), e.pos.z - hitCenterZ);
         if (d < smashRadius) {
           hitAny = true;
-          p.rage = Math.min(p.maxRage, p.rage + (usingGloves ? 14 : 9));
+          p.rage = Math.min(p.maxRage, p.rage + (usingHammer ? 16 : (usingGloves ? 14 : 9)));
           pushEvent(p, 'melee_hit', {
-            enemyId: e.id, dmg: Math.round(baseDmg), heavy: p.comboStep === 3 || usingGloves,
-            gloves: usingGloves, comboStep: p.comboStep,
+            enemyId: e.id, dmg: Math.round(baseDmg), heavy: p.comboStep === 3 || usingGloves || usingHammer,
+            gloves: usingGloves, hammer: usingHammer, comboStep: p.comboStep,
             x: e.pos.x, y: e.pos.y + 1.5, z: e.pos.z,
           });
         }
@@ -742,9 +831,9 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
           hitAny = true;
           v.state = 'wrecked';
           v.wreckTimer = 10.0;
-          v.vx = fx * (usingGloves ? 34 : 24);
-          v.vz = fz * (usingGloves ? 34 : 24);
-          v.vy = usingGloves ? 15 : 10;
+          v.vx = fx * (usingHammer ? 40 : (usingGloves ? 34 : 24));
+          v.vz = fz * (usingHammer ? 40 : (usingGloves ? 34 : 24));
+          v.vy = usingHammer ? 18 : (usingGloves ? 15 : 10);
           v.spinX = 6.5; v.spinZ = 4.2;
           p.carsSmashed += 1;
           p.smashPoints += 120;
@@ -758,21 +847,21 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
         if (b.destroyed) continue;
         const nx = clamp(hitCenterX, b.minX, b.maxX);
         const nz = clamp(hitCenterZ, b.minZ, b.maxZ);
-        if (Math.hypot(hitCenterX - nx, hitCenterZ - nz) < smashRadius * 0.72) {
+        if (Math.hypot(hitCenterX - nx, hitCenterZ - nz) < smashRadius * 0.75) {
           hitAny = true;
           p.rage = Math.min(p.maxRage, p.rage + 10);
-          const killed = damageDestructible(b, Math.round(baseDmg * 1.15), (t, data) => pushEvent(p, t, data));
+          const killed = damageDestructible(b, Math.round(baseDmg * (usingHammer ? 1.45 : 1.15)), (t, data) => pushEvent(p, t, data));
           if (killed) { p.buildingsDemolished += 1; p.smashPoints += 450; p.rage = Math.min(p.maxRage, p.rage + 24); }
         }
       }
 
-      if (hitAny && (p.comboStep === 3 || usingGloves)) {
+      if (hitAny && (p.comboStep === 3 || usingGloves || usingHammer)) {
         p.hitstopTimer = 0.045;
       }
-      if (p.comboStep === 3 && p.mode === 'ground') {
-        pushEvent(p, 'ground_slam', { x: hitCenterX, y: p.pos.y + 0.2, z: hitCenterZ, radius: usingGloves ? 11 : 8, power: usingGloves ? 1.2 : 0.8 });
+      if ((p.comboStep === 3 || usingHammer) && p.mode === 'ground') {
+        pushEvent(p, 'ground_slam', { x: hitCenterX, y: p.pos.y + 0.2, z: hitCenterZ, radius: usingHammer ? 13 : (usingGloves ? 11 : 8), power: usingHammer ? 1.45 : (usingGloves ? 1.2 : 0.8), hammer: usingHammer });
       } else if (!hitAny) {
-        pushEvent(p, 'punch_whiff', { comboStep: p.comboStep, gloves: usingGloves });
+        pushEvent(p, 'punch_whiff', { comboStep: p.comboStep, gloves: usingGloves, hammer: usingHammer });
       }
     }
   }

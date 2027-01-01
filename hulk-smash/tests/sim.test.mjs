@@ -10,7 +10,7 @@ function blankInput(overrides = {}) {
     moveX: 0, moveZ: 0,
     sprintHeld: false, jumpHeld: false, descendHeld: false,
     attackPressed: false, clapPressed: false,
-    grabPressed: false, weaponizePressed: false,
+    grabPressed: false, weaponizePressed: false, hammerPressed: false,
     airDropPressed: false, devastatorPressed: false,
     ...overrides,
   };
@@ -312,6 +312,35 @@ test('Chromebook perf auto-detection, adaptive resolution scaling, and compiled 
   e.spawn_particles(0, 2, -10, 60, 0.4, 1, 0.2, 1, 10, 0.3, 0.5, 32);
   e.step_vfx(0.016, 0, 0, 0, -1, 118);
   assert.ok(e.part_live_count() > 0 && e.part_live_count() <= 32, 'WASM VFX particle cap must hold');
+});
+
+test('Hulk Hammer Special ([G] / F8) equips 5-hit Gamma War-Hammer, shatters towers, wrecks tanks, and powers heavy melee', () => {
+  const city = generateCity();
+  const mil = createMilitaryManager(city);
+  const h = createHulkState();
+  const tower = city.destructibles[0];
+  const tank = spawnArmyUnit(mil, 'tank', tower.cx, 0, tower.maxZ + 6);
+
+  h.pos = { x: tower.cx, y: 0, z: tower.maxZ + 9 };
+  h.yaw = Math.PI; // Facing -Z into tank & tower
+  stepHulkPhysics(h, blankInput({ hammerPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  updateMilitary(mil, h, 0.016);
+
+  assert.equal(h.hammerHits, 5, 'Hulk Hammer special must equip 5 Gamma Hammer melee charges');
+  assert.ok(h.hammerTimer > 0.5, 'Hulk Hammer spin-slam animation must activate');
+  assert.ok(h.events.some((ev) => ev.type === 'hulk_hammer'), 'Should emit hulk_hammer shockwave event');
+  assert.equal(tank.defeated, true, 'Hulk Hammer spin-slam shockwave should wreck nearby M1 Abrams tank');
+  assert.ok(tower.hp < tower.maxHp || tower.destroyed, 'Hulk Hammer shockwave should shatter nearby destructible tower');
+
+  // Follow-up [J] melee swing consumes 1 Hammer charge & deals heavy Hammer damage!
+  const humvee = spawnArmyUnit(mil, 'humvee', h.pos.x, 0, h.pos.z - 5);
+  h.hitstopTimer = 0;
+  h.attackCooldown = 0;
+  stepHulkPhysics(h, blankInput({ attackPressed: true }), city, Math.PI, 0, 0.016, mil.enemies);
+  updateMilitary(mil, h, 0.016);
+  assert.equal(h.hammerHits, 4, 'Swinging equipped Gamma Hammer should consume 1 charge');
+  assert.ok(h.events.some((ev) => ev.type === 'melee_hit' && ev.hammer), 'Equipped Hammer melee hit must be tagged hammer');
+  assert.ok(humvee.hp < humvee.maxHp || humvee.defeated, 'Gamma Hammer melee swing must crush nearby Humvee');
 });
 
 console.log(`\nALL ${passed} HULK + IRON MAN + RUST WASM TESTS PASSED!`);
