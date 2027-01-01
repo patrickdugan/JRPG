@@ -50,10 +50,19 @@ A standalone **WebGL2** 3D open-world web-swinging action game imitating **Treya
 | `O` / `T` / `P` / `U` / `H` | Outfit / Time of Day / PS2 CRT Filter / Mute Audio / Hide Controls |
 | `F1`–`F9` / `M` | Launch Missions / Car Catch / El Berdugo / Skinwalker / Alien Invasion / Caustic Black Web Powerup |
 
+## Rust + WebAssembly Engine, Chromebook Mode & GitHub Pages
+- **Zero-GC Rust WASM Kernel (`src/lib.rs` -> `site/gagamba_kid_wasm.wasm`)**: Compiled to `wasm32-unknown-unknown` with `opt-level = "z"` and LTO. Accelerates skyscraper corner web-anchor searches, viscoelastic web tension solving, spatial AABB raycasting, zero-GC particle/car-debris simulation, camera frustum + LOD culling, and shared linear-memory 4×4 TRS matrices natively in WebAssembly.
+- **Chromebook Auto-Optimization (`⚡ Fast [F10]`)**: Auto-detects ChromeOS (`CrOS`), SwiftShader, low-power Intel UHD / ARM Mali GPUs, and `<=4` core devices to disable the heavy `2048px` shadow pass, enable Early-Z Sky Dome occlusion, apply vehicle/pedestrian distance LOD, throttle 2D minimap uploads (`12 Hz`), and run Adaptive Dynamic Resolution Scaling. Press **`F10`** anytime to cycle `Fast` / `Med` / `High`.
+- **GitHub Pages CI/CD**: `.github/workflows/gagamba-kid-pages.yml` compiles Rust -> WASM, runs `cargo test --release` & `node gagamba-kid/tests/sim.test.mjs`, and deploys `gagamba-kid/site` directly to GitHub Pages.
+
 ## Run Locally & Verify
 
 ```powershell
-# Run automated physics & mission tests (Node 22+)
+# Compile Rust WASM kernel & run native Rust tests
+cd gagamba-kid && cargo test --release && cargo build --release --target wasm32-unknown-unknown
+copy target\wasm32-unknown-unknown\release\gagamba_kid_wasm.wasm site\gagamba_kid_wasm.wasm
+
+# Run automated physics, mission & WASM tests (Node 22+)
 node gagamba-kid/tests/sim.test.mjs
 
 # Launch locally in browser (or double-click PLAY_GAGAMBA_KID.cmd at repo root)

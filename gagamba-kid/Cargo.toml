@@ -1,0 +1,15 @@
+[package]
+name = "gagamba_kid_wasm"
+version = "1.0.0"
+edition = "2021"
+description = "Zero-GC Rust + WebAssembly web-anchor solver, viscoelastic physics, spatial raycast, VFX, frustum/LOD culling, and matrix pool engine for Gagamba Kid: Kalye Skyline."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

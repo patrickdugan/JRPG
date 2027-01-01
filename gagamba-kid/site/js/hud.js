@@ -17,6 +17,7 @@ export class HUD {
       tokenCounter: document.getElementById('token-counter'),
       outfitChip: document.getElementById('outfit-chip'),
       timeChip: document.getElementById('time-chip'),
+      perfChip: document.getElementById('perf-chip'),
       missionBar: document.getElementById('mission-bar'),
       missionTitle: document.getElementById('mission-title'),
       missionTimer: document.getElementById('mission-timer'),
@@ -47,6 +48,7 @@ export class HUD {
       btnStart: document.getElementById('btn-start'),
       btnCarCatch: document.getElementById('btn-car-catch'),
       btnCaustic: document.getElementById('btn-caustic'),
+      btnPerf: document.getElementById('btn-perf'),
       btnTouch: document.getElementById('btn-touch'),
       btnRetro: document.getElementById('btn-retro'),
       btnMute: document.getElementById('btn-mute'),
@@ -62,6 +64,9 @@ export class HUD {
     this.mapCtx = this.el.minimap.getContext('2d');
     this.lastTrickName = '';
     this.lastTrickTimer = 0;
+    this.mapAccum = 1;
+    this.perfAccum = 1;
+    this._cache = {};
 
     // Bind quick buttons
     document.querySelectorAll('[data-mission]').forEach((btn) => {
@@ -84,6 +89,12 @@ export class HUD {
       this.el.btnCaustic.addEventListener('click', (e) => {
         e.stopPropagation();
         callbacks.onTriggerCaustic();
+      });
+    }
+    if (this.el.btnPerf && callbacks.onCyclePerf) {
+      this.el.btnPerf.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onCyclePerf();
       });
     }
     if (this.el.btnTouch) {
@@ -129,6 +140,21 @@ export class HUD {
     this.el.timeChip.textContent = short;
   }
 
+  setPerfStatus(preset, fps = 60, wasmReady = false) {
+    if (this.el.btnPerf && this._cache.perfBtn !== preset.buttonLabel) {
+      this.el.btnPerf.textContent = preset.buttonLabel;
+      this.el.btnPerf.title = preset.title;
+      this._cache.perfBtn = preset.buttonLabel;
+    }
+    if (this.el.perfChip) {
+      const txt = `${fps} FPS • ${wasmReady ? 'WASM • ' : ''}${preset.label}`;
+      if (this._cache.perfChip !== txt) {
+        this.el.perfChip.textContent = txt;
+        this._cache.perfChip = txt;
+      }
+    }
+  }
+
   flashTrick(name, combo) {
     this.lastTrickName = name;
     this.lastTrickTimer = 1.65;
@@ -136,8 +162,15 @@ export class HUD {
     this.el.styleMult.textContent = `x${combo}`;
   }
 
-  update(player, missions, vpMatrix, camYaw, screenW, screenH, dt) {
+  update(player, missions, vpMatrix, camYaw, screenW, screenH, dt, perfStats = null) {
     if (this.lastTrickTimer > 0) this.lastTrickTimer = Math.max(0, this.lastTrickTimer - dt);
+    if (perfStats) {
+      this.perfAccum += dt;
+      if (this.perfAccum >= 0.35) {
+        this.perfAccum = 0;
+        this.setPerfStatus(perfStats.preset, perfStats.fps, perfStats.wasmReady);
+      }
+    }
 
     // Bars & Counters
     this.el.hpFill.style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
@@ -367,8 +400,13 @@ export class HUD {
       this.el.beaconMarker.classList.add('hidden');
     }
 
-    // Rotating PS2 Circular City Minimap Radar
-    this._drawMinimap(player, missions, camYaw);
+    // Rotating PS2 Circular City Minimap Radar (throttled to preset Hz on Chromebooks!)
+    const mapInterval = perfStats?.preset?.minimapHz ? (1 / perfStats.preset.minimapHz) : 0.05;
+    this.mapAccum += dt;
+    if (this.mapAccum >= mapInterval) {
+      this.mapAccum = 0;
+      this._drawMinimap(player, missions, camYaw);
+    }
   }
 
   _updateWorldMarker(el, worldPt, vpMatrix, w, h) {

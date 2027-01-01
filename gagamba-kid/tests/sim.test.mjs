@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { generateCity, findBestSwingAnchor, findBestZipTarget, launchOncomingCarAtPlayer, updateCityActors } from '../site/js/city.js';
 import { createPlayerState, stepPlayerPhysics } from '../site/js/physics.js';
 import { createMissionManager, MISSION_TYPES, startMission, updateMissions } from '../site/js/missions.js';
 import { v3Dist } from '../site/js/math.js';
+import { AdaptivePerfController, detectHardwareProfile } from '../site/js/perf.js';
 
 function blankInput(overrides = {}) {
   return {
@@ -699,4 +701,29 @@ test('Caustic Black Web-Shooter powerup pod grants caustic webs, splatters acid 
   assert.ok(ufo.hp < hpAfterShot, `Caustic DoT must keep eating UFO HP over time (${hpAfterShot} -> ${ufo.hp})`);
 });
 
-console.log(`\nALL ${passed} TESTS PASSED!`);
+test('Chromebook perf auto-detection, adaptive resolution scaling, and compiled Rust WASM engine binary', () => {
+  const cb = detectHardwareProfile({ userAgent: 'Mozilla/5.0 (X11; CrOS aarch64 15633.0.0) Chrome/126.0', hardwareConcurrency: 4, deviceMemory: 4 });
+  assert.equal(cb.tier, 'fast', 'ARM Chromebook must auto-select fast tier');
+  const perf = new AdaptivePerfController('fast');
+  perf.adjustCooldown = 0;
+  for (let i = 0; i < 60; i++) perf.recordFrame(0.035);
+  assert.ok(perf.resScale < 1.0 && perf.resScale >= 0.6, `Expected adaptive resScale downscale (got ${perf.resScale})`);
+
+  const wasmPath = new URL('../site/gagamba_kid_wasm.wasm', import.meta.url);
+  const bytes = fs.readFileSync(wasmPath);
+  assert.ok(bytes.byteLength > 1000 && bytes.byteLength < 250000, `Expected compact Rust WASM binary (got ${bytes.byteLength} bytes)`);
+  const mod = new WebAssembly.Module(bytes);
+  const inst = new WebAssembly.Instance(mod, {});
+  const e = inst.exports;
+  assert.equal(e.wasm_version(), 100);
+  e.reset_city();
+  e.push_building(7, 14, -24, 6, 22, 46, -32, -16);
+  assert.equal(e.find_best_building_anchor(0, 8, 0, 0, -1, 0, -1), 1, 'WASM corner web-anchor finder must find skyscraper corner');
+  assert.equal(e.cull_entity(0, -25, 0, 0, 0, -1, 118, 42), 2);
+  assert.equal(e.cull_entity(0, 35, 0, 0, 0, -1, 118, 42), 0);
+  e.spawn_particles(0, 2, -12, 80, 0.46, 1, 0.14, 1, 8, 0.18, 0.5, 40);
+  e.step_vfx(0.016, 0, 0, 0, -1, 118);
+  assert.ok(e.part_live_count() > 0 && e.part_live_count() <= 40, 'WASM VFX particle cap must hold');
+});
+
+console.log(`\nALL ${passed} GAGAMBA KID + RUST WASM TESTS PASSED!`);

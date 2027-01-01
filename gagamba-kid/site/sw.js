@@ -1,14 +1,17 @@
-const CACHE_NAME = 'gagamba-kid-v6';
+const CACHE_NAME = 'gagamba-kid-v7';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
+  './gagamba_kid_wasm.wasm',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './js/main.js',
   './js/math.js',
+  './js/perf.js',
+  './js/wasm-bridge.js',
   './js/shaders.js',
   './js/textures.js',
   './js/renderer.js',

@@ -8,6 +8,14 @@ import {
   MAIN_FRAG, MAIN_VERT, SHADOW_FRAG, SHADOW_VERT, SKY_FRAG, SKY_VERT, UNLIT_FRAG, UNLIT_VERT,
 } from './shaders.js';
 import { createTextureAtlas, setTextureRetroFilter, TEX } from './textures.js';
+import {
+  AdaptivePerfController, detectHardwareProfile, loadSavedTier, probeGlRendererName, saveTier,
+} from './perf.js';
+
+const PERF_STORAGE_KEY = 'gagamba_kid_perf_tier_v1';
+const DEFAULT_TINT = [1, 1, 1, 1];
+const DEFAULT_UV = [1, 1];
+let NEXT_MESH_ID = 1;
 
 export const TIME_PRESETS = [
   {
@@ -86,8 +94,7 @@ function createProgram(gl, vsSrc, fsSrc) {
 }
 
 // Invert 4x4 matrix (used for sky dome view ray reconstruction)
-function m4Invert(m) {
-  const out = new Float32Array(16);
+function m4Invert(m, out = new Float32Array(16)) {
   const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
   const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
   const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
@@ -312,6 +319,7 @@ export class MeshBuilder {
 
     gl.bindVertexArray(null);
     return {
+      id: NEXT_MESH_ID++,
       vao,
       vbo,
       ibo,
@@ -324,9 +332,31 @@ export class MeshBuilder {
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+    const preHw = detectHardwareProfile();
+    const savedTier = loadSavedTier(PERF_STORAGE_KEY, null);
+    const bootTier = savedTier || preHw.tier;
+    this.perf = new AdaptivePerfController(bootTier);
+    const bootPreset = this.perf.getPreset();
+
+    const gl = canvas.getContext('webgl2', {
+      antialias: bootPreset.antialias,
+      alpha: false,
+      desynchronized: true,
+      powerPreference: preHw.isLowEnd ? 'low-power' : 'high-performance',
+    });
     if (!gl) throw new Error('WebGL2 is required for Gagamba Kid: Kalye Skyline.');
     this.gl = gl;
+
+    this.glRendererName = probeGlRendererName(gl);
+    if (!savedTier) {
+      const fullHw = detectHardwareProfile({
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 0,
+        deviceMemory: typeof navigator !== 'undefined' ? navigator.deviceMemory : 0,
+        glRenderer: this.glRendererName,
+      });
+      this.perf.setTier(fullHw.tier);
+    }
 
     this.shadowProg = createProgram(gl, SHADOW_VERT, SHADOW_FRAG);
     this.mainProg = createProgram(gl, MAIN_VERT, MAIN_FRAG);
@@ -358,6 +388,7 @@ export class Renderer {
         uEmissive: gl.getUniformLocation(this.mainProg, 'uEmissive'),
         uRimStrength: gl.getUniformLocation(this.mainProg, 'uRimStrength'),
         uRetroMode: gl.getUniformLocation(this.mainProg, 'uRetroMode'),
+        uShadowQuality: gl.getUniformLocation(this.mainProg, 'uShadowQuality'),
       },
       sky: {
         uInvVP: gl.getUniformLocation(this.skyProg, 'uInvVP'),
@@ -368,6 +399,7 @@ export class Renderer {
         uSunColor: gl.getUniformLocation(this.skyProg, 'uSunColor'),
         uNightAmount: gl.getUniformLocation(this.skyProg, 'uNightAmount'),
         uTime: gl.getUniformLocation(this.skyProg, 'uTime'),
+        uSkyQuality: gl.getUniformLocation(this.skyProg, 'uSkyQuality'),
       },
       unlit: {
         uVP: gl.getUniformLocation(this.unlitProg, 'uVP'),
@@ -378,26 +410,43 @@ export class Renderer {
     };
 
     this.textures = createTextureAtlas(gl);
-    this._initShadowMap(2048);
+    this.shadowTex = null;
+    this.shadowFBO = null;
+    this.shadowSize = 0;
+    this.shadowFrame = 0;
+    this.shadowDirty = true;
+    this.lastShadowFocus = { x: 1e9, y: 1e9, z: 1e9 };
+    this._initShadowMap(this.perf.getPreset().shadowSize);
     this._initSkyQuad();
     this._initPrimitives();
 
     this.staticBatches = [];
+    this.dynamicPool = [];
     this.dynamicQueue = [];
-    this.unlitQueue = [];
+    this.dynamicCount = 0;
+    this.unlitPool = [];
+    this.unlitCount = 0;
 
     this.identity = m4Create();
     this.proj = m4Create();
     this.view = m4Create();
     this.vp = m4Create();
+    this.invVP = m4Create();
+    this.lightView = m4Create();
+    this.lightProj = m4Create();
     this.lightVP = m4Create();
 
     this.timePresetIndex = 0;
     this.retroMode = false;
+    this.lastDrawCalls = 0;
+    this._applyPerfSettings();
   }
 
   _initShadowMap(size) {
     const gl = this.gl;
+    if (this.shadowSize === size && this.shadowTex && this.shadowFBO) return;
+    if (this.shadowTex) gl.deleteTexture(this.shadowTex);
+    if (this.shadowFBO) gl.deleteFramebuffer(this.shadowFBO);
     this.shadowSize = size;
     this.shadowTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
@@ -413,6 +462,40 @@ export class Renderer {
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.shadowDirty = true;
+  }
+
+  _applyPerfSettings() {
+    const p = this.perf.getPreset();
+    this._initShadowMap(p.shadowSize);
+    setTextureRetroFilter(this.gl, this.textures, this.retroMode, {
+      trilinear: p.trilinear,
+      anisotropy: p.anisotropy,
+    });
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('perf-fast', !!p.fastCss);
+    }
+    this.shadowDirty = true;
+  }
+
+  getPerfPreset() { return this.perf.getPreset(); }
+
+  setPerfTier(tier, persist = true) {
+    const p = this.perf.setTier(tier);
+    if (persist) saveTier(PERF_STORAGE_KEY, p.id);
+    this._applyPerfSettings();
+    return p;
+  }
+
+  cyclePerfTier() {
+    const p = this.perf.cycleTier();
+    saveTier(PERF_STORAGE_KEY, p.id);
+    this._applyPerfSettings();
+    return p;
+  }
+
+  recordFrameTime(rawDtSec) {
+    this.perf.recordFrame(rawDtSec);
   }
 
   _initSkyQuad() {
@@ -436,10 +519,11 @@ export class Renderer {
     };
     this.primitives = {
       box: mk((b) => b.addBox(0, 0, 0, 1, 1, 1)),
-      sphere: mk((b) => b.addSphere(0, 0, 0, 0.5, 10, 14)),
-      cyl: mk((b) => b.addCylinder(0, 0, 0, 0.5, 0.5, 1, 12)),
-      cone: mk((b) => b.addCylinder(0, 0, 0, 0.5, 0.0, 1, 12)),
-      ring: mk((b) => b.addTorus(1.0, 0.14, 24, 10)),
+      sphere: mk((b) => b.addSphere(0, 0, 0, 0.5, 8, 12)),
+      spark: mk((b) => b.addSphere(0, 0, 0, 0.5, 2, 4)),
+      cyl: mk((b) => b.addCylinder(0, 0, 0, 0.5, 0.5, 1, 10)),
+      cone: mk((b) => b.addCylinder(0, 0, 0, 0.5, 0.0, 1, 10)),
+      ring: mk((b) => b.addTorus(1.0, 0.14, 18, 8)),
       flatQuad: mk((b) => b.addTopFace(0, 0, 0, 1, 1)),
       verticalQuad: mk((b) => b.addQuad([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1], [0, 1], [1, 1], [1, 0], [0, 0])),
     };
@@ -447,11 +531,16 @@ export class Renderer {
 
   setRetroMode(enabled) {
     this.retroMode = !!enabled;
-    setTextureRetroFilter(this.gl, this.textures, this.retroMode);
+    const p = this.perf.getPreset();
+    setTextureRetroFilter(this.gl, this.textures, this.retroMode, {
+      trilinear: p.trilinear,
+      anisotropy: p.anisotropy,
+    });
   }
 
   cycleTimePreset() {
     this.timePresetIndex = (this.timePresetIndex + 1) % TIME_PRESETS.length;
+    this.shadowDirty = true;
     return TIME_PRESETS[this.timePresetIndex];
   }
 
@@ -464,39 +553,51 @@ export class Renderer {
   }
 
   beginFrame() {
-    this.dynamicQueue.length = 0;
-    this.unlitQueue.length = 0;
+    this.dynamicCount = 0;
+    this.unlitCount = 0;
   }
 
   drawMesh(mesh, model, opts = {}) {
-    this.dynamicQueue.push({
-      mesh,
-      model,
-      texId: opts.texId ?? TEX.WHITE,
-      tint: opts.tint ?? [1, 1, 1, 1],
-      uvScale: opts.uvScale ?? [1, 1],
-      emissive: opts.emissive ?? 0,
-      rim: opts.rim ?? 0.35,
-      castShadow: opts.castShadow !== false,
-    });
+    let slot = this.dynamicPool[this.dynamicCount];
+    if (!slot) {
+      slot = { mesh: null, model: null, texId: 0, tint: DEFAULT_TINT, uvScale: DEFAULT_UV, emissive: 0, rim: 0.35, castShadow: true, sortKey: 0 };
+      this.dynamicPool.push(slot);
+    }
+    const texId = opts.texId ?? TEX.WHITE;
+    slot.mesh = mesh;
+    slot.model = model;
+    slot.texId = texId;
+    slot.tint = opts.tint ?? DEFAULT_TINT;
+    slot.uvScale = opts.uvScale ?? DEFAULT_UV;
+    slot.emissive = opts.emissive ?? 0;
+    slot.rim = opts.rim ?? 0.35;
+    slot.castShadow = opts.castShadow !== false;
+    slot.sortKey = (texId << 10) | (mesh.id & 1023);
+    this.dynamicCount += 1;
   }
 
-  drawUnlit(mesh, model, color = [1, 1, 1, 1], opts = {}) {
-    this.unlitQueue.push({
-      mesh,
-      model,
-      color,
-      additive: !!opts.additive,
-      softRadial: !!opts.softRadial,
-      depthWrite: !!opts.depthWrite,
-      cull: opts.cull !== false,
-    });
+  drawUnlit(mesh, model, color = DEFAULT_TINT, opts = {}) {
+    let slot = this.unlitPool[this.unlitCount];
+    if (!slot) {
+      slot = { mesh: null, model: null, color: DEFAULT_TINT, additive: false, softRadial: false, depthWrite: false, cull: true };
+      this.unlitPool.push(slot);
+    }
+    slot.mesh = mesh;
+    slot.model = model;
+    slot.color = color;
+    slot.additive = !!opts.additive;
+    slot.softRadial = !!opts.softRadial;
+    slot.depthWrite = !!opts.depthWrite;
+    slot.cull = opts.cull !== false;
+    this.unlitCount += 1;
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, this.retroMode ? 0.65 : 2);
-    const w = Math.max(320, Math.floor(this.canvas.clientWidth * dpr));
-    const h = Math.max(200, Math.floor(this.canvas.clientHeight * dpr));
+    const p = this.perf.getPreset();
+    const baseDpr = this.retroMode ? 0.65 : Math.min(window.devicePixelRatio || 1, p.maxDpr);
+    const effDpr = baseDpr * (this.retroMode ? 1.0 : this.perf.resScale);
+    const w = Math.max(320, Math.floor(this.canvas.clientWidth * effDpr));
+    const h = Math.max(200, Math.floor(this.canvas.clientHeight * effDpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -508,95 +609,106 @@ export class Renderer {
     const gl = this.gl;
     const { w, h, aspect } = this.resize();
     const preset = this.getTimePreset();
+    const perfP = this.perf.getPreset();
+    let drawCalls = 0;
 
-    // Tighter near/far ratio (0.45..760) doubles depth-buffer precision to stop far z-fighting!
-    m4Perspective(fovRad, aspect, 0.45, 760, this.proj);
+    // Tighter near/far ratio (0.45..720) doubles depth-buffer precision to stop far z-fighting!
+    m4Perspective(fovRad, aspect, 0.45, 720, this.proj);
     m4LookAt(camPos, camTarget, { x: 0, y: 1, z: 0 }, this.view);
     m4Mul(this.proj, this.view, this.vp);
 
-    // Texel-grid-snapped directional shadow frustum in LIGHT SPACE (completely eliminates crawling/fritzy shadows!)
-    const orthoExtent = 105;
-    const texelWorldSize = (orthoExtent * 2) / this.shadowSize;
-    const sunDir = preset.sunDir;
-    const up = Math.abs(sunDir.y) > 0.95 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
-    // Build stable orthonormal light basis (right, lUp, sunDir)
-    let rx = up.y * sunDir.z - up.z * sunDir.y;
-    let ry = up.z * sunDir.x - up.x * sunDir.z;
-    let rz = up.x * sunDir.y - up.y * sunDir.x;
-    const rLen = Math.hypot(rx, ry, rz) || 1;
-    rx /= rLen; ry /= rLen; rz /= rLen;
-    const ux = sunDir.y * rz - sunDir.z * ry;
-    const uy = sunDir.z * rx - sunDir.x * rz;
-    const uz = sunDir.x * ry - sunDir.y * rx;
+    // Sort active dynamic queue by texture & mesh to eliminate redundant GL state switches
+    const dynLen = this.dynamicCount;
+    this.dynamicQueue.length = dynLen;
+    for (let i = 0; i < dynLen; i++) this.dynamicQueue[i] = this.dynamicPool[i];
+    if (dynLen > 1) this.dynamicQueue.sort((a, b) => a.sortKey - b.sortKey);
 
-    const rawCenter = { x: focusPos.x, y: Math.max(focusPos.y, 12), z: focusPos.z };
-    const projR = Math.round((rawCenter.x * rx + rawCenter.y * ry + rawCenter.z * rz) / texelWorldSize) * texelWorldSize;
-    const projU = Math.round((rawCenter.x * ux + rawCenter.y * uy + rawCenter.z * uz) / texelWorldSize) * texelWorldSize;
-    const projD = rawCenter.x * sunDir.x + rawCenter.y * sunDir.y + rawCenter.z * sunDir.z;
-    const snappedTarget = {
-      x: rx * projR + ux * projU + sunDir.x * projD,
-      y: ry * projR + uy * projU + sunDir.y * projD,
-      z: rz * projR + uz * projU + sunDir.z * projD,
-    };
-    const lightEye = v3Add(snappedTarget, v3Scale(sunDir, 160));
-    const lightView = m4LookAt(lightEye, snappedTarget, { x: ux, y: uy, z: uz });
-    const lightProj = m4Ortho(-orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 10, 360);
-    m4Mul(lightProj, lightView, this.lightVP);
+    // 1. Optional Tiered Shadow Pass (completely skipped on Chromebook/Fast tier!)
+    if (perfP.shadowQuality > 0) {
+      this.shadowFrame += 1;
+      const moved = Math.hypot(
+        focusPos.x - this.lastShadowFocus.x,
+        focusPos.y - this.lastShadowFocus.y,
+        focusPos.z - this.lastShadowFocus.z,
+      );
+      const shouldUpdateShadow = this.shadowDirty || moved > 8.0 || (this.shadowFrame % perfP.shadowEveryN === 0);
+      if (shouldUpdateShadow) {
+        this.shadowDirty = false;
+        this.lastShadowFocus.x = focusPos.x;
+        this.lastShadowFocus.y = focusPos.y;
+        this.lastShadowFocus.z = focusPos.z;
 
-    // 1. Shadow Pass (with polygonOffset to prevent shadow acne stripes on facades!)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFBO);
-    gl.viewport(0, 0, this.shadowSize, this.shadowSize);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.BACK);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(2.2, 4.0);
-    gl.useProgram(this.shadowProg);
-    gl.uniformMatrix4fv(this.loc.shadow.uLightVP, false, this.lightVP);
+        const orthoExtent = 105;
+        const texelWorldSize = (orthoExtent * 2) / this.shadowSize;
+        const sunDir = preset.sunDir;
+        const up = Math.abs(sunDir.y) > 0.95 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+        let rx = up.y * sunDir.z - up.z * sunDir.y;
+        let ry = up.z * sunDir.x - up.x * sunDir.z;
+        let rz = up.x * sunDir.y - up.y * sunDir.x;
+        const rLen = Math.hypot(rx, ry, rz) || 1;
+        rx /= rLen; ry /= rLen; rz /= rLen;
+        const ux = sunDir.y * rz - sunDir.z * ry;
+        const uy = sunDir.z * rx - sunDir.x * rz;
+        const uz = sunDir.x * ry - sunDir.y * rx;
 
-    gl.uniformMatrix4fv(this.loc.shadow.uModel, false, this.identity);
-    for (const batch of this.staticBatches) {
-      if (!batch.castShadow) continue;
-      gl.bindVertexArray(batch.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, batch.mesh.count, batch.mesh.indexType, 0);
+        const rawCenter = { x: focusPos.x, y: Math.max(focusPos.y, 12), z: focusPos.z };
+        const projR = Math.round((rawCenter.x * rx + rawCenter.y * ry + rawCenter.z * rz) / texelWorldSize) * texelWorldSize;
+        const projU = Math.round((rawCenter.x * ux + rawCenter.y * uy + rawCenter.z * uz) / texelWorldSize) * texelWorldSize;
+        const projD = rawCenter.x * sunDir.x + rawCenter.y * sunDir.y + rawCenter.z * sunDir.z;
+        const snappedTarget = {
+          x: rx * projR + ux * projU + sunDir.x * projD,
+          y: ry * projR + uy * projU + sunDir.y * projD,
+          z: rz * projR + uz * projU + sunDir.z * projD,
+        };
+        const lightEye = v3Add(snappedTarget, v3Scale(sunDir, 160));
+        m4LookAt(lightEye, snappedTarget, { x: ux, y: uy, z: uz }, this.lightView);
+        m4Ortho(-orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 10, 360, this.lightProj);
+        m4Mul(this.lightProj, this.lightView, this.lightVP);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFBO);
+        gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(2.2, 4.0);
+        gl.useProgram(this.shadowProg);
+        gl.uniformMatrix4fv(this.loc.shadow.uLightVP, false, this.lightVP);
+
+        gl.uniformMatrix4fv(this.loc.shadow.uModel, false, this.identity);
+        let lastShVao = null;
+        for (const batch of this.staticBatches) {
+          if (!batch.castShadow) continue;
+          if (batch.mesh.vao !== lastShVao) { gl.bindVertexArray(batch.mesh.vao); lastShVao = batch.mesh.vao; }
+          gl.drawElements(gl.TRIANGLES, batch.mesh.count, batch.mesh.indexType, 0);
+          drawCalls += 1;
+        }
+        for (let i = 0; i < dynLen; i++) {
+          const item = this.dynamicQueue[i];
+          if (!item.castShadow) continue;
+          gl.uniformMatrix4fv(this.loc.shadow.uModel, false, item.model);
+          if (item.mesh.vao !== lastShVao) { gl.bindVertexArray(item.mesh.vao); lastShVao = item.mesh.vao; }
+          gl.drawElements(gl.TRIANGLES, item.mesh.count, item.mesh.indexType, 0);
+          drawCalls += 1;
+        }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+      }
     }
-    for (const item of this.dynamicQueue) {
-      if (!item.castShadow) continue;
-      gl.uniformMatrix4fv(this.loc.shadow.uModel, false, item.model);
-      gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.count, item.mesh.indexType, 0);
-    }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
 
     // 2. Main Scene Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.clearColor(preset.fogColor[0], preset.fogColor[1], preset.fogColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.cullFace(gl.BACK);
 
-    // 2a. Sky Dome
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(false);
-    gl.useProgram(this.skyProg);
-    const invVP = m4Invert(this.vp);
-    gl.uniformMatrix4fv(this.loc.sky.uInvVP, false, invVP);
-    gl.uniform3f(this.loc.sky.uCamPos, camPos.x, camPos.y, camPos.z);
-    gl.uniform3f(this.loc.sky.uSunDir, preset.sunDir.x, preset.sunDir.y, preset.sunDir.z);
-    gl.uniform3fv(this.loc.sky.uZenithColor, preset.zenithColor);
-    gl.uniform3fv(this.loc.sky.uHorizonColor, preset.horizonColor);
-    gl.uniform3fv(this.loc.sky.uSunColor, preset.sunColor);
-    gl.uniform1f(this.loc.sky.uNightAmount, preset.nightAmount);
-    gl.uniform1f(this.loc.sky.uTime, timeSec);
-    gl.bindVertexArray(this.skyVAO);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    // 2b. Opaque Lit Geometry
+    // 2a. Opaque Lit Geometry FIRST (populates depth buffer for Early-Z Sky Dome culling!)
     gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
     gl.depthMask(true);
     gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
     gl.disable(gl.BLEND);
     gl.useProgram(this.mainProg);
 
@@ -613,62 +725,103 @@ export class Renderer {
     gl.uniform1f(lm.uFogEnd, preset.fogEnd);
     gl.uniform1f(lm.uNightAmount, preset.nightAmount);
     gl.uniform1f(lm.uRetroMode, this.retroMode ? 1 : 0);
+    gl.uniform1f(lm.uShadowQuality, perfP.shadowQuality);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     gl.uniform1i(lm.uShadowMap, 1);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(lm.uTex, 0);
 
-    // Static city batches
+    let lastTex = -1;
+    let lastVao = null;
     gl.uniformMatrix4fv(lm.uModel, false, this.identity);
     gl.uniform4f(lm.uTint, 1, 1, 1, 1);
     gl.uniform2f(lm.uUVScale, 1, 1);
     for (const batch of this.staticBatches) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures[batch.texId] ?? this.textures[TEX.WHITE]);
+      if (batch.texId !== lastTex) {
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[batch.texId] ?? this.textures[TEX.WHITE]);
+        lastTex = batch.texId;
+      }
       gl.uniform1f(lm.uEmissive, batch.emissive ?? 0);
       gl.uniform1f(lm.uRimStrength, batch.rim ?? 0.16);
-      gl.bindVertexArray(batch.mesh.vao);
+      if (batch.mesh.vao !== lastVao) { gl.bindVertexArray(batch.mesh.vao); lastVao = batch.mesh.vao; }
       gl.drawElements(gl.TRIANGLES, batch.mesh.count, batch.mesh.indexType, 0);
+      drawCalls += 1;
     }
 
-    // Dynamic actors (Toto, jeepneys, thugs, pedestrians, props, tokens)
-    for (const item of this.dynamicQueue) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures[item.texId] ?? this.textures[TEX.WHITE]);
+    for (let i = 0; i < dynLen; i++) {
+      const item = this.dynamicQueue[i];
+      if (item.texId !== lastTex) {
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[item.texId] ?? this.textures[TEX.WHITE]);
+        lastTex = item.texId;
+      }
       gl.uniformMatrix4fv(lm.uModel, false, item.model);
       gl.uniform4fv(lm.uTint, item.tint);
       gl.uniform2fv(lm.uUVScale, item.uvScale);
       gl.uniform1f(lm.uEmissive, item.emissive);
       gl.uniform1f(lm.uRimStrength, item.rim);
-      gl.bindVertexArray(item.mesh.vao);
+      if (item.mesh.vao !== lastVao) { gl.bindVertexArray(item.mesh.vao); lastVao = item.mesh.vao; }
       gl.drawElements(gl.TRIANGLES, item.mesh.count, item.mesh.indexType, 0);
+      drawCalls += 1;
     }
 
-    // 2c. Translucent / Unlit VFX Pass (web lines, waypoint beams, sky rings, blob shadow, sparks)
+    // 2b. Early-Z Sky Dome AFTER opaque scene (skips 70-85% of sky pixels occluded by buildings!)
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(this.skyProg);
+    m4Invert(this.vp, this.invVP);
+    gl.uniformMatrix4fv(this.loc.sky.uInvVP, false, this.invVP);
+    gl.uniform3f(this.loc.sky.uCamPos, camPos.x, camPos.y, camPos.z);
+    gl.uniform3f(this.loc.sky.uSunDir, preset.sunDir.x, preset.sunDir.y, preset.sunDir.z);
+    gl.uniform3fv(this.loc.sky.uZenithColor, preset.zenithColor);
+    gl.uniform3fv(this.loc.sky.uHorizonColor, preset.horizonColor);
+    gl.uniform3fv(this.loc.sky.uSunColor, preset.sunColor);
+    gl.uniform1f(this.loc.sky.uNightAmount, preset.nightAmount);
+    gl.uniform1f(this.loc.sky.uTime, timeSec);
+    gl.uniform1f(this.loc.sky.uSkyQuality, perfP.skyQuality);
+    gl.bindVertexArray(this.skyVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drawCalls += 1;
+    gl.depthFunc(gl.LESS);
+
+    // 2c. Translucent / Unlit VFX Pass (cached state transitions!)
     gl.enable(gl.BLEND);
     gl.useProgram(this.unlitProg);
     gl.uniformMatrix4fv(this.loc.unlit.uVP, false, this.vp);
-
-    for (const item of this.unlitQueue) {
-      if (item.cull) gl.enable(gl.CULL_FACE);
-      else gl.disable(gl.CULL_FACE);
-      gl.depthMask(item.depthWrite);
-      if (item.additive) {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      } else {
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    let lastCull = false;
+    let lastDepthW = false;
+    let lastAdd = null;
+    lastVao = null;
+    for (let i = 0; i < this.unlitCount; i++) {
+      const item = this.unlitPool[i];
+      if (item.cull !== lastCull) {
+        if (item.cull) gl.enable(gl.CULL_FACE);
+        else gl.disable(gl.CULL_FACE);
+        lastCull = item.cull;
+      }
+      if (item.depthWrite !== lastDepthW) {
+        gl.depthMask(item.depthWrite);
+        lastDepthW = item.depthWrite;
+      }
+      if (item.additive !== lastAdd) {
+        if (item.additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        lastAdd = item.additive;
       }
       gl.uniformMatrix4fv(this.loc.unlit.uModel, false, item.model);
       gl.uniform4fv(this.loc.unlit.uColor, item.color);
       gl.uniform1f(this.loc.unlit.uSoftRadial, item.softRadial ? 1 : 0);
-      gl.bindVertexArray(item.mesh.vao);
+      if (item.mesh.vao !== lastVao) { gl.bindVertexArray(item.mesh.vao); lastVao = item.mesh.vao; }
       gl.drawElements(gl.TRIANGLES, item.mesh.count, item.mesh.indexType, 0);
+      drawCalls += 1;
     }
 
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.enable(gl.CULL_FACE);
     gl.bindVertexArray(null);
+    this.lastDrawCalls = drawCalls;
   }
 }

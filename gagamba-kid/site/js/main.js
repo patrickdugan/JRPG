@@ -19,8 +19,9 @@ import { activateCausticPowerup, createMissionManager, MISSION_TYPES, startMissi
 import { AudioEngine } from './audio.js';
 import { HUD } from './hud.js';
 import { UnifiedInput } from './input.js';
+import { GagambaWasmEngine } from './wasm-bridge.js';
 
-// Register offline PWA Service Worker (network-first v3) for iPhone & Android installed mobile app support
+// Register offline PWA Service Worker (network-first) for iPhone, Android & Chromebook PWA support
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
 }
@@ -29,6 +30,11 @@ const canvas = document.getElementById('gl-canvas');
 const renderer = new Renderer(canvas);
 const city = generateCity();
 renderer.setStaticBatches(buildCityBatches(renderer.gl, city, MeshBuilder));
+const wasm = new GagambaWasmEngine();
+wasm.syncCity(city);
+wasm.init('./gagamba_kid_wasm.wasm').then((ok) => {
+  if (ok) hud.setPerfStatus(renderer.getPerfPreset(), renderer.perf.fps, true);
+});
 
 const toto = new TotoCharacter();
 const player = createPlayerState();
@@ -54,7 +60,11 @@ const skidMarks = [];
 const shockwaves = [];
 
 function spawnParticles(x, y, z, count, color, speed = 6, size = 0.16, life = 0.45) {
-  for (let i = 0; i < count; i++) {
+  const maxP = renderer.getPerfPreset().maxParticles;
+  const scaled = maxP < 70 ? Math.max(4, Math.round(count * 0.55)) : count;
+  if (wasm.spawnParticles(x, y, z, scaled, color, speed, size, life, maxP)) return;
+  for (let i = 0; i < scaled; i++) {
+    if (particles.length >= maxP) particles.shift();
     const a = Math.random() * Math.PI * 2;
     const e = (Math.random() - 0.25) * Math.PI;
     const sp = speed * (0.4 + Math.random() * 0.8);
@@ -69,7 +79,11 @@ function spawnParticles(x, y, z, count, color, speed = 6, size = 0.16, life = 0.
 }
 
 function spawnDebris(x, y, z, fx, fz, baseColor, count = 14) {
-  for (let i = 0; i < count; i++) {
+  const maxD = renderer.getPerfPreset().maxDebris;
+  const scaled = maxD < 30 ? Math.max(6, Math.round(count * 0.55)) : count;
+  if (wasm.spawnDebris(x, y, z, fx, fz, baseColor, scaled, maxD)) return;
+  for (let i = 0; i < scaled; i++) {
+    if (debris.length >= maxD) debris.shift();
     const spread = (Math.random() - 0.5) * 10;
     const isGlass = i % 3 === 0;
     const isTire = i === 0 || i === 1;
@@ -165,6 +179,11 @@ function handleInstantHotkeys(code) {
     activateCausticPowerup(missions, player, 'Caustic Black Web-Shooter');
     audio.playCausticPickup();
     spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 22, [0.46, 1.0, 0.14, 1], 7.5, 0.18, 0.55);
+  } else if (code === 'F10') {
+    const p = renderer.cyclePerfTier();
+    hud.setPerfStatus(p, renderer.perf.fps, wasm.ready);
+    missions.chatterText = `Performance Mode: ${p.title}`;
+    missions.chatterTimer = 3.0;
   } else if (code === 'KeyM') {
     const order = [
       MISSION_TYPES.BALLOON, MISSION_TYPES.PANDESAL, MISSION_TYPES.RINGS,
@@ -192,6 +211,12 @@ const hud = new HUD(city, {
     audio.playCausticPickup();
     spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 22, [0.46, 1.0, 0.14, 1], 7.5, 0.18, 0.55);
   },
+  onCyclePerf: () => {
+    const p = renderer.cyclePerfTier();
+    hud.setPerfStatus(p, renderer.perf.fps, wasm.ready);
+    missions.chatterText = `Performance Mode: ${p.title}`;
+    missions.chatterTimer = 3.0;
+  },
   onToggleTouch: () => {
     startGame();
     inputController.setTouchOverlayVisible(!inputController.touchOverlayVisible);
@@ -214,6 +239,7 @@ const inputController = new UnifiedInput(canvas, {
 
 hud.setOutfitLabel(toto.getOutfit().name);
 hud.setTimeLabel(renderer.getTimePreset().name);
+hud.setPerfStatus(renderer.getPerfPreset(), 60, wasm.ready);
 
 // Process simulation events -> audio + comic particles + HUD banners
 function processGameEvents() {
@@ -494,9 +520,13 @@ function drawWebStrand(prim, hand, anchor, prog = 1.0, tint = [1, 1, 1, 0.98], c
   }
 }
 
-// Render dynamic world actors & VFX
+// Render dynamic world actors & VFX (Rust WASM frustum + distance + LOD culling!)
 function renderDynamicWorld(dt) {
   const prim = renderer.primitives;
+  const perfP = renderer.getPerfPreset();
+  const camFx = Math.sin(camYaw);
+  const camFz = Math.cos(camYaw);
+  const sparkMesh = perfP.lowPolyFx ? (prim.spark || prim.sphere) : prim.sphere;
 
   // 1. Soft ground blob shadow directly under Toto (elevated slightly to avoid any ground z-fight)
   const heightAboveGround = Math.max(0, player.pos.y - player.groundY);
@@ -580,9 +610,10 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  // 3. 28 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys
+  // 3. 28 Living Manila Street Cars/Taxis & Festive Philippine Jeepneys (Rust WASM frustum + LOD!)
   for (const j of city.jeepneys) {
-    if (Math.abs(j.x - player.pos.x) > 190 || Math.abs(j.z - player.pos.z) > 190) continue;
+    const lod = wasm.cullEntity(j.x, j.z, camPos.x, camPos.z, camFx, camFz, perfP.drawDist, perfP.detailDist);
+    if (lod === 0) continue;
     const base = m4Create();
     m4Translate(base, j.x, j.y || 0, j.z);
     m4RotateY(base, j.yaw);
@@ -592,125 +623,130 @@ function renderDynamicWorld(dt) {
     const crumple = j.crumple || 0;
     const hazardBlink = j.crashed && Math.sin(timeSec * 14) > 0;
 
-    if (j.crashed && Math.random() < 0.35) {
+    if (j.crashed && lod === 2 && Math.random() < 0.25) {
       const fx = Math.sin(j.yaw), fz = Math.cos(j.yaw);
-      particles.push({
-        x: j.x + fx * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
-        y: 1.35 + (j.y || 0),
-        z: j.z + fz * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
-        vx: (Math.random() - 0.5) * 1.1, vy: 2.6 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 1.1,
-        life: 0.95, maxLife: 0.95, size: 0.42, color: [0.32, 0.34, 0.38, 0.72],
-      });
+      spawnParticles(
+        j.x + fx * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
+        1.35 + (j.y || 0),
+        j.z + fz * (j.halfL * 0.85) + (Math.random() - 0.5) * 0.6,
+        1, [0.32, 0.34, 0.38, 0.72], 2.2, 0.38, 0.85,
+      );
     }
 
     if (j.kind === 'car') {
       const chassis = new Float32Array(base);
       m4Translate(chassis, 0, 0.78, -0.1);
       m4Scale(chassis, 1.92, 0.76, 4.15 - crumple * 0.38);
-      renderer.drawMesh(prim.box, chassis, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
-
-      const hood = new Float32Array(base);
-      m4Translate(hood, 0, 1.04 + crumple * 0.36, 1.38 - crumple * 0.32);
-      if (crumple > 0.05) m4RotateX(hood, -crumple * 0.74);
-      m4Scale(hood, 1.78, 0.24, 1.35);
-      renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.5 });
-
-      if (j.crashed) {
-        const eng = new Float32Array(base);
-        m4Translate(eng, 0, 0.98, 1.55);
-        m4Scale(eng, 1.15, 0.35, 0.65);
-        renderer.drawMesh(prim.box, eng, { texId: TEX.WHITE, tint: [0.16, 0.14, 0.15, 1] });
-        if (Math.sin(timeSec * 22 + j.id) > -0.2) {
-          const fl = new Float32Array(base);
-          m4Translate(fl, 0, 1.15, 1.62);
-          m4Scale(fl, 0.55, 0.45, 0.55);
-          renderer.drawUnlit(prim.sphere, fl, [1.0, 0.55, 0.12, 0.78], { additive: true });
-        }
-      }
+      renderer.drawMesh(prim.box, chassis, { texId: TEX.WHITE, tint: j.color, rim: 0.45, castShadow: lod === 2 });
 
       const cabin = new Float32Array(base);
       m4Translate(cabin, 0, 1.42, -0.25);
       m4Scale(cabin, 1.66, 0.66, 2.05);
       renderer.drawMesh(prim.box, cabin, {
-        texId: TEX.WHITE, tint: j.crashed ? [0.09, 0.11, 0.15, 1] : [0.18, 0.26, 0.36, 1], rim: 0.55,
+        texId: TEX.WHITE, tint: j.crashed ? [0.09, 0.11, 0.15, 1] : [0.18, 0.26, 0.36, 1], rim: 0.55, castShadow: false,
       });
-      const roofCap = new Float32Array(base);
-      m4Translate(roofCap, 0, 1.77, -0.25);
-      m4Scale(roofCap, 1.6, 0.09, 1.88);
-      renderer.drawMesh(prim.box, roofCap, { texId: TEX.WHITE, tint: j.color });
 
-      if (j.id % 3 === 1) {
-        const sign = new Float32Array(base);
-        m4Translate(sign, 0, 1.94, -0.15);
-        m4Scale(sign, 0.62, 0.24, 0.28);
-        renderer.drawMesh(prim.box, sign, { texId: TEX.WHITE, tint: [1, 0.9, 0.25, 1], emissive: 0.85, castShadow: false });
-      }
+      if (lod === 2) {
+        const hood = new Float32Array(base);
+        m4Translate(hood, 0, 1.04 + crumple * 0.36, 1.38 - crumple * 0.32);
+        if (crumple > 0.05) m4RotateX(hood, -crumple * 0.74);
+        m4Scale(hood, 1.78, 0.24, 1.35);
+        renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.5, castShadow: false });
 
-      const bump = new Float32Array(base);
-      m4Translate(bump, 0, 0.58, 2.05 - crumple * 0.28);
-      m4Scale(bump, 1.86, 0.28, 0.16);
-      renderer.drawMesh(prim.box, bump, { texId: TEX.WHITE, tint: [0.76, 0.8, 0.86, 1] });
-
-      for (const wx of [-0.95, 0.95]) {
-        for (const wz of [-1.25, 1.32]) {
-          const w = new Float32Array(base);
-          m4Translate(w, wx, 0.38, wz);
-          m4RotateZ(w, Math.PI * 0.5);
-          m4Scale(w, 0.72, 0.26, 0.72);
-          renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.16, 1], castShadow: false });
+        if (j.crashed) {
+          const eng = new Float32Array(base);
+          m4Translate(eng, 0, 0.98, 1.55);
+          m4Scale(eng, 1.15, 0.35, 0.65);
+          renderer.drawMesh(prim.box, eng, { texId: TEX.WHITE, tint: [0.16, 0.14, 0.15, 1], castShadow: false });
+          if (Math.sin(timeSec * 22 + j.id) > -0.2) {
+            const fl = new Float32Array(base);
+            m4Translate(fl, 0, 1.15, 1.62);
+            m4Scale(fl, 0.55, 0.45, 0.55);
+            renderer.drawUnlit(sparkMesh, fl, [1.0, 0.55, 0.12, 0.78], { additive: true });
+          }
         }
-      }
-      for (const hx of [-0.66, 0.66]) {
-        const hl = new Float32Array(base);
-        m4Translate(hl, hx, 0.82, 2.02 - crumple * 0.26);
-        m4Scale(hl, 0.28, 0.2, 0.1);
-        const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.68, 1];
-        renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.95, castShadow: false });
+
+        const roofCap = new Float32Array(base);
+        m4Translate(roofCap, 0, 1.77, -0.25);
+        m4Scale(roofCap, 1.6, 0.09, 1.88);
+        renderer.drawMesh(prim.box, roofCap, { texId: TEX.WHITE, tint: j.color, castShadow: false });
+
+        if (j.id % 3 === 1) {
+          const sign = new Float32Array(base);
+          m4Translate(sign, 0, 1.94, -0.15);
+          m4Scale(sign, 0.62, 0.24, 0.28);
+          renderer.drawMesh(prim.box, sign, { texId: TEX.WHITE, tint: [1, 0.9, 0.25, 1], emissive: 0.85, castShadow: false });
+        }
+
+        const bump = new Float32Array(base);
+        m4Translate(bump, 0, 0.58, 2.05 - crumple * 0.28);
+        m4Scale(bump, 1.86, 0.28, 0.16);
+        renderer.drawMesh(prim.box, bump, { texId: TEX.WHITE, tint: [0.76, 0.8, 0.86, 1], castShadow: false });
+
+        for (const wx of [-0.95, 0.95]) {
+          for (const wz of [-1.25, 1.32]) {
+            const w = new Float32Array(base);
+            m4Translate(w, wx, 0.38, wz);
+            m4RotateZ(w, Math.PI * 0.5);
+            m4Scale(w, 0.72, 0.26, 0.72);
+            renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.12, 0.13, 0.16, 1], castShadow: false });
+          }
+        }
+        for (const hx of [-0.66, 0.66]) {
+          const hl = new Float32Array(base);
+          m4Translate(hl, hx, 0.82, 2.02 - crumple * 0.26);
+          m4Scale(hl, 0.28, 0.2, 0.1);
+          const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.68, 1];
+          renderer.drawMesh(sparkMesh, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.95, castShadow: false });
+        }
       }
     } else {
       const body = new Float32Array(base);
       m4Translate(body, 0, 1.35, -0.3);
       m4Scale(body, 2.1, 1.65, 4.4);
-      renderer.drawMesh(prim.box, body, { texId: TEX.JEEPNEY_LIVERY, tint: [1, 1, 1, 1], rim: 0.3 });
+      renderer.drawMesh(prim.box, body, { texId: TEX.JEEPNEY_LIVERY, tint: [1, 1, 1, 1], rim: 0.3, castShadow: lod === 2 });
 
       const hood = new Float32Array(base);
       m4Translate(hood, 0, 1.0 + crumple * 0.18, 2.45 - crumple * 0.25);
       if (crumple > 0.05) m4RotateX(hood, -crumple * 0.42);
       m4Scale(hood, 1.85, 1.05, 1.45 - crumple * 0.25);
-      renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.45 });
+      renderer.drawMesh(prim.box, hood, { texId: TEX.WHITE, tint: j.color, rim: 0.45, castShadow: false });
 
-      const roof = new Float32Array(base);
-      m4Translate(roof, 0, 2.24, -0.2);
-      m4Scale(roof, 2.16, 0.16, 4.6);
-      renderer.drawMesh(prim.box, roof, { texId: TEX.WHITE, tint: [0.95, 0.96, 0.98, 1] });
+      if (lod === 2) {
+        const roof = new Float32Array(base);
+        m4Translate(roof, 0, 2.24, -0.2);
+        m4Scale(roof, 2.16, 0.16, 4.6);
+        renderer.drawMesh(prim.box, roof, { texId: TEX.WHITE, tint: [0.95, 0.96, 0.98, 1], castShadow: false });
 
-      const grille = new Float32Array(base);
-      m4Translate(grille, 0, 0.92, 3.2 - crumple * 0.35);
-      m4Scale(grille, 1.65, 0.55, 0.12);
-      renderer.drawMesh(prim.box, grille, { texId: TEX.WHITE, tint: [0.85, 0.88, 0.92, 1], rim: 0.6 });
+        const grille = new Float32Array(base);
+        m4Translate(grille, 0, 0.92, 3.2 - crumple * 0.35);
+        m4Scale(grille, 1.65, 0.55, 0.12);
+        renderer.drawMesh(prim.box, grille, { texId: TEX.WHITE, tint: [0.85, 0.88, 0.92, 1], rim: 0.6, castShadow: false });
 
-      for (const wx of [-1.05, 1.05]) {
-        for (const wz of [-1.7, 2.1]) {
-          const w = new Float32Array(base);
-          m4Translate(w, wx, 0.44, wz);
-          m4RotateZ(w, Math.PI * 0.5);
-          m4Scale(w, 0.82, 0.28, 0.82);
-          renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.14, 0.15, 0.18, 1], castShadow: false });
+        for (const wx of [-1.05, 1.05]) {
+          for (const wz of [-1.7, 2.1]) {
+            const w = new Float32Array(base);
+            m4Translate(w, wx, 0.44, wz);
+            m4RotateZ(w, Math.PI * 0.5);
+            m4Scale(w, 0.82, 0.28, 0.82);
+            renderer.drawMesh(prim.cyl, w, { texId: TEX.WHITE, tint: [0.14, 0.15, 0.18, 1], castShadow: false });
+          }
         }
-      }
-      for (const hx of [-0.62, 0.62]) {
-        const hl = new Float32Array(base);
-        m4Translate(hl, hx, 1.05, 3.24 - crumple * 0.35);
-        m4Scale(hl, 0.24, 0.24, 0.1);
-        const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.65, 1];
-        renderer.drawMesh(prim.sphere, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.9, castShadow: false });
+        for (const hx of [-0.62, 0.62]) {
+          const hl = new Float32Array(base);
+          m4Translate(hl, hx, 1.05, 3.24 - crumple * 0.35);
+          m4Scale(hl, 0.24, 0.24, 0.1);
+          const hCol = hazardBlink ? [1.0, 0.45, 0.08, 1] : [1, 0.94, 0.65, 1];
+          renderer.drawMesh(sparkMesh, hl, { texId: TEX.WHITE, tint: hCol, emissive: 0.9, castShadow: false });
+        }
       }
     }
   }
 
-  // 4. Neighborhood Pedestrians (collapse briefly if predated by El Berdugo!)
+  // 4. Neighborhood Pedestrians (frustum + LOD culled in Rust WASM!)
   for (const ped of city.pedestrians) {
-    if (Math.abs(ped.x - player.pos.x) > 105 || Math.abs(ped.z - player.pos.z) > 105) continue;
+    const lod = wasm.cullEntity(ped.x, ped.z, camPos.x, camPos.z, camFx, camFz, Math.min(95, perfP.drawDist), Math.min(40, perfP.detailDist));
+    if (lod === 0) continue;
     const sc = ped.isKid ? 0.78 : 1.0;
     const m = m4Create();
     m4Translate(m, ped.x, 0, ped.z);
@@ -723,22 +759,24 @@ function renderDynamicWorld(dt) {
 
     const legM = new Float32Array(m);
     m4Translate(legM, 0, 0.42, 0); m4Scale(legM, 0.34, 0.82, 0.24);
-    renderer.drawMesh(prim.box, legM, { texId: TEX.WHITE, tint: [0.22, 0.26, 0.36, 1] });
+    renderer.drawMesh(prim.box, legM, { texId: TEX.WHITE, tint: [0.22, 0.26, 0.36, 1], castShadow: false });
     const torM = new Float32Array(m);
     m4Translate(torM, 0, 1.12, 0); m4Scale(torM, 0.42, 0.62, 0.26);
-    renderer.drawMesh(prim.box, torM, { texId: TEX.WHITE, tint: ped.shirt });
+    renderer.drawMesh(prim.box, torM, { texId: TEX.WHITE, tint: ped.shirt, castShadow: false });
     const hdM = new Float32Array(m);
     m4Translate(hdM, 0, 1.62, 0); m4Scale(hdM, 0.32, 0.34, 0.31);
-    renderer.drawMesh(prim.sphere, hdM, { texId: TEX.WHITE, tint: ped.skin });
-    const hrM = new Float32Array(m);
-    m4Translate(hrM, 0, 1.72, -0.02); m4Scale(hrM, 0.33, 0.2, 0.32);
-    renderer.drawMesh(prim.sphere, hrM, { texId: TEX.WHITE, tint: [0.08, 0.07, 0.07, 1] });
-    if (ped.cheerTimer > 0) {
-      for (const s of [-1, 1]) {
-        const am = new Float32Array(m);
-        m4Translate(am, s * 0.28, 1.56 + Math.sin(timeSec * 12 + s) * 0.08, 0);
-        m4RotateZ(am, s * -0.4); m4Scale(am, 0.1, 0.46, 0.1);
-        renderer.drawMesh(prim.cyl, am, { texId: TEX.WHITE, tint: ped.skin, castShadow: false });
+    renderer.drawMesh(lod === 2 ? prim.sphere : sparkMesh, hdM, { texId: TEX.WHITE, tint: ped.skin, castShadow: false });
+    if (lod === 2) {
+      const hrM = new Float32Array(m);
+      m4Translate(hrM, 0, 1.72, -0.02); m4Scale(hrM, 0.33, 0.2, 0.32);
+      renderer.drawMesh(prim.sphere, hrM, { texId: TEX.WHITE, tint: [0.08, 0.07, 0.07, 1], castShadow: false });
+      if (ped.cheerTimer > 0) {
+        for (const s of [-1, 1]) {
+          const am = new Float32Array(m);
+          m4Translate(am, s * 0.28, 1.56 + Math.sin(timeSec * 12 + s) * 0.08, 0);
+          m4RotateZ(am, s * -0.4); m4Scale(am, 0.1, 0.46, 0.1);
+          renderer.drawMesh(prim.cyl, am, { texId: TEX.WHITE, tint: ped.skin, castShadow: false });
+        }
       }
     }
   }
@@ -943,29 +981,29 @@ function renderDynamicWorld(dt) {
     renderer.drawUnlit(prim.ring, ring, [bc.color[0], bc.color[1], bc.color[2], 0.75], { additive: true, cull: false });
   }
 
-  // 7. Particles, Skid Marks, Car Debris & Shockwaves
-  if (player.speedKph > 65) {
-    if (Math.random() < 0.65) {
-      particles.push({
-        x: player.pos.x + (Math.random() - 0.5) * 4.5,
-        y: player.pos.y + 1.0 + (Math.random() - 0.5) * 3.0,
-        z: player.pos.z + (Math.random() - 0.5) * 4.5,
-        vx: -player.vel.x * 0.2, vy: -player.vel.y * 0.2, vz: -player.vel.z * 0.2,
-        life: 0.22, maxLife: 0.22, size: 0.08, color: [0.92, 0.97, 1, 0.55],
-      });
-    }
+  // 7. Particles, Skid Marks, Car Debris & Shockwaves (Zero-GC Rust WASM linear memory kernel!)
+  if (player.speedKph > 65 && Math.random() < (perfP.lowPolyFx ? 0.35 : 0.65)) {
+    spawnParticles(
+      player.pos.x + (Math.random() - 0.5) * 4.5,
+      player.pos.y + 1.0 + (Math.random() - 0.5) * 3.0,
+      player.pos.z + (Math.random() - 0.5) * 4.5,
+      1, [0.92, 0.97, 1, 0.55], 3.0, 0.08, 0.22,
+    );
   }
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const pt = particles[i];
-    pt.life -= dt;
-    if (pt.life <= 0) { particles.splice(i, 1); continue; }
-    pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
-    const t = pt.life / pt.maxLife;
-    const pm = m4Create();
-    m4Translate(pm, pt.x, pt.y, pt.z);
-    const s = pt.size * (0.4 + t * 0.8);
-    m4Scale(pm, s, s, s);
-    renderer.drawUnlit(prim.sphere, pm, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
+  const wasmVfxOk = wasm.stepAndRenderVfx(dt, camPos.x, camPos.z, camFx, camFz, perfP.drawDist, renderer, prim);
+  if (!wasmVfxOk) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) { particles.splice(i, 1); continue; }
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
+      const t = pt.life / pt.maxLife;
+      const pm = m4Create();
+      m4Translate(pm, pt.x, pt.y, pt.z);
+      const s = pt.size * (0.4 + t * 0.8);
+      m4Scale(pm, s, s, s);
+      renderer.drawUnlit(sparkMesh, pm, [pt.color[0], pt.color[1], pt.color[2], pt.color[3] * t], { additive: true });
+    }
   }
 
   for (let i = skidMarks.length - 1; i >= 0; i--) {
@@ -982,23 +1020,25 @@ function renderDynamicWorld(dt) {
     }
   }
 
-  for (let i = debris.length - 1; i >= 0; i--) {
-    const d = debris[i];
-    d.life -= dt;
-    if (d.life <= 0) { debris.splice(i, 1); continue; }
-    d.vy -= 24 * dt;
-    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
-    if (d.y < 0.08) {
-      d.y = 0.08;
-      d.vy = Math.abs(d.vy) > 1.8 ? -d.vy * 0.42 : 0;
-      d.vx *= 0.72; d.vz *= 0.72; d.vrx *= 0.6; d.vry *= 0.6;
+  if (!wasmVfxOk) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const d = debris[i];
+      d.life -= dt;
+      if (d.life <= 0) { debris.splice(i, 1); continue; }
+      d.vy -= 24 * dt;
+      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      if (d.y < 0.08) {
+        d.y = 0.08;
+        d.vy = Math.abs(d.vy) > 1.8 ? -d.vy * 0.42 : 0;
+        d.vx *= 0.72; d.vz *= 0.72; d.vrx *= 0.6; d.vry *= 0.6;
+      }
+      d.rx += d.vrx * dt; d.ry += d.vry * dt;
+      const dm = m4Create();
+      m4Translate(dm, d.x, d.y, d.z);
+      m4RotateY(dm, d.ry); m4RotateX(dm, d.rx);
+      m4Scale(dm, d.sx, d.sy, d.sz);
+      renderer.drawMesh(prim.box, dm, { texId: TEX.WHITE, tint: d.color, rim: 0.45, castShadow: false });
     }
-    d.rx += d.vrx * dt; d.ry += d.vry * dt;
-    const dm = m4Create();
-    m4Translate(dm, d.x, d.y, d.z);
-    m4RotateY(dm, d.ry); m4RotateX(dm, d.rx);
-    m4Scale(dm, d.sx, d.sy, d.sz);
-    renderer.drawMesh(prim.box, dm, { texId: TEX.WHITE, tint: d.color, rim: 0.45 });
   }
 
   for (let i = shockwaves.length - 1; i >= 0; i--) {
@@ -1085,9 +1125,14 @@ function updateCamera(dt, manuallyOrbiting) {
   };
 
   let finalDist = desiredDist;
-  const hit = raycastCity(city, lookTarget, dirBack, desiredDist + 0.6);
-  if (hit) {
-    finalDist = Math.max(1.6, hit.t - 0.55);
+  const wasmHitT = wasm.raycastCityDist(lookTarget.x, lookTarget.y, lookTarget.z, dirBack.x, dirBack.y, dirBack.z, desiredDist + 0.6);
+  if (wasmHitT >= 0) {
+    finalDist = Math.max(1.6, wasmHitT - 0.55);
+  } else if (!wasm.ready) {
+    const hit = raycastCity(city, lookTarget, dirBack, desiredDist + 0.6);
+    if (hit) {
+      finalDist = Math.max(1.6, hit.t - 0.55);
+    }
   }
 
   if (camShake > 0) camShake = Math.max(0, camShake - dt * 1.9);
@@ -1133,8 +1178,15 @@ window.__GAGAMBA_DEBUG__ = {
     causticTimer: Math.round((player.causticTimer || 0) * 10) / 10,
     causticPuddles: missions.causticPuddles ? missions.causticPuddles.length : 0,
     touchOverlay: inputController.touchOverlayVisible,
+    perfTier: renderer.getPerfPreset().id,
+    fps: renderer.perf.fps,
+    resScale: renderer.perf.resScale,
+    drawCalls: renderer.lastDrawCalls,
+    wasmReady: wasm.ready,
+    wasmBytes: wasm.wasmBytes,
   }),
   startGame,
+  setPerfTier: (t) => { const p = renderer.setPerfTier(t); hud.setPerfStatus(p, renderer.perf.fps, wasm.ready); return p.id; },
   startMission: (t) => { startGame(); startMission(missions, t, player); },
   triggerCarCatch: () => triggerIncomingCarCatch(),
   setTouchOverlay: (v) => inputController.setTouchOverlayVisible(v),
@@ -1142,8 +1194,10 @@ window.__GAGAMBA_DEBUG__ = {
 
 let lastTs = performance.now();
 function frame(ts) {
-  const rawDt = clamp((ts - lastTs) / 1000, 0.001, 0.05);
+  const realDt = Math.max(0.001, (ts - lastTs) / 1000);
+  const rawDt = clamp(realDt, 0.001, 0.05);
   lastTs = ts;
+  renderer.recordFrameTime(realDt);
   const simDt = player.reflexActive ? rawDt * 0.38 : rawDt;
   timeSec += simDt;
 
@@ -1164,12 +1218,17 @@ function frame(ts) {
   audio.update(player.speedKph, player.mode === 'swing', missions.active?.type, missions.active?.timer || 0, player.reflexActive, rawDt);
   updateCamera(rawDt, manuallyOrbiting);
 
+  wasm.beginFrame();
   renderer.beginFrame();
   toto.render(renderer, player, simDt);
   renderDynamicWorld(simDt);
   renderer.render(camPos, camTarget, camFov * DEG2RAD, player.pos, timeSec);
 
-  hud.update(player, missions, renderer.vp, camYaw, canvas.clientWidth, canvas.clientHeight, rawDt);
+  hud.update(player, missions, renderer.vp, camYaw, canvas.clientWidth, canvas.clientHeight, rawDt, {
+    preset: renderer.getPerfPreset(),
+    fps: renderer.perf.fps,
+    wasmReady: wasm.ready,
+  });
   requestAnimationFrame(frame);
 }
 

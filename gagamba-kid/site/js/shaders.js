@@ -75,10 +75,12 @@ uniform float uNightAmount;
 uniform float uEmissive;
 uniform float uRimStrength;
 uniform float uRetroMode;
+uniform float uShadowQuality;
 
 out vec4 fragColor;
 
 float sampleShadow(vec4 sc, vec3 N, vec3 L) {
+  if (uShadowQuality < 0.5) return 1.0;
   vec3 proj = sc.xyz / sc.w;
   proj = proj * 0.5 + 0.5;
   // Smooth fade-out at shadow frustum border so shadow edges never pop or flicker
@@ -89,6 +91,12 @@ float sampleShadow(vec4 sc, vec3 N, vec3 L) {
                  * smoothstep(0.01, 0.08, proj.y) * smoothstep(0.01, 0.08, 1.0 - proj.y);
   float ndl = max(dot(N, L), 0.0);
   float bias = max(0.0022 * (1.0 - ndl), 0.0012);
+
+  if (uShadowQuality < 1.5) {
+    float lit1 = (proj.z - bias > texture(uShadowMap, proj.xy).r) ? 0.0 : 1.0;
+    return mix(1.0, mix(0.42, 1.0, lit1), edgeFade);
+  }
+
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
 
   // Stable 5-tap symmetric PCF kernel (zero swimming/fritziness!)
@@ -156,12 +164,12 @@ layout(location = 0) in vec2 aPos;
 out vec2 vNDC;
 void main() {
   vNDC = aPos;
-  gl_Position = vec4(aPos, 0.9999, 1.0);
+  gl_Position = vec4(aPos, 1.0, 1.0);
 }
 `;
 
 export const SKY_FRAG = `#version 300 es
-precision highp float;
+precision mediump float;
 in vec2 vNDC;
 
 uniform mat4 uInvVP;
@@ -172,6 +180,7 @@ uniform vec3 uHorizonColor;
 uniform vec3 uSunColor;
 uniform float uNightAmount;
 uniform float uTime;
+uniform float uSkyQuality;
 
 out vec4 fragColor;
 
@@ -193,13 +202,15 @@ float noise(vec2 p) {
 }
 
 float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * noise(p);
-    p *= 2.04;
-    a *= 0.5;
-  }
+  if (uSkyQuality < 0.5) return noise(p);
+  float v = 0.5 * noise(p);
+  p *= 2.04;
+  v += 0.25 * noise(p);
+  if (uSkyQuality < 1.5) return v * 1.33;
+  p *= 2.04;
+  v += 0.125 * noise(p);
+  p *= 2.04;
+  v += 0.0625 * noise(p);
   return v;
 }
 
@@ -262,7 +273,7 @@ void main() {
 `;
 
 export const UNLIT_FRAG = `#version 300 es
-precision highp float;
+precision mediump float;
 in vec4 vColor;
 in vec2 vUV;
 uniform float uSoftRadial;
