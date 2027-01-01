@@ -778,6 +778,7 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
   }
 
   // === MODE-SPECIFIC LOCOMOTION ===
+  const startedInWall = p.mode === 'wall';
   if (p.mode === 'wall') {
     const b = p.wallBox;
     if (!b || b.destroyed) {
@@ -803,7 +804,7 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
       }
 
       if (p.mode === 'wall') {
-        const wallRight = { x: -p.wallNormal.z, y: 0, z: p.wallNormal.x };
+        const wallRight = { x: p.wallNormal.z, y: 0, z: -p.wallNormal.x };
         const spd = (input.sprintHeld ? 24.0 : 12.5) * (p.chargeHolding ? 0.2 : 1.0);
         p.vel.x = wallRight.x * input.moveX * spd;
         p.vel.y = input.moveZ * spd;
@@ -814,26 +815,40 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
 
         if (Math.abs(p.wallNormal.x) > 0.5) {
           p.pos.x = p.wallNormal.x > 0 ? b.maxX + HULK_RADIUS : b.minX - HULK_RADIUS;
-          if (p.pos.z < b.minZ - 0.3 || p.pos.z > b.maxZ + 0.3) p.mode = 'air';
+          if (p.pos.z < b.minZ - 0.3 || p.pos.z > b.maxZ + 0.3) {
+            p.mode = 'air';
+            p.wallBox = null;
+            p.wallCooldown = 0.4;
+          }
         } else {
           p.pos.z = p.wallNormal.z > 0 ? b.maxZ + HULK_RADIUS : b.minZ - HULK_RADIUS;
-          if (p.pos.x < b.minX - 0.3 || p.pos.x > b.maxX + 0.3) p.mode = 'air';
+          if (p.pos.x < b.minX - 0.3 || p.pos.x > b.maxX + 0.3) {
+            p.mode = 'air';
+            p.wallBox = null;
+            p.wallCooldown = 0.4;
+          }
         }
 
-        if (p.pos.y >= b.maxY - 0.2) {
-          p.pos.y = b.maxY + 0.1;
-          p.pos.x -= p.wallNormal.x * 1.5;
-          p.pos.z -= p.wallNormal.z * 1.5;
-          p.vel.x = -p.wallNormal.x * 10;
-          p.vel.y = 11;
-          p.vel.z = -p.wallNormal.z * 10;
+        if (p.mode === 'wall' && p.pos.y >= b.maxY - 0.2) {
+          p.pos.y = b.maxY + 0.12;
+          p.pos.x = clamp(p.pos.x - p.wallNormal.x * 1.5, b.minX + 0.8, b.maxX - 0.8);
+          p.pos.z = clamp(p.pos.z - p.wallNormal.z * 1.5, b.minZ + 0.8, b.maxZ - 0.8);
+          p.vel.x = -p.wallNormal.x * 8;
+          p.vel.y = 9.5;
+          p.vel.z = -p.wallNormal.z * 8;
           p.mode = 'air';
           p.wallBox = null;
-          p.wallCooldown = 0.3;
-        } else if (p.pos.y <= 0.05 && input.moveZ < -0.1) {
+          p.wallCooldown = 0.5;
+        } else if (p.mode === 'wall' && p.pos.y <= 0.1 && input.moveZ < -0.1) {
+          p.pos.x += p.wallNormal.x * 0.7;
+          p.pos.z += p.wallNormal.z * 0.7;
           p.pos.y = 0;
+          p.vel.y = 0;
           p.mode = 'ground';
           p.wallBox = null;
+          p.wallCooldown = 0.5;
+        } else if (p.mode === 'wall' && p.pos.y < 0.08) {
+          p.pos.y = 0.08;
         }
       }
     }
@@ -932,7 +947,7 @@ export function stepHulkPhysics(p, input, city, camYaw, camPitch, dt, enemies = 
   }
 
   // === BUILDING & DESTRUCTIBLE COLLISIONS (WALL-RUN / ROOFTOP LANDING) ===
-  if (p.mode !== 'wall') {
+  if (!startedInWall && p.mode !== 'wall') {
     const solids = getAllSolidBoxes(city);
     for (const b of solids) {
       if (p.pos.y > b.maxY + 0.35) continue;
