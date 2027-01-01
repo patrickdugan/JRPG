@@ -1,0 +1,19 @@
+{
+  "schema": "jrpg-pages-games/v1",
+  "sources": [
+    {
+      "game": "gagamba-kid",
+      "source_commit": "aec9b3da3a2830d07e2880f2c5d020408da00c82",
+      "source_site_tree": "9b728ac6997904752f39e114e5724ddf64dcfadd",
+      "packaged_tree": "3e43b8578ee6d3ba0008a66fb96d6105c17c0fac",
+      "change": "Scope service-worker cache cleanup to this game only"
+    },
+    {
+      "game": "hulk-smash",
+      "source_commit": "28bb08cfd4bd9973c7bc09efc01f4d1d709a34a6",
+      "source_site_tree": "f08c44dc76cd03a592ea9a30daa0b0c9f8476ce8",
+      "packaged_tree": "ab62df60f5f79e16c64581cc0e2850314502913f",
+      "change": "Scope service-worker cache cleanup to this game only"
+    }
+  ]
+}
