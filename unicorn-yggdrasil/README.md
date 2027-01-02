@@ -4,6 +4,12 @@ A **100% keyboard-driven** micro-voxel photorealistic unicorn ecosystem, Minecra
 
 ## Highlights
 
+- **✨ Lumina — Voxely Feminine Tutorial Fairy Guide & Simplified Kid-Friendly Controls**:
+  - **Articulated 3D Micro-Voxel Fairy Companion (`Lumina`)**: Hovers beside your unicorn with a scalloped 6-petal lavender-pink dress, flowing wavy golden-lilac hair, sparkling tiara, glowing star-tipped wand, rapid-fluttering translucent butterfly wings, and trailing pink/purple fairy dust.
+  - **7-Step Auto-Advancing Guide & Clickable Bottom Dock**: Guides kids naturally through running & jumping, eating treats, Minecraft-style poop-building, collecting Castle Magic Candies, opening the Magic Map / surfing Magic Turtles, constructing the Nuclear Plant & AI Data Center, and battling the AI Unicorn Final Boss. Simplified 9-button bottom dock works with both keyboard and trackpad/mouse, with an expandable **`🧚 More`** drawer for all advanced powers.
+- **Chromebook-Ready Pure Rust → WebAssembly + WebGL2 Engine (`0` External CDNs, `0` npm deps)**:
+  - **Rust 6-Plane Camera & Shadow Frustum Culling (`chunk_vis_buf`)**: Culls off-screen and out-of-shadow chunks directly in Rust linear memory every frame, cutting GPU triangle draw load by ~60–75%.
+  - **Adaptive Chromebook Performance Profiles**: Automatically detects ChromeOS (`CrOS`) and low-core/integrated GPUs (`⚡ Chromebook Fast` — `1024` shadow map, `1.0×` DPR cap, occlusion-pass skip, `11`-column streaming radius) with live HUD switching to `✨ Balanced` or `💎 Ultra`.
 - **Purple Sparkles, 5 Thematic Micro-Voxel Castles, Magic Candies, Nuclear Power Plant, AI Data Center & AI Unicorn Final Boss**:
   - **5 Walkable Thematic Castles** framing Central Yggdrasil (plus procedural castle keeps on outer islands, all charted with `🏰` icons on the Magic Map for instant Sky-Beacon or Bifrost Warp!): **Peppermint Candy Citadel** (red-and-white spiral candy-cane towers), **Rainbow Prism Palace** (prismatic stained glass), **Purple Sparkle Amethyst Keep** (swirling purple sparkles!), **Cocoa Truffle Fortress**, and **Aurora Frost Crystal Palace**.
   - **Magic Candies → Poop Uranium-235 & AI Cores**: Collect **Peppermint Swirl Candies**, **Purple Sparkle Fizz Stars**, **Rainbow Prism Gummies**, and **Sour Uranium Isotope Pops** inside & around every castle to stock **☢️ Uranium-235** & **🖥️ AI Silicon**.

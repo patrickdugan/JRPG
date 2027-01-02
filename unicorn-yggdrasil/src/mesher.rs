@@ -89,6 +89,8 @@ impl MeshBuffers {
 pub struct ChunkMesh {
     pub mesh: MeshBuffers,
     pub version: u32,
+    pub key: (i32, usize, i32),
+    pub active: bool,
 }
 
 /// Zero-copy slot-pooled streaming chunk mesh manager!
@@ -133,6 +135,7 @@ impl ChunkMeshPool {
             self.verts_total = self.verts_total.saturating_sub(slot.mesh.vertices.len());
             self.tris_total = self.tris_total.saturating_sub(slot.mesh.indices.len() / 3);
             slot.mesh.clear();
+            slot.active = false;
             slot.version = slot.version.wrapping_add(1).max(1);
             self.free_slots.push(sid);
         }
@@ -157,6 +160,8 @@ impl ChunkMeshPool {
         self.verts_total += temp.vertices.len();
         self.tris_total += temp.indices.len() / 3;
         slot.mesh = temp;
+        slot.key = key;
+        slot.active = true;
         slot.version = slot.version.wrapping_add(1).max(1);
     }
 

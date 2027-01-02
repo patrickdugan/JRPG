@@ -4,8 +4,30 @@
 // Sky-Beacon Waypoints & Bifrost Horn-Warp!), Minecraft Poop-to-Build, Magic Sea Turtle Surfing,
 // Storms & Lightning, 7m Mega-Tsunamis, Hoof Digging, Water Physics, and Seed Randomizer.
 
-import { PhotorealisticVoxelRenderer } from './renderer.js?v=12';
-import { Soundscape } from './audio.js?v=12';
+import { PhotorealisticVoxelRenderer } from './renderer.js?v=13';
+import { Soundscape } from './audio.js?v=13';
+
+function detectDefaultPerfProfile(canvas) {
+  const urlPerf = parseInt(new URLSearchParams(window.location.search).get('perf') || '', 10);
+  if (urlPerf === 0 || urlPerf === 1 || urlPerf === 2) return urlPerf;
+  const ua = navigator.userAgent || '';
+  if (/CrOS/i.test(ua)) return 0; // Chromebook Fast by default on ChromeOS!
+  if ((navigator.hardwareConcurrency || 8) <= 4) return 0;
+  try {
+    const tmp = document.createElement('canvas');
+    const gl = tmp.getContext('webgl2');
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const ren = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      if (/SwiftShader|llvmpipe|Mali|Adreno|PowerVR|Intel\(R\)\s+(UHD|HD)\s+Graphics|Celeron/i.test(ren)) {
+        return 0;
+      }
+    }
+  } catch (_) {}
+  return 1; // Balanced on regular laptops & desktops
+}
+
+const PERF_LABELS = ['⚡ Fast', '✨ Balanced', '💎 Ultra'];
 
 const KEY_BITS = {
   KeyW: 1 << 0, ArrowUp: 1 << 0,
@@ -77,13 +99,13 @@ async function boot() {
   fillEl.style.width = '42%';
   statusEl.textContent = 'Fetching Rust WebAssembly binary (unicorn_yggdrasil.wasm)…';
 
-  const resp = await fetch('./unicorn_yggdrasil.wasm?v=12', { cache: 'no-cache' });
+  const resp = await fetch('./unicorn_yggdrasil.wasm?v=13', { cache: 'no-cache' });
   if (!resp.ok) {
     throw new Error(`Failed to fetch unicorn_yggdrasil.wasm (${resp.status})`);
   }
   const bytes = await resp.arrayBuffer();
   fillEl.style.width = '68%';
-  statusEl.textContent = 'Generating Central Yggdrasil, 10×5 Randomized Archipelago & Continent in Rust…';
+  statusEl.textContent = 'Generating Central Yggdrasil, Lumina Fairy Guide, Castles & Magic Map in Rust…';
 
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
@@ -99,8 +121,15 @@ async function boot() {
   fillEl.style.width = '90%';
   statusEl.textContent = `Meshed ${worldTris.toLocaleString()} chunked micro-voxel tris in ${genMs} ms! Starting WebGL2 HDR…`;
 
-  const renderer = new PhotorealisticVoxelRenderer(canvas, wasm);
+  const defaultPerf = detectDefaultPerfProfile(canvas);
+  const renderer = new PhotorealisticVoxelRenderer(canvas, wasm, defaultPerf);
   const sound = new Soundscape();
+
+  // Show subtle "← Games" link when hosted under Kids Games portal!
+  const backLink = document.getElementById('kidsgames-back');
+  if (backLink && (/kidsgames/i.test(window.location.href) || /unicorn-yggdrasil/i.test(window.location.pathname))) {
+    backLink.classList.remove('hidden');
+  }
 
   let keyMask = 0;
   let hudVisible = true;
@@ -832,8 +861,11 @@ async function boot() {
     if (open) {
       inspectorOpen = false;
       modalEl.classList.add('hidden');
+      document.getElementById('more-keys-drawer')?.classList.add('hidden');
+      document.getElementById('fairy-guide')?.classList.remove('drawer-hide');
       keyMask = 0;
       wasm.set_keys(0);
+      wasm.trigger_action(28); // Notify Lumina Fairy Guide (Step 5)!
       // Open cleanly centered on Central Yggdrasil (0, 0) showing the whole Archipelago & Continent!
       mapCenterX = 0;
       mapCenterZ = 0;
@@ -849,6 +881,12 @@ async function boot() {
     }
   }
 
+  function applyPerfProfile(p) {
+    renderer.setPerfProfile(p);
+    latestHud = readHudJson(wasm);
+    updateHudDom(latestHud, fpsDisplay);
+  }
+
   window.__YGGDRASIL = {
     wasm,
     renderer,
@@ -857,6 +895,7 @@ async function boot() {
     setMapOpen,
     setWaypoint: setWaypointAt,
     warpTo: warpToCoords,
+    setPerfProfile: applyPerfProfile,
     triggerAction: (a) => {
       wasm.trigger_action(a);
       latestHud = readHudJson(wasm);
@@ -952,6 +991,106 @@ async function boot() {
       setMapOpen(true);
     });
   }
+
+  // Lumina Fairy Guide Buttons
+  document.getElementById('btn-fairy-next')?.addEventListener('click', (e) => {
+    sound.unlock();
+    wasm.trigger_action(26);
+    latestHud = readHudJson(wasm);
+    updateHudDom(latestHud, fpsDisplay);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+  document.getElementById('btn-fairy-close')?.addEventListener('click', (e) => {
+    wasm.trigger_action(27);
+    latestHud = readHudJson(wasm);
+    updateHudDom(latestHud, fpsDisplay);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+  document.getElementById('btn-fairy-restore')?.addEventListener('click', (e) => {
+    sound.unlock();
+    wasm.trigger_action(27);
+    latestHud = readHudJson(wasm);
+    updateHudDom(latestHud, fpsDisplay);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+
+  // Chromebook / Graphics Speed Pill & Drawer Options
+  document.getElementById('btn-perf-mode')?.addEventListener('click', (e) => {
+    applyPerfProfile((renderer.perfProfile + 1) % 3);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+  document.querySelectorAll('.perf-opt').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const p = parseInt(btn.getAttribute('data-perf') || '1', 10);
+      applyPerfProfile(p);
+      e.currentTarget.blur();
+      canvas.focus();
+    });
+  });
+
+  // Simplified Bottom Action Dock & Expandable More Powers Drawer
+  const moreDrawer = document.getElementById('more-keys-drawer');
+  const setDrawerOpen = (open) => {
+    moreDrawer?.classList.toggle('hidden', !open);
+    document.getElementById('fairy-guide')?.classList.toggle('drawer-hide', open);
+  };
+  document.getElementById('btn-more-keys')?.addEventListener('click', (e) => {
+    sound.unlock();
+    const nextOpen = moreDrawer?.classList.contains('hidden');
+    setDrawerOpen(!!nextOpen);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+  document.getElementById('btn-more-close')?.addEventListener('click', (e) => {
+    setDrawerOpen(false);
+    e.currentTarget.blur();
+    canvas.focus();
+  });
+
+  document.querySelectorAll('[data-act]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      sound.unlock();
+      const act = btn.getAttribute('data-act');
+      if (act === 'jump') {
+        keyMask |= (1 << 5);
+        wasm.set_keys(keyMask);
+        setTimeout(() => {
+          keyMask &= ~(1 << 5);
+          wasm.set_keys(keyMask);
+        }, 160);
+      } else if (act === 'map') {
+        setMapOpen(!mapOpen);
+      } else if (act === 'genetics') {
+        inspectorOpen = !inspectorOpen;
+        modalEl.classList.toggle('hidden', !inspectorOpen);
+        setDrawerOpen(false);
+        if (inspectorOpen && latestHud) {
+          inspectIdx = latestHud.activeIdx;
+          renderGeneticsModal(latestHud, inspectIdx, selectFromInspector);
+        }
+      } else if (act === 'seed') {
+        randomizeSeedWorld();
+      } else if (act === 'mute') {
+        sound.toggleMute();
+      } else if (act === 'hud') {
+        hudVisible = !hudVisible;
+        hudEl.classList.toggle('hidden', !hudVisible);
+      } else {
+        const num = parseInt(act || '0', 10);
+        if (num > 0) {
+          wasm.trigger_action(num);
+          latestHud = readHudJson(wasm);
+          updateHudDom(latestHud, fpsDisplay);
+        }
+      }
+      e.currentTarget.blur();
+      canvas.focus();
+    });
+  });
 
   // Magic World Atlas Toolbar Buttons
   document.getElementById('btn-map-close')?.addEventListener('click', () => setMapOpen(false));
@@ -1231,6 +1370,14 @@ async function boot() {
       return;
     }
 
+    if ((code === 'Slash' || code === 'F1') && !e.repeat) {
+      e.preventDefault();
+      wasm.trigger_action(26); // Advance/show Lumina Fairy Guide tip!
+      latestHud = readHudJson(wasm);
+      updateHudDom(latestHud, fpsDisplay);
+      return;
+    }
+
     if (KEY_BITS[code]) {
       keyMask |= KEY_BITS[code];
       wasm.set_keys(keyMask);
@@ -1466,7 +1613,8 @@ function updateHudDom(hud, fps = 60) {
 
   document.getElementById('hud-theme').textContent = hud.region || hud.worldTheme;
   document.getElementById('hud-seed').textContent = `${hud.worldSeed}`;
-  document.getElementById('hud-biome').textContent = hud.biome;
+  const biomeEl = document.getElementById('hud-biome');
+  if (biomeEl) biomeEl.textContent = hud.biome;
   const compassEl = document.getElementById('hud-compass');
   if (compassEl) {
     compassEl.textContent = hud.compass || '';
@@ -1476,14 +1624,20 @@ function updateHudDom(hud, fps = 60) {
     const contTag = hud.continentFound ? '★ Continent Found' : `${hud.islandsFound || 0} Isles`;
     exploreEl.textContent = `X:${hud.posX ?? 0} Z:${hud.posZ ?? 0} • ${contTag}`;
   }
-  document.getElementById('hud-alt').textContent = `${hud.altitude.toFixed(1)}m • ${hud.zoomDist.toFixed(0)}m zoom`;
-  document.getElementById('hud-light').textContent = hud.lighting;
-  document.getElementById('hud-cam').textContent = hud.camera;
-  document.getElementById('hud-wave').textContent = hud.tsunamiActive
-    ? `⚠ 7m MEGA-TSUNAMI!`
-    : hud.surgeActive
-      ? `SURGE (${Math.round(hud.surgeRadius)}m)!`
-      : `Next wave in ${hud.waveCooldown}s`;
+  const altEl = document.getElementById('hud-alt');
+  if (altEl) altEl.textContent = `${hud.altitude.toFixed(1)}m • ${hud.zoomDist.toFixed(0)}m zoom`;
+  const lightEl = document.getElementById('hud-light');
+  if (lightEl) lightEl.textContent = hud.lighting;
+  const camEl = document.getElementById('hud-cam');
+  if (camEl) camEl.textContent = hud.camera;
+  const waveEl = document.getElementById('hud-wave');
+  if (waveEl) {
+    waveEl.textContent = hud.tsunamiActive
+      ? `⚠ 7m MEGA-TSUNAMI!`
+      : hud.surgeActive
+        ? `SURGE (${Math.round(hud.surgeRadius)}m)!`
+        : `Next wave in ${hud.waveCooldown}s`;
+  }
   const weatherEl = document.getElementById('hud-weather');
   if (weatherEl) {
     weatherEl.textContent = hud.tsunamiActive ? `${hud.weather} • TSUNAMI!` : hud.weather;
@@ -1491,7 +1645,17 @@ function updateHudDom(hud, fps = 60) {
   }
   const buildEl = document.getElementById('hud-build');
   if (buildEl) {
-    buildEl.textContent = `${hud.buildMat} • C:${hud.stockConcrete} M:${hud.stockMetal} R:${hud.stockRainbow}`;
+    const matName = hud.buildMat || 'Cocoa Concrete';
+    const curStock = matName.includes('Uranium')
+      ? (hud.stockUranium ?? 0)
+      : matName.includes('AI')
+        ? (hud.stockSilicon ?? 0)
+        : matName.includes('Rainbow')
+          ? (hud.stockRainbow ?? 0)
+          : matName.includes('Meta')
+            ? (hud.stockMetal ?? 0)
+            : (hud.stockConcrete ?? 0);
+    buildEl.textContent = `${matName} (${curStock})`;
   }
   const candyEl = document.getElementById('hud-candy');
   if (candyEl) {
@@ -1534,6 +1698,32 @@ function updateHudDom(hud, fps = 60) {
       document.getElementById('boss-attack-hint').textContent = `${hud.bossAttack || ''} • [4] Horn Beam • [6→5] ☢️ Uranium Bomb • [Y] Spire • [V/9] Wave`;
     }
   }
+
+  // Lumina Tutorial Fairy Guide Speech Bubble
+  const fairyBox = document.getElementById('fairy-guide');
+  const fairyRestore = document.getElementById('btn-fairy-restore');
+  if (fairyBox && fairyRestore) {
+    const fVis = hud.fairyVisible !== false;
+    fairyBox.classList.toggle('hidden', !fVis);
+    fairyRestore.classList.toggle('hidden', fVis);
+    const step = hud.fairyStep ?? 1;
+    const total = hud.fairyTotal ?? 7;
+    document.getElementById('fairy-step-pill').textContent = step > total ? '✨ Master' : `Step ${step}/${total}`;
+    document.getElementById('fairy-title').textContent = hud.fairyTitle || "Hi! I'm Lumina!";
+    document.getElementById('fairy-msg').textContent = hud.fairyMsg || '';
+    document.getElementById('fairy-hint').textContent = hud.fairyHint || '';
+  }
+
+  // Chromebook / Graphics Speed indicator
+  const prof = hud.perfProfile ?? 1;
+  const perfBtn = document.getElementById('btn-perf-mode');
+  if (perfBtn) {
+    perfBtn.textContent = PERF_LABELS[prof] || '✨ Balanced';
+  }
+  document.querySelectorAll('.perf-opt').forEach((el) => {
+    el.classList.toggle('active', parseInt(el.getAttribute('data-perf') || '-1', 10) === prof);
+  });
+
   const surfEl = document.getElementById('hud-surf');
   if (surfEl) {
     surfEl.textContent = hud.ridingTurtle
@@ -1541,10 +1731,14 @@ function updateHudDom(hud, fps = 60) {
       : `Ready [8/J]`;
     surfEl.classList.toggle('rainbow-text', !!hud.ridingTurtle);
   }
-  document.getElementById('hud-sculpt').textContent = `${hud.blocksBuilt} built • ${hud.dugVoxels} dug`;
-  document.getElementById('hud-herd').textContent = `${hud.herdCount} Unicorns (${hud.totalBred} bred)`;
-  document.getElementById('hud-fps').textContent = `${fps} FPS`;
-  document.getElementById('hud-tris').textContent = `${Math.round(hud.worldTris / 1000)}k tris • Rust WASM`;
+  const sculptEl = document.getElementById('hud-sculpt');
+  if (sculptEl) sculptEl.textContent = `${hud.blocksBuilt} built • ${hud.dugVoxels} dug`;
+  const herdEl = document.getElementById('hud-herd');
+  if (herdEl) herdEl.textContent = `${hud.herdCount} Unicorns (${hud.totalBred} bred)`;
+  const fpsEl = document.getElementById('hud-fps');
+  if (fpsEl) fpsEl.textContent = `${fps} FPS`;
+  const trisEl = document.getElementById('hud-tris');
+  if (trisEl) trisEl.textContent = `${Math.round(hud.worldTris / 1000)}k tris • Rust WASM`;
 
   const bannerEl2 = document.getElementById('banner');
   if (hud.bannerTimer > 0.05 && hud.banner) {

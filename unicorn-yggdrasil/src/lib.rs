@@ -79,6 +79,14 @@ fn get_turtle_mesh<'a>(eng: &'a Engine, part_idx: usize) -> &'a MeshBuffers {
     }
 }
 
+fn get_fairy_mesh<'a>(eng: &'a Engine, part_idx: usize) -> &'a MeshBuffers {
+    match part_idx {
+        0 => &eng.fairy_meshes.body,
+        1 => &eng.fairy_meshes.wing_left,
+        _ => &eng.fairy_meshes.wing_right,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn init_engine(seed: u32) -> u32 {
     let eng = Engine::new(seed as u64);
@@ -100,6 +108,11 @@ pub extern "C" fn regenerate_world(seed: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn set_viewport(w: f32, h: f32) {
     with_engine_mut(|e| e.set_viewport(w, h));
+}
+
+#[no_mangle]
+pub extern "C" fn set_perf_profile(profile: u32) {
+    with_engine_mut(|e| e.set_perf_profile(profile as u8));
 }
 
 #[no_mangle]
@@ -183,6 +196,16 @@ pub extern "C" fn chunk_ibo_ptr(cid: usize) -> *const u32 {
 #[no_mangle]
 pub extern "C" fn chunk_ibo_len(cid: usize) -> usize {
     with_engine(|e| e.mesh_pool.slots.get(cid).map(|c| c.mesh.indices.len()).unwrap_or(0))
+}
+
+#[no_mangle]
+pub extern "C" fn chunk_vis_ptr() -> *const u8 {
+    with_engine(|e| e.chunk_vis_buf.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn chunk_vis_len() -> usize {
+    with_engine(|e| e.chunk_vis_buf.len())
 }
 
 // --- Articulated Unicorn Mesh Pointers ---
@@ -293,6 +316,27 @@ pub extern "C" fn boss_ibo_ptr(part_idx: usize) -> *const u32 {
 #[no_mangle]
 pub extern "C" fn boss_ibo_len(part_idx: usize) -> usize {
     with_engine(|e| get_boss_part_mesh(e, part_idx).indices.len())
+}
+
+// --- Voxely Feminine Tutorial Fairy Guide (Lumina) Mesh Pointers ---
+#[no_mangle]
+pub extern "C" fn fairy_vbo_ptr(part_idx: usize) -> *const u8 {
+    with_engine(|e| get_fairy_mesh(e, part_idx).vertices.as_ptr() as *const u8)
+}
+
+#[no_mangle]
+pub extern "C" fn fairy_vbo_bytes(part_idx: usize) -> usize {
+    with_engine(|e| get_fairy_mesh(e, part_idx).vertices.len() * std::mem::size_of::<VoxelVertex>())
+}
+
+#[no_mangle]
+pub extern "C" fn fairy_ibo_ptr(part_idx: usize) -> *const u32 {
+    with_engine(|e| get_fairy_mesh(e, part_idx).indices.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn fairy_ibo_len(part_idx: usize) -> usize {
+    with_engine(|e| get_fairy_mesh(e, part_idx).indices.len())
 }
 
 // --- Per-Frame GPU Uniforms, Draw Commands, Lights, Ripples, Particles & HUD JSON ---
@@ -802,5 +846,75 @@ mod tests {
         assert!(eng.magic_map_json.contains("Peppermint Candy Citadel"));
         assert!(eng.magic_map_json.contains("\"nuclearPlant\":{\"built\":true"));
         assert!(eng.magic_map_json.contains("\"dataCenter\":{\"built\":true"));
+    }
+
+    #[test]
+    fn test_tutorial_fairy_frustum_culling_and_chromebook_profile() {
+        use crate::sim::{ACT_BUILD_FACILITY, ACT_FAIRY_NEXT_TIP, ACT_FAIRY_TOGGLE, ACT_MARK_MAP_OPENED};
+
+        let mut eng = Engine::new(2026);
+        // 1. Verify Lumina the voxely feminine fairy mesh & HUD exposure
+        assert!(eng.fairy_meshes.body.vertices.len() > 800, "Fairy body should be finely micro-voxel sculpted");
+        assert!(eng.fairy_meshes.wing_left.vertices.len() > 150, "Fairy left butterfly wing should be sculpted");
+        assert!(eng.fairy_meshes.wing_right.vertices.len() > 150, "Fairy right butterfly wing should be sculpted");
+        assert_eq!(eng.fairy.step, 1);
+        assert!(eng.fairy.guide_visible);
+        assert!(eng.hud_json.contains("\"fairyTitle\":\"Hi! I'm Lumina"));
+
+        // 2. Verify Rust 6-plane frustum culling works & culls off-screen chunks!
+        assert_eq!(eng.chunk_vis_buf.len(), eng.mesh_pool.slots.len());
+        let active_slots = eng.mesh_pool.slots.iter().filter(|s| s.active && !s.mesh.indices.is_empty()).count();
+        let cam_visible = eng.chunk_vis_buf.iter().filter(|&&m| (m & 1) != 0).count();
+        let shadow_visible = eng.chunk_vis_buf.iter().filter(|&&m| (m & 2) != 0).count();
+        println!(
+            "Rust Frustum Culling: active={} chunks -> cam_visible={} ({:.0}%), shadow_visible={} ({:.0}%)",
+            active_slots,
+            cam_visible,
+            (cam_visible as f32 / active_slots.max(1) as f32) * 100.0,
+            shadow_visible,
+            (shadow_visible as f32 / active_slots.max(1) as f32) * 100.0
+        );
+        assert!(cam_visible > 10 && cam_visible < active_slots, "Frustum culling must keep visible chunks and cull behind-camera chunks!");
+
+        // 3. Verify progressive auto-advancing Fairy Tutorial steps (1 -> 7)
+        eng.set_keys(KEY_FORWARD | KEY_JUMP);
+        for _ in 0..40 { eng.tick(1.0 / 60.0); }
+        eng.set_keys(0);
+        assert_eq!(eng.fairy.step, 2, "Moving + jumping should advance Lumina to Step 2!");
+
+        eng.trigger_action(ACT_EAT);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.fairy.step, 3, "Eating a treat should advance Lumina to Step 3!");
+
+        eng.trigger_action(ACT_POOP_BUILD);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.fairy.step, 4, "Poop-building a block should advance Lumina to Step 4!");
+
+        let cpos = eng.candies[0].pos;
+        eng.unicorns[0].pos = cpos;
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.fairy.step, 5, "Collecting a Magic Candy should advance Lumina to Step 5!");
+
+        eng.trigger_action(ACT_MARK_MAP_OPENED);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.fairy.step, 6, "Opening Magic Map should advance Lumina to Step 6!");
+
+        eng.stock_uranium = 8;
+        eng.trigger_action(ACT_BUILD_FACILITY);
+        eng.tick(1.0 / 60.0);
+        assert_eq!(eng.fairy.step, 7, "Building Nuclear Plant Stage 1 should advance Lumina to Step 7!");
+
+        eng.trigger_action(ACT_FAIRY_NEXT_TIP);
+        assert_eq!(eng.fairy.step, 8);
+        eng.trigger_action(ACT_FAIRY_TOGGLE);
+        assert!(!eng.fairy.guide_visible);
+
+        // 4. Verify Chromebook Fast profile (0) applies cleanly and tightens shadow frustum culling!
+        eng.set_perf_profile(0);
+        assert_eq!(eng.perf_profile, 0);
+        assert!(eng.hud_json.contains("\"perfProfile\":0"));
+        let cb_active = eng.mesh_pool.slots.iter().filter(|s| s.active && !s.mesh.indices.is_empty()).count();
+        let cb_shadow = eng.chunk_vis_buf.iter().filter(|&&m| (m & 2) != 0).count();
+        assert!(cb_shadow < cb_active, "Chromebook Fast mode should cull far shadow chunks too ({} < {})", cb_shadow, cb_active);
     }
 }

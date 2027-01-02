@@ -1419,3 +1419,316 @@ pub fn build_ai_boss_meshes() -> UnicornMeshes {
         wing_right: make_cyber_wing(-1),
     }
 }
+
+// =============================================================================
+// LUMINA — VOXELY FEMININE TUTORIAL FAIRY GUIDE (Articulated Micro-Voxel!)
+// =============================================================================
+
+/// Articulated micro-voxel feminine Fairy Guide (`group = 4.0`, parts `0=body, 1=wing_left, 2=wing_right`)!
+pub struct FairyMeshes {
+    pub body: MeshBuffers,
+    pub wing_left: MeshBuffers,
+    pub wing_right: MeshBuffers,
+}
+
+pub const FAIRY_MICRO_SCALE: f32 = 0.032; // Ultra-cute 3.2cm micro-voxels (~0.92m tall hovering fairy!)
+
+pub fn build_fairy_meshes() -> FairyMeshes {
+    let skin = MicroVoxelCell {
+        solid: true,
+        rgb: [255, 224, 214],
+        roughness: 110,
+        metallic: 6,
+        emissive: to_u8(0.35 / 3.0),
+        sss: 170,
+        rainbow: 15,
+    };
+    let blush = MicroVoxelCell {
+        solid: true,
+        rgb: [255, 162, 198],
+        roughness: 95,
+        metallic: 10,
+        emissive: to_u8(0.55 / 3.0),
+        sss: 185,
+        rainbow: 25,
+    };
+    let eye_sparkle = MicroVoxelCell {
+        solid: true,
+        rgb: [120, 232, 255],
+        roughness: 12,
+        metallic: 80,
+        emissive: to_u8(1.85 / 3.0),
+        sss: 90,
+        rainbow: 120,
+    };
+    let eye_dark = MicroVoxelCell {
+        solid: true,
+        rgb: [46, 22, 82],
+        roughness: 18,
+        metallic: 30,
+        emissive: 10,
+        sss: 0,
+        rainbow: 0,
+    };
+    let tiara_gold = MicroVoxelCell {
+        solid: true,
+        rgb: [255, 218, 96],
+        roughness: 20,
+        metallic: 190,
+        emissive: to_u8(2.1 / 3.0),
+        sss: 80,
+        rainbow: 90,
+    };
+    let tiara_gem = MicroVoxelCell {
+        solid: true,
+        rgb: [216, 102, 255],
+        roughness: 12,
+        metallic: 120,
+        emissive: to_u8(2.6 / 3.0),
+        sss: 200,
+        rainbow: 190,
+    };
+    let wand_star = MicroVoxelCell {
+        solid: true,
+        rgb: [255, 234, 118],
+        roughness: 12,
+        metallic: 160,
+        emissive: to_u8(2.85 / 3.0),
+        sss: 210,
+        rainbow: 210,
+    };
+
+    // 0. Feminine Fairy Body: Flared Layered Lavender-Pink Petal Dress, Flowing Golden-Rose Hair, Tiara & Star Wand!
+    let body = {
+        let mut g = MicroGrid::new(18, 30, 16);
+
+        // Graceful dangling dainty shoes & legs peeking softly under the petal dress (y = 1..6)
+        let slipper = MicroVoxelCell {
+            solid: true,
+            rgb: [255, 132, 212],
+            roughness: 42,
+            metallic: 60,
+            emissive: to_u8(0.95 / 3.0),
+            sss: 120,
+            rainbow: 110,
+        };
+        for y in 1..=5i32 {
+            let m = if y <= 2 { slipper } else { skin };
+            g.set(7, y, 8, m);
+            g.set(10, y, 8, m);
+            if y == 1 {
+                g.set(7, y, 9, slipper);
+                g.set(10, y, 9, slipper);
+            }
+        }
+
+        // Flared scalloped Lavender-Rose Fairy Petal Dress Skirt (y = 4..13)
+        for y in 4..=13i32 {
+            let t = (y - 4) as f32 / 9.0; // 0 = scalloped hem, 1 = slender waist
+            let base_r = 5.2 - t * 3.1;
+            for z in 2..14i32 {
+                for x in 3..15i32 {
+                    let dx = x as f32 - 8.5;
+                    let dz = z as f32 - 8.0;
+                    let r = dx.hypot(dz);
+                    let ang = dz.atan2(dx);
+                    // Scalloped 6-petal flower hem flare!
+                    let petal = (ang * 6.0).cos() * (1.0 - t) * 0.95;
+                    if r <= base_r + petal && (y >= 11 || r >= base_r + petal - 2.2) {
+                        let is_hem = y <= 6 || r > base_r + petal - 0.8;
+                        let is_sash = y == 13;
+                        let col = if is_sash {
+                            [1.0, 0.80, 0.24]
+                        } else if is_hem {
+                            [0.98, 0.44, 0.86] // Crisp rose-magenta scalloped petal edge!
+                        } else {
+                            blend_rgb([0.62, 0.20, 0.92], [0.96, 0.34, 0.74], t * 0.75 + (ang.sin() * 0.25 + 0.25))
+                        };
+                        g.set(
+                            x, y, z,
+                            MicroVoxelCell {
+                                solid: true,
+                                rgb: rgb_u8(col),
+                                roughness: if is_sash { 28 } else { 62 },
+                                metallic: if is_sash { 170 } else { 35 },
+                                emissive: to_u8((if is_sash { 0.85 } else if is_hem { 0.45 } else { 0.26 }) / 3.0),
+                                sss: 165,
+                                rainbow: if is_hem { 120 } else { 70 },
+                            },
+                        );
+                    }
+                }
+            }
+        }
+
+        // Fitted Shimmering Bodice & Delicate Shoulders (y = 14..19)
+        for y in 14..=18i32 {
+            let rx = if y == 14 { 2.1 } else if y <= 16 { 2.5 } else { 2.2 };
+            let rz = if y <= 16 { 2.1 } else { 1.8 };
+            for z in 5..11i32 {
+                for x in 5..13i32 {
+                    let dx = (x as f32 - 8.5) / rx;
+                    let dz = (z as f32 - 8.0) / rz;
+                    if dx * dx + dz * dz <= 1.0 {
+                        let is_bodice = y <= 16 || (y == 17 && (x == 7 || x == 10));
+                        let cell = if is_bodice {
+                            MicroVoxelCell {
+                                solid: true,
+                                rgb: [212, 84, 228],
+                                roughness: 54,
+                                metallic: 45,
+                                emissive: to_u8(0.32 / 3.0),
+                                sss: 145,
+                                rainbow: 90,
+                            }
+                        } else {
+                            skin
+                        };
+                        g.set(x, y, z, cell);
+                    }
+                }
+            }
+        }
+
+        // Slender neck
+        g.set(8, 19, 8, skin);
+        g.set(9, 19, 8, skin);
+
+        // Graceful arms: left arm gently raised, right arm holding glowing Star Fairy Wand!
+        for step in 0..4i32 {
+            g.set(5 - step / 2, 17 - step / 2, 8 + step / 2, skin);
+            g.set(12 + step / 2, 17 + step / 2, 9 + step / 2, skin);
+        }
+        // Star-Tipped Magic Fairy Wand in right hand (+X, +Z)!
+        for ws in 0..7i32 {
+            g.set(14, 18 + ws, 11 + ws / 3, tiara_gold);
+        }
+        // Sparkling 3D Star Tip on Wand!
+        for &(ox, oy, oz) in &[(0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+            g.set(14 + ox, 25 + oy, 13 + oz, if ox == 0 && oy == 0 && oz == 0 { wand_star } else { tiara_gem });
+        }
+
+        // Expressive Cute Feminine Head (y = 20..26)
+        for y in 20..=26i32 {
+            for z in 5..12i32 {
+                for x in 5..13i32 {
+                    let dx = (x as f32 - 8.5) / 3.1;
+                    let dy = (y as f32 - 23.0) / 3.2;
+                    let dz = (z as f32 - 8.2) / 3.0;
+                    if dx * dx + dy * dy + dz * dz <= 1.0 {
+                        g.set(x, y, z, skin);
+                    }
+                }
+            }
+        }
+        // Cute pointed pixie ears
+        g.set(5, 23, 8, skin);
+        g.set(4, 24, 7, skin);
+        g.set(12, 23, 8, skin);
+        g.set(13, 24, 7, skin);
+
+        // Big sparkling feminine fairy eyes & rosy cheeks on +Z face!
+        g.set(7, 23, 11, eye_sparkle);
+        g.set(7, 24, 11, eye_dark);
+        g.set(10, 23, 11, eye_sparkle);
+        g.set(10, 24, 11, eye_dark);
+        g.set(6, 22, 11, blush);
+        g.set(11, 22, 11, blush);
+        g.set(8, 21, 11, blush);
+        g.set(9, 21, 11, blush);
+
+        // Long Flowing Wavy Golden-Rose & Lavender Hair + Crown Framing Bangs!
+        let hair_cell = |y: i32, x: i32| -> MicroVoxelCell {
+            let t = ((y - 10) as f32 / 17.0).clamp(0.0, 1.0);
+            let col = blend_rgb([0.86, 0.36, 0.88], [0.98, 0.74, 0.34], t * 0.72 + ((x as f32) * 0.1).sin() * 0.12);
+            MicroVoxelCell {
+                solid: true,
+                rgb: rgb_u8(col),
+                roughness: 64,
+                metallic: 25,
+                emissive: to_u8(0.24 / 3.0),
+                sss: 140,
+                rainbow: 65,
+            }
+        };
+        // Hair crown & side bangs
+        for y in 23..=27i32 {
+            for z in 4..=11i32 {
+                for x in 5..=12i32 {
+                    let dx = (x as f32 - 8.5) / 3.6;
+                    let dy = (y as f32 - 23.8) / 3.6;
+                    let dz = (z as f32 - 7.8) / 3.5;
+                    let d2 = dx * dx + dy * dy + dz * dz;
+                    if d2 <= 1.0 && d2 >= 0.55 && !(z >= 10 && y <= 24) {
+                        g.set(x, y, z, hair_cell(y, x));
+                    }
+                }
+            }
+        }
+        // Long cascading wavy hair flowing down her back (y = 10..24, z = 4..6)
+        for y in 10..=23i32 {
+            let wave = (((y as f32) * 0.55).sin() * 1.1).round() as i32;
+            let width = if y > 14 { 3 } else { 2 };
+            for dx in -width..=width {
+                let x = 8 + dx + (if dx >= 0 { 1 } else { 0 });
+                let z = 5 - ((23 - y) / 6).min(1) + (if (dx + y) % 3 == 0 { 0 } else { -1 });
+                g.set(x + wave / 2, y, z.max(2), hair_cell(y, x));
+            }
+        }
+
+        // Sparkling Flower-Star Tiara Crown atop her head!
+        for x in 6..=11i32 {
+            g.set(x, 27, 9, tiara_gold);
+        }
+        g.set(8, 28, 10, tiara_gem);
+        g.set(9, 28, 10, tiara_gem);
+        g.set(7, 28, 9, tiara_gold);
+        g.set(10, 28, 9, tiara_gold);
+
+        g.build_mesh([8.5, 14.0, 8.0], FAIRY_MICRO_SCALE)
+    };
+
+    // 1 & 2. Delicate Iridescent Double-Lobed Butterfly Fairy Wings!
+    let make_fairy_wing = |sign: i32| -> MeshBuffers {
+        let mut g = MicroGrid::new(16, 18, 8);
+        let ox = if sign > 0 { 1 } else { 14 };
+        for s in 0..13i32 {
+            let t = s as f32 / 12.0;
+            let x = ox + sign * s;
+            for dy in -6..=8i32 {
+                let upper = (t - 0.56).hypot((dy as f32 - 3.2) / 5.4);
+                let lower = (t - 0.44).hypot((dy as f32 + 3.2) / 4.2);
+                if upper < 0.48 || lower < 0.36 {
+                    let is_rim = upper > 0.39 || lower > 0.28;
+                    let col = if is_rim {
+                        [0.94, 0.38, 0.96] // Crisp orchid-magenta butterfly rim!
+                    } else {
+                        blend_rgb([0.62, 0.28, 0.98], [0.30, 0.84, 1.0], t * 0.6 + (dy as f32 + 6.0) * 0.03)
+                    };
+                    let z = 4 - (s / 4);
+                    g.set(
+                        x,
+                        8 + dy,
+                        z,
+                        MicroVoxelCell {
+                            solid: true,
+                            rgb: rgb_u8(col),
+                            roughness: 22,
+                            metallic: 60,
+                            emissive: to_u8((if is_rim { 0.88 } else { 0.52 }) / 3.0),
+                            sss: 195,
+                            rainbow: 185,
+                        },
+                    );
+                }
+            }
+        }
+        g.build_mesh([ox as f32 + 0.5, 8.0, 4.0], FAIRY_MICRO_SCALE)
+    };
+
+    FairyMeshes {
+        body,
+        wing_left: make_fairy_wing(1),
+        wing_right: make_fairy_wing(-1),
+    }
+}

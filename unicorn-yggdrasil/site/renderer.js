@@ -9,7 +9,7 @@ import {
   OCEAN_VS, OCEAN_FS,
   PARTICLE_VS, PARTICLE_FS,
   POST_VS, GODRAY_FS, BLOOM_EXTRACT_FS, BLOOM_BLUR_FS, COMPOSITE_FS,
-} from './shaders.js?v=12';
+} from './shaders.js?v=13';
 
 const IDENTITY_MAT4 = new Float32Array([
   1, 0, 0, 0,
@@ -19,9 +19,11 @@ const IDENTITY_MAT4 = new Float32Array([
 ]);
 
 export class PhotorealisticVoxelRenderer {
-  constructor(canvas, wasm) {
+  constructor(canvas, wasm, initialPerfProfile = 1) {
     this.canvas = canvas;
     this.wasm = wasm;
+    this.perfProfile = Math.max(0, Math.min(2, initialPerfProfile | 0));
+    this.contextLost = false;
     const gl = canvas.getContext('webgl2', {
       antialias: false,
       alpha: false,
@@ -34,6 +36,14 @@ export class PhotorealisticVoxelRenderer {
     }
     this.gl = gl;
 
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+    }, false);
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+    }, false);
+
     this.hasFloatFbo = !!gl.getExtension('EXT_color_buffer_float');
     this.hasHalfLinear = !!gl.getExtension('OES_texture_half_float_linear') || !!gl.getExtension('OES_texture_float_linear');
 
@@ -41,7 +51,7 @@ export class PhotorealisticVoxelRenderer {
     this._initFullscreenVao();
     this._initOceanMesh();
     this._initParticleMesh();
-    this._initShadowFbo();
+    this._initShadowFbo(this._shadowSizeForProfile(this.perfProfile));
 
     this.width = 1;
     this.height = 1;
@@ -53,19 +63,46 @@ export class PhotorealisticVoxelRenderer {
 
     this.worldGenId = 0;
     this.chunkSlots = [];     // length = chunk_count(), each { mesh, version }
-    this.activeChunks = [];   // compact array of non-empty chunk meshes for ultra-fast draw loops
+    this.activeChunks = [];   // compact array of { cid, mesh } for ultra-fast frustum-culled draw loops
     this.foodMeshes = new Array(14).fill(null);
     this.turtleMeshes = new Array(4).fill(null);
     this.bossMeshes = new Array(6).fill(null);
+    this.fairyMeshes = new Array(3).fill(null);
     this.unicornMeshes = new Map();
 
     this.lightPosRad = new Float32Array(16 * 4);
     this.lightColInt = new Float32Array(16 * 4);
     this.ripplesArr = new Float32Array(16 * 4);
 
+    if (typeof wasm.set_perf_profile === 'function') {
+      wasm.set_perf_profile(this.perfProfile);
+    }
     this.uploadStaticEntities();
     this.syncWorldChunks();
     this.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
+  }
+
+  _shadowSizeForProfile(profile) {
+    return profile === 0 ? 1024 : profile === 1 ? 1536 : 2048;
+  }
+
+  setPerfProfile(profile) {
+    const p = Math.max(0, Math.min(2, profile | 0));
+    if (p === this.perfProfile && this.shadowFbo) return;
+    this.perfProfile = p;
+    if (typeof this.wasm.set_perf_profile === 'function') {
+      this.wasm.set_perf_profile(p);
+    }
+    const wantShadow = this._shadowSizeForProfile(p);
+    if (!this.shadowFbo || this.shadowFbo.size !== wantShadow) {
+      if (this.shadowFbo) {
+        this.gl.deleteFramebuffer(this.shadowFbo.fbo);
+        this.gl.deleteTexture(this.shadowFbo.tex);
+      }
+      this._initShadowFbo(wantShadow);
+    }
+    this.width = 0; // force FBO resize at new DPR/resolution budget
+    this.resize(this.canvas.clientWidth || window.innerWidth, this.canvas.clientHeight || window.innerHeight);
   }
 
   _compile(type, src) {
@@ -238,9 +275,8 @@ export class PhotorealisticVoxelRenderer {
     this.particleMesh = { vao, instVbo, indexCount: cubeIdx.length };
   }
 
-  _initShadowFbo() {
+  _initShadowFbo(size = 1536) {
     const gl = this.gl;
-    const size = 2048;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
@@ -307,9 +343,16 @@ export class PhotorealisticVoxelRenderer {
   }
 
   resize(cssW, cssH) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(64, Math.floor(cssW * dpr));
-    const h = Math.max(64, Math.floor(cssH * dpr));
+    const maxDpr = this.perfProfile === 0 ? 1.0 : this.perfProfile === 1 ? 1.25 : 1.75;
+    const maxW = this.perfProfile === 0 ? 1080 : this.perfProfile === 1 ? 1600 : 2560;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    let w = Math.max(64, Math.floor(cssW * dpr));
+    let h = Math.max(64, Math.floor(cssH * dpr));
+    if (w > maxW) {
+      const scale = maxW / w;
+      w = maxW;
+      h = Math.max(64, Math.floor(h * scale));
+    }
     if (w === this.width && h === this.height && this.hdrFbo) return;
     this.width = w;
     this.height = h;
@@ -394,6 +437,13 @@ export class PhotorealisticVoxelRenderer {
         w.boss_ibo_ptr(i), w.boss_ibo_len(i)
       );
     }
+    for (let i = 0; i < 3; i++) {
+      this._destroyVoxelVao(this.fairyMeshes[i]);
+      this.fairyMeshes[i] = this._createVoxelVaoFromWasm(
+        w.fairy_vbo_ptr(i), w.fairy_vbo_bytes(i),
+        w.fairy_ibo_ptr(i), w.fairy_ibo_len(i)
+      );
+    }
   }
 
   /// Incrementally uploads ONLY slots whose version changed (both live edits AND newly streamed islands/continent!),
@@ -442,7 +492,7 @@ export class PhotorealisticVoxelRenderer {
       this.activeChunks.length = 0;
       for (let cid = 0; cid < total; cid++) {
         const m = this.chunkSlots[cid].mesh;
-        if (m) this.activeChunks.push(m);
+        if (m) this.activeChunks.push({ cid, mesh: m });
       }
     }
   }
@@ -462,11 +512,14 @@ export class PhotorealisticVoxelRenderer {
   }
 
   render() {
+    if (this.contextLost) return;
     this.syncWorldChunks();
 
     const gl = this.gl;
     const w = this.wasm;
     const mem = w.memory.buffer;
+    const visLen = typeof w.chunk_vis_len === 'function' ? w.chunk_vis_len() : 0;
+    const chunkVis = visLen > 0 ? new Uint8Array(mem, w.chunk_vis_ptr(), visLen) : null;
 
     const globals = new Float32Array(mem, w.globals_ptr(), w.globals_len());
     const viewProj = globals.subarray(0, 16);
@@ -517,8 +570,10 @@ export class PhotorealisticVoxelRenderer {
         mesh = this.foodMeshes[subId] || null;
       } else if (group < 2.5) {
         mesh = this.turtleMeshes[subId] || null;
-      } else {
+      } else if (group < 3.5) {
         mesh = this.bossMeshes[subId] || null;
+      } else {
+        mesh = this.fairyMeshes[subId] || null;
       }
       if (mesh) {
         drawList.push({ mat: cmds.subarray(base, base + 16), mesh });
@@ -531,7 +586,7 @@ export class PhotorealisticVoxelRenderer {
     gl.cullFace(gl.BACK);
 
     // =========================================================================
-    // PASS 1: 2048x2048 Soft Shadow Map
+    // PASS 1: Frustum-Culled Soft Shadow Map (1024 Chromebook / 1536 Balanced / 2048 Ultra)
     // =========================================================================
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo.fbo);
     gl.viewport(0, 0, this.shadowFbo.size, this.shadowFbo.size);
@@ -542,7 +597,9 @@ export class PhotorealisticVoxelRenderer {
 
     gl.uniformMatrix4fv(this.uShadow.uModel, false, IDENTITY_MAT4);
     for (let c = 0; c < this.activeChunks.length; c++) {
-      const ch = this.activeChunks[c];
+      const slot = this.activeChunks[c];
+      if (chunkVis && slot.cid < visLen && (chunkVis[slot.cid] & 2) === 0) continue;
+      const ch = slot.mesh;
       gl.bindVertexArray(ch.vao);
       gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
     }
@@ -554,40 +611,50 @@ export class PhotorealisticVoxelRenderer {
 
     // =========================================================================
     // PASS 2: Half-Res Volumetric God-Ray Occlusion & Crepuscular Sun Shafts
+    // (Skipped in Chromebook Fast mode to cut an entire geometry pass!)
     // =========================================================================
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.occFbo.fbo);
-    gl.viewport(0, 0, this.occFbo.w, this.occFbo.h);
-    gl.clearColor(1.0, 1.0, 1.0, 1.0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.pOcc);
-    gl.uniformMatrix4fv(this.uOcc.uViewProj, false, viewProj);
-    gl.uniform1f(this.uOcc.uTime, time);
+    if (this.perfProfile === 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.godRayFbo.fbo);
+      gl.viewport(0, 0, this.godRayFbo.w, this.godRayFbo.h);
+      gl.clearColor(0.0, 0.0, 0.0, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.occFbo.fbo);
+      gl.viewport(0, 0, this.occFbo.w, this.occFbo.h);
+      gl.clearColor(1.0, 1.0, 1.0, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(this.pOcc);
+      gl.uniformMatrix4fv(this.uOcc.uViewProj, false, viewProj);
+      gl.uniform1f(this.uOcc.uTime, time);
 
-    gl.uniformMatrix4fv(this.uOcc.uModel, false, IDENTITY_MAT4);
-    for (let c = 0; c < this.activeChunks.length; c++) {
-      const ch = this.activeChunks[c];
-      gl.bindVertexArray(ch.vao);
-      gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
-    }
-    for (const item of drawList) {
-      gl.uniformMatrix4fv(this.uOcc.uModel, false, item.mat);
-      gl.bindVertexArray(item.mesh.vao);
-      gl.drawElements(gl.TRIANGLES, item.mesh.count, gl.UNSIGNED_INT, 0);
-    }
+      gl.uniformMatrix4fv(this.uOcc.uModel, false, IDENTITY_MAT4);
+      for (let c = 0; c < this.activeChunks.length; c++) {
+        const slot = this.activeChunks[c];
+        if (chunkVis && slot.cid < visLen && (chunkVis[slot.cid] & 1) === 0) continue;
+        const ch = slot.mesh;
+        gl.bindVertexArray(ch.vao);
+        gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
+      }
+      for (const item of drawList) {
+        gl.uniformMatrix4fv(this.uOcc.uModel, false, item.mat);
+        gl.bindVertexArray(item.mesh.vao);
+        gl.drawElements(gl.TRIANGLES, item.mesh.count, gl.UNSIGNED_INT, 0);
+      }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.godRayFbo.fbo);
-    gl.viewport(0, 0, this.godRayFbo.w, this.godRayFbo.h);
-    gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(this.pGodRay);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.occFbo.tex);
-    gl.uniform1i(this.uGodRay.uOcclusionTex, 0);
-    gl.uniform2f(this.uGodRay.uSunScreen, sunScreenX, sunScreenY);
-    gl.uniform1f(this.uGodRay.uSunVisible, sunVisible);
-    gl.uniform3fv(this.uGodRay.uSunColor, sunCol);
-    gl.uniform1f(this.uGodRay.uNight, night);
-    gl.bindVertexArray(this.emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.godRayFbo.fbo);
+      gl.viewport(0, 0, this.godRayFbo.w, this.godRayFbo.h);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.pGodRay);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.occFbo.tex);
+      gl.uniform1i(this.uGodRay.uOcclusionTex, 0);
+      gl.uniform2f(this.uGodRay.uSunScreen, sunScreenX, sunScreenY);
+      gl.uniform1f(this.uGodRay.uSunVisible, sunVisible);
+      gl.uniform3fv(this.uGodRay.uSunColor, sunCol);
+      gl.uniform1f(this.uGodRay.uNight, night);
+      gl.bindVertexArray(this.emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
 
     // =========================================================================
     // PASS 3: Main HDR Photorealistic Scene
@@ -661,7 +728,9 @@ export class PhotorealisticVoxelRenderer {
 
     gl.uniformMatrix4fv(this.uVoxel.uModel, false, IDENTITY_MAT4);
     for (let c = 0; c < this.activeChunks.length; c++) {
-      const ch = this.activeChunks[c];
+      const slot = this.activeChunks[c];
+      if (chunkVis && slot.cid < visLen && (chunkVis[slot.cid] & 1) === 0) continue;
+      const ch = slot.mesh;
       gl.bindVertexArray(ch.vao);
       gl.drawElements(gl.TRIANGLES, ch.count, gl.UNSIGNED_INT, 0);
     }
@@ -740,7 +809,8 @@ export class PhotorealisticVoxelRenderer {
     gl.uniform1i(this.uBloomBlur.uTex, 0);
     const invW = 1.0 / this.bloomFboA.w;
     const invH = 1.0 / this.bloomFboA.h;
-    for (let pass = 0; pass < 2; pass++) {
+    const blurPasses = this.perfProfile === 0 ? 1 : 2;
+    for (let pass = 0; pass < blurPasses; pass++) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboB.fbo);
       gl.bindTexture(gl.TEXTURE_2D, this.bloomFboA.tex);
       gl.uniform2f(this.uBloomBlur.uDir, invW, 0.0);
