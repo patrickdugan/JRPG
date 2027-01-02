@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Journey to the Center of Arcanum — 1935 High-Steam CRPG Sequel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Main Painterly Isometric Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Title Screen Overlay -->
+  <div id="title-screen" class="screen-overlay">
+    <div class="title-bg"></div>
+    <div class="title-vignette"></div>
+    <div class="title-card">
+      <div class="brass-crest">TARANTIAN EXPEDITIONARY CHRONICLE • ANNO 1935 (+50 YEARS)</div>
+      <h1>Journey to the Center of Arcanum</h1>
+      <p class="subtitle">Of High-Steam Airships, Subterranean Ruin &amp; Magick Obscura</p>
+      <p class="title-blurb">
+        Fifty years after the crash of the <em>IFS Zephyr</em>, Vendigrothian airships sail over an 1870s-gilded Tarant.
+        When explorer <strong>Franklin Payne</strong> vanishes twelve miles beneath the Black Mountain hunting the mythical
+        Magick-Tech ore <em>Concordium</em>, you descend the borehole shaft to uncover what truly sleeps at the heart of the world.
+      </p>
+      <div class="title-actions">
+        <button id="btn-new-game" class="brass-btn primary">Create Investigator</button>
+        <button id="btn-quick-start" class="brass-btn">Quick-Start Descent</button>
+        <button id="btn-continue" class="brass-btn hidden">Continue Expedition</button>
+      </div>
+      <div class="title-footer">
+        <span>Spruced-Up Painterly HD Art • Real-Time / Turn-Based AP Toggle • Magick ↔ Tech Aptitude • 5 Subterranean Strata • 3 Endings</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Character Creation Parchment Modal -->
+  <div id="char-create-modal" class="modal-backdrop hidden">
+    <div class="parchment-modal wide">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">ROYAL SUBTERRANEAN SOCIETY • DOSSIER 1935</div>
+          <h2>Investigator Registration</h2>
+        </div>
+        <button id="btn-cc-close" class="icon-btn" title="Back">✕</button>
+      </div>
+      <div class="cc-grid">
+        <div class="cc-col-left">
+          <div class="portrait-frame large">
+            <img id="cc-portrait" src="assets/hero_human.webp" alt="Portrait" />
+            <div id="cc-apt-badge" class="apt-pill neutral">Harmonic Neutral (0)</div>
+          </div>
+          <label class="field-label">Investigator Name
+            <input id="cc-name" type="text" value="Investigator Ward" maxlength="28" />
+          </label>
+          <div class="cc-stats-box">
+            <div class="cc-stats-head">
+              <span>Primary Attributes</span>
+              <span id="cc-points-left" class="gold-tag">3 Bonus Pts</span>
+            </div>
+            <div id="cc-stats-list" class="stat-rows"></div>
+          </div>
+        </div>
+        <div class="cc-col-right">
+          <div class="cc-section">
+            <h3>Select Race</h3>
+            <div id="cc-race-list" class="choice-grid"></div>
+          </div>
+          <div class="cc-section">
+            <h3>Select Arcanum Background</h3>
+            <div id="cc-bg-list" class="choice-grid"></div>
+          </div>
+          <div id="cc-summary" class="cc-summary"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cc-back" class="brass-btn">Return to Title</button>
+        <button id="btn-cc-begin" class="brass-btn primary">Board the Tarant Bore-Lift →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud-root" class="hidden">
+    <!-- Top-Left Zone & Quest Banner -->
+    <div id="top-left-bar" class="hud-plate top-left">
+      <div class="zone-header">
+        <img id="hud-zone-thumb" src="assets/biome_outpost.webp" alt="Zone" />
+        <div>
+          <div id="hud-zone-name" class="zone-title">Tarant Borehole Outpost</div>
+          <div id="hud-zone-sub" class="zone-sub">Depth 0.2 Miles — 1935 High-Steam Railhead</div>
+        </div>
+      </div>
+      <div id="hud-active-quest" class="active-quest-strip"></div>
+    </div>
+
+    <!-- Top-Right Compass Minimap & Controls -->
+    <div id="top-right-bar" class="hud-plate top-right">
+      <div class="minimap-wrap">
+        <canvas id="minimap-canvas" width="144" height="144"></canvas>
+        <div class="minimap-caption">
+          <span id="hud-gold">180g</span>
+          <span id="hud-ammo">🔸 24</span>
+          <span id="hud-lvl">Lv 1</span>
+        </div>
+      </div>
+      <div class="mini-tools">
+        <button id="btn-audio" class="small-brass" title="Toggle Victorian String Quartet (M)">♪</button>
+        <button id="btn-zoom-in" class="small-brass" title="Zoom In (+)">+</button>
+        <button id="btn-zoom-out" class="small-brass" title="Zoom Out (-)">−</button>
+        <button id="btn-save" class="small-brass" title="Save Expedition (F5)">💾</button>
+      </div>
+    </div>
+
+    <!-- Floating Target / Pause Banner -->
+    <div id="status-banner" class="status-banner hidden"></div>
+
+    <!-- Ornate Victorian Brass Bottom Console -->
+    <div id="bottom-console">
+      <div class="hud-plate console-left">
+        <div class="hero-card">
+          <div class="portrait-frame small" id="btn-open-char" title="Character Sheet (C)">
+            <img id="hud-hero-portrait" src="assets/hero_human.webp" alt="Hero" />
+            <span id="hud-cp-badge" class="cp-badge hidden">CP!</span>
+          </div>
+          <div class="vitals">
+            <div class="vital-row">
+              <span class="vital-label">HP</span>
+              <div class="vial hp"><div id="hud-hp-fill" class="vial-fill"></div><span id="hud-hp-text">100/100</span></div>
+            </div>
+            <div class="vital-row">
+              <span class="vital-label">FTG</span>
+              <div class="vial ftg"><div id="hud-ftg-fill" class="vial-fill"></div><span id="hud-ftg-text">80/80</span></div>
+            </div>
+            <div class="apt-meter-wrap" title="Magick (-100) ↔ Technology (+100) Aptitude">
+              <div class="apt-labels"><span class="mag">✦ Magick</span><span id="hud-apt-val">0</span><span class="tech">Tech ⚙</span></div>
+              <div class="apt-track"><div id="hud-apt-needle" class="apt-needle"></div></div>
+            </div>
+          </div>
+        </div>
+        <div id="hud-companions" class="companions-row"></div>
+      </div>
+
+      <div class="hud-plate console-center">
+        <div class="combat-bar">
+          <button id="btn-combat-mode" class="brass-btn compact" title="Toggle Real-Time / Turn-Based (Space)">⚔️ Real-Time</button>
+          <button id="btn-pause" class="brass-btn compact" title="Pause / Resume (P)">⏸ Pause</button>
+          <button id="btn-end-turn" class="brass-btn compact primary hidden" title="End Turn (E)">End Turn (<span id="hud-ap">12</span> AP)</button>
+          <span id="hud-weapon-pill" class="weapon-pill">⚔️ Rapier</span>
+        </div>
+        <div id="hud-quickbar" class="quickbar"></div>
+      </div>
+
+      <div class="hud-plate console-right">
+        <div class="desk-buttons">
+          <button id="btn-desk-char" class="desk-btn"><span>C</span>Character</button>
+          <button id="btn-desk-inv" class="desk-btn"><span>I</span>Pack &amp; Craft</button>
+          <button id="btn-desk-journal" class="desk-btn"><span>J</span>Journal &amp; Atlas</button>
+        </div>
+        <div id="hud-log" class="narrative-log"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialogue Modal -->
+  <div id="dialogue-modal" class="modal-backdrop hidden">
+    <div class="parchment-modal dialogue-box">
+      <div class="dlg-top">
+        <div class="portrait-frame medium">
+          <img id="dlg-portrait" src="assets/npc_samantha.webp" alt="Speaker" />
+        </div>
+        <div class="dlg-speech-wrap">
+          <div id="dlg-speaker" class="dlg-speaker">Lady Samantha Payne</div>
+          <div id="dlg-text" class="dlg-text"></div>
+        </div>
+      </div>
+      <div id="dlg-choices" class="dlg-choices"></div>
+    </div>
+  </div>
+
+  <!-- Multi-Purpose Desk Modal (Character / Inventory+Schematics / Journal+Atlas / Shop) -->
+  <div id="desk-modal" class="modal-backdrop hidden">
+    <div class="parchment-modal wide">
+      <div class="modal-header">
+        <div>
+          <div id="desk-eyebrow" class="eyebrow">INVESTIGATOR LEDGER</div>
+          <h2 id="desk-title">Character Sheet</h2>
+        </div>
+        <div id="desk-tabs" class="desk-tabs"></div>
+        <button id="btn-desk-close" class="icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div id="desk-body" class="desk-body"></div>
+    </div>
+  </div>
+
+  <!-- Epilogue Slides Modal -->
+  <div id="ending-modal" class="modal-backdrop hidden">
+    <div class="parchment-modal epilogue-modal">
+      <div class="eyebrow">CHRONICLES OF ARCANUM — EPILOGUE</div>
+      <h2 id="end-slide-title">THE CONCORD OF ARCANUM</h2>
+      <div class="epilogue-banner-wrap">
+        <img id="end-slide-banner" src="assets/biome_core.webp" alt="Epilogue" />
+      </div>
+      <p id="end-slide-text" class="epilogue-text"></p>
+      <div id="end-slide-meta" class="epilogue-meta"></div>
+      <div class="modal-footer">
+        <button id="btn-end-prev" class="brass-btn">← Previous Slide</button>
+        <span id="end-slide-counter">1 / 4</span>
+        <button id="btn-end-next" class="brass-btn primary">Next Slide →</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
